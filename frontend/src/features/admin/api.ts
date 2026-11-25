@@ -291,10 +291,22 @@ export interface AdminCustomerServiceSettings {
   configured: boolean
 }
 
+export interface AdminTurnstileSettings {
+  enabled: boolean
+  siteKey: string
+  hasSecretKey: boolean
+}
+
+export interface AdminLoginSettings {
+  allowConcurrentLogin: boolean
+}
+
 export interface AdminSettings {
   oss: AdminOssSettings
   registration: AdminRegistrationSettings
   customerService: AdminCustomerServiceSettings
+  turnstile: AdminTurnstileSettings
+  login: AdminLoginSettings
 }
 
 export interface AdminProjectItem {
@@ -450,6 +462,18 @@ export function updateAdminCustomerServiceSettings(body: {
   qrImageUrl: string
 }) {
   return unwrap<AdminCustomerServiceSettings>(http.put('/admin/settings/customer-service', body))
+}
+
+export function updateAdminTurnstileSettings(body: {
+  enabled: boolean
+  siteKey: string
+  secretKey?: string
+}) {
+  return unwrap<AdminTurnstileSettings>(http.put('/admin/settings/turnstile', body))
+}
+
+export function updateAdminLoginSettings(body: { allowConcurrentLogin: boolean }) {
+  return unwrap<AdminLoginSettings>(http.put('/admin/settings/login', body))
 }
 
 export function listAdminProjects(params: {

@@ -26,6 +26,11 @@ export interface CreditBalanceResponse {
   redeemPurchaseUrl?: string
 }
 
+export interface AuthOptionsResponse {
+  turnstileEnabled: boolean
+  turnstileSiteKey: string
+}
+
 export const useAuthStore = defineStore('auth', () => {
   const token = ref<string | null>(readStoredToken())
   const user = ref<AuthUser | null>(null)
@@ -79,17 +84,32 @@ export const useAuthStore = defineStore('auth', () => {
     return hydratePromise
   }
 
-  async function register(email: string, password: string, nickname = '') {
+  async function fetchAuthOptions(signal?: AbortSignal): Promise<AuthOptionsResponse> {
+    return unwrap<AuthOptionsResponse>(
+      http.get('/auth/options', { skipUnauthorizedHandler: true, signal }),
+    )
+  }
+
+  async function register(email: string, password: string, nickname = '', turnstileToken?: string) {
     const session = await unwrap<AuthSessionResponse>(
-      http.post('/auth/register', { email, password, nickname }),
+      http.post('/auth/register', {
+        email,
+        password,
+        nickname,
+        ...(turnstileToken ? { turnstileToken } : {}),
+      }),
     )
     applySession(session)
     return session.user
   }
 
-  async function login(email: string, password: string) {
+  async function login(email: string, password: string, turnstileToken?: string) {
     const session = await unwrap<AuthSessionResponse>(
-      http.post('/auth/login', { email, password }),
+      http.post('/auth/login', {
+        email,
+        password,
+        ...(turnstileToken ? { turnstileToken } : {}),
+      }),
     )
     applySession(session)
     return session.user
@@ -147,6 +167,7 @@ export const useAuthStore = defineStore('auth', () => {
     isStaff,
     numericBalance,
     hydrate,
+    fetchAuthOptions,
     register,
     login,
     logout,

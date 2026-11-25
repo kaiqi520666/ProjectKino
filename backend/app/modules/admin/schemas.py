@@ -274,10 +274,32 @@ class AdminCustomerServiceUploadPolicyRequest(CamelModel):
     size: int = Field(gt=0, le=5 * 1024 * 1024)
 
 
+class AdminTurnstileSettingsOut(CamelModel):
+    enabled: bool
+    site_key: str
+    has_secret_key: bool
+
+
+class AdminTurnstileSettingsUpdate(CamelModel):
+    enabled: bool = False
+    site_key: str = Field(default="", max_length=256)
+    secret_key: str | None = Field(default=None, max_length=256)
+
+
+class AdminLoginSettingsOut(CamelModel):
+    allow_concurrent_login: bool
+
+
+class AdminLoginSettingsUpdate(CamelModel):
+    allow_concurrent_login: bool = False
+
+
 class AdminSettingsOut(CamelModel):
     oss: AdminOssSettingsOut
     registration: AdminRegistrationSettingsOut
     customer_service: AdminCustomerServiceSettingsOut
+    turnstile: AdminTurnstileSettingsOut
+    login: AdminLoginSettingsOut
 
 
 class AdminProjectItemOut(CamelModel):

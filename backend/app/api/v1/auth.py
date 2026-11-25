@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
@@ -14,6 +14,7 @@ from app.db.session import get_session
 from app.modules.auth.deps import extract_bearer_token, get_current_user
 from app.modules.auth.models import User
 from app.modules.auth.schemas import (
+    AuthOptionsOut,
     AuthSessionOut,
     ChangePasswordRequest,
     LoginRequest,
@@ -28,6 +29,7 @@ from app.modules.auth.service import (
     revoke_session,
     update_user_profile,
 )
+from app.modules.auth.turnstile import get_turnstile_config, verify_turnstile_token
 
 router = APIRouter(tags=["auth"])
 
@@ -42,6 +44,21 @@ AUTH_REGISTER_EMAIL_LIMIT = 5
 AUTH_REGISTER_EMAIL_WINDOW = 900
 
 
+@router.get("/auth/options", response_model=ApiResponse[AuthOptionsOut])
+async def auth_options(
+    response: Response,
+    session: AsyncSession = Depends(get_session),
+) -> ApiResponse[AuthOptionsOut]:
+    response.headers["Cache-Control"] = "no-store"
+    cfg = await get_turnstile_config(session)
+    return ApiResponse(
+        data=AuthOptionsOut(
+            turnstile_enabled=cfg.enabled,
+            turnstile_site_key=cfg.site_key if cfg.enabled else "",
+        )
+    )
+
+
 @router.post("/auth/register", response_model=ApiResponse[AuthSessionOut], status_code=201)
 async def register(
     body: RegisterRequest,
@@ -50,6 +67,7 @@ async def register(
 ) -> ApiResponse[AuthSessionOut]:
     redis = getattr(request.app.state, "redis", None)
     settings = getattr(request.app.state, "settings", None)
+    http_client = getattr(request.app.state, "http", None)
     client_ip = extract_client_ip(request, settings)
     await enforce_rate_limit(
         redis,
@@ -69,6 +87,13 @@ async def register(
         window_seconds=AUTH_REGISTER_EMAIL_WINDOW,
         message="该邮箱注册尝试过于频繁，请稍后再试",
     )
+    await verify_turnstile_token(
+        session,
+        token=body.turnstile_token,
+        action="register",
+        remote_ip=client_ip,
+        http_client=http_client,
+    )
     result = await register_user(session, request.app.state.redis, request.app.state.settings, body)
     return ApiResponse(data=result)
 
@@ -81,6 +106,7 @@ async def login(
 ) -> ApiResponse[AuthSessionOut]:
     redis = getattr(request.app.state, "redis", None)
     settings = getattr(request.app.state, "settings", None)
+    http_client = getattr(request.app.state, "http", None)
     client_ip = extract_client_ip(request, settings)
     await enforce_rate_limit(
         redis,
@@ -99,6 +125,13 @@ async def login(
         limit=AUTH_LOGIN_EMAIL_FAIL_LIMIT,
         window_seconds=AUTH_LOGIN_EMAIL_FAIL_WINDOW,
         message="该账号密码连续错误次数过多，请 10 分钟后再试",
+    )
+    await verify_turnstile_token(
+        session,
+        token=body.turnstile_token,
+        action="login",
+        remote_ip=client_ip,
+        http_client=http_client,
     )
     try:
         result = await login_user(session, request.app.state.redis, request.app.state.settings, body)

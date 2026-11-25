@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowRight, BookOpenText, ChevronRight, Clapperboard, Eye, EyeOff,
   Globe2, LockKeyhole, Mail, ShieldCheck, Sparkles, UserRound, Volume2,
 } from 'lucide-vue-next'
 import { UiAlert, UiButton, UiCheckbox, UiDialog, UiIconButton, UiInput, UiTabs } from '@/components'
+import TurnstileWidget from '@/components/auth/TurnstileWidget.vue'
 import { apiErrorMessage } from '@/lib/api-error'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
@@ -17,7 +18,7 @@ const auth = useAuthStore()
 const ui = useUiStore()
 
 const backgrounds = { desktop: '/images/auth/login-desktop.webp', mobile: '/images/auth/login-mobile.webp' }
-const method = ref(route.query.mode === 'register' ? 'register' : 'login')
+const method = ref<'login' | 'register'>(route.query.mode === 'register' ? 'register' : 'login')
 const methods = [
   { value: 'login', label: '邮箱登录' },
   { value: 'register', label: '免费注册' },
@@ -30,20 +31,71 @@ const agreed = ref(true)
 const submitting = ref(false)
 const feedback = ref('')
 const feedbackTone = ref<'error' | 'warning'>('error')
+const turnstileEnabled = ref(false)
+const turnstileSiteKey = ref('')
+const turnstileToken = ref('')
+const turnstileResetKey = ref(0)
+const optionsLoading = ref(true)
+const optionsError = ref('')
+let optionsAbort: AbortController | null = null
 const policy = ref<'user' | 'privacy' | null>(null)
 const policyOpen = computed({
   get: () => policy.value !== null,
   set: (open: boolean) => { if (!open) policy.value = null },
 })
 const previousTitle = document.title
+const submitDisabled = computed(
+  () =>
+    submitting.value
+    || optionsLoading.value
+    || !!optionsError.value
+    || (turnstileEnabled.value && !turnstileToken.value),
+)
+
+function resetTurnstile() {
+  turnstileToken.value = ''
+  if (turnstileEnabled.value) {
+    turnstileResetKey.value += 1
+  }
+}
+
+async function loadAuthOptions() {
+  optionsAbort?.abort()
+  const controller = new AbortController()
+  optionsAbort = controller
+  optionsLoading.value = true
+  optionsError.value = ''
+  try {
+    const res = await auth.fetchAuthOptions(controller.signal)
+    if (controller.signal.aborted) return
+    const changed =
+      turnstileEnabled.value !== res.turnstileEnabled
+      || turnstileSiteKey.value !== res.turnstileSiteKey
+    turnstileEnabled.value = res.turnstileEnabled
+    turnstileSiteKey.value = res.turnstileSiteKey
+    if (changed) resetTurnstile()
+  } catch (error) {
+    if (controller.signal.aborted) return
+    optionsError.value = apiErrorMessage(error) || '加载安全配置失败，请重试'
+  } finally {
+    if (!controller.signal.aborted) {
+      optionsLoading.value = false
+    }
+  }
+}
 
 watch(method, () => {
   password.value = ''
   passwordVisible.value = false
   feedback.value = ''
+  resetTurnstile()
   document.title = method.value === 'register' ? '注册 | 帧剧 FrameDrama' : '登录 | 帧剧 FrameDrama'
 }, { immediate: true })
-onUnmounted(() => { document.title = previousTitle })
+onMounted(() => { void loadAuthOptions() })
+onUnmounted(() => {
+  optionsAbort?.abort()
+  document.title = previousTitle
+})
 
 function redirectTarget(): string {
   const next = typeof route.query.next === 'string' ? route.query.next : ''
@@ -51,7 +103,7 @@ function redirectTarget(): string {
 }
 
 async function submit() {
-  if (submitting.value) return
+  if (submitDisabled.value) return
   if (!agreed.value) {
     feedbackTone.value = 'error'
     feedback.value = '请先阅读并同意用户服务协议和隐私政策。'
@@ -68,21 +120,28 @@ async function submit() {
     feedback.value = '密码长度至少为 6 位。'
     return
   }
+  if (turnstileEnabled.value && !turnstileToken.value) {
+    feedbackTone.value = 'error'
+    feedback.value = '请先完成人机验证。'
+    return
+  }
 
   submitting.value = true
   feedback.value = ''
+  const captchaToken = turnstileEnabled.value ? turnstileToken.value : undefined
   try {
     if (method.value === 'register') {
-      await auth.register(cleanEmail, password.value, nickname.value.trim())
+      await auth.register(cleanEmail, password.value, nickname.value.trim(), captchaToken)
       ui.notify('注册成功，欢迎来到帧剧', 'success')
     } else {
-      await auth.login(cleanEmail, password.value)
+      await auth.login(cleanEmail, password.value, captchaToken)
       ui.notify('登录成功', 'success')
     }
     await router.replace(redirectTarget())
   } catch (error) {
     feedbackTone.value = 'error'
     feedback.value = apiErrorMessage(error)
+    resetTurnstile()
   } finally {
     submitting.value = false
   }
@@ -138,8 +197,19 @@ async function submit() {
                 <template #leading><LockKeyhole :size="17" /></template>
                 <template #trailing><UiIconButton :label="passwordVisible ? '隐藏密码' : '显示密码'" :active="passwordVisible" @click="passwordVisible = !passwordVisible"><EyeOff v-if="passwordVisible" :size="17" /><Eye v-else :size="17" /></UiIconButton></template>
               </UiInput>
+              <TurnstileWidget
+                v-if="turnstileEnabled && turnstileSiteKey"
+                :site-key="turnstileSiteKey"
+                action="login"
+                :reset-key="turnstileResetKey"
+                @verified="turnstileToken = $event"
+                @expired="turnstileToken = ''"
+              />
+              <UiAlert v-if="optionsError" tone="error" :title="optionsError">
+                <UiButton type="button" variant="ghost" size="sm" @click="loadAuthOptions">重试</UiButton>
+              </UiAlert>
               <UiAlert v-if="feedback" :tone="feedbackTone" :title="feedback" />
-              <UiButton type="submit" size="lg" class="auth-submit" :loading="submitting" :disabled="submitting">
+              <UiButton type="submit" size="lg" class="auth-submit" :loading="submitting" :disabled="submitDisabled">
                 登录并进入工作台<template #trailing><ArrowRight :size="18" aria-hidden="true" /></template>
               </UiButton>
             </form>
@@ -156,8 +226,19 @@ async function submit() {
                 <template #leading><LockKeyhole :size="17" /></template>
                 <template #trailing><UiIconButton :label="passwordVisible ? '隐藏密码' : '显示密码'" :active="passwordVisible" @click="passwordVisible = !passwordVisible"><EyeOff v-if="passwordVisible" :size="17" /><Eye v-else :size="17" /></UiIconButton></template>
               </UiInput>
+              <TurnstileWidget
+                v-if="turnstileEnabled && turnstileSiteKey"
+                :site-key="turnstileSiteKey"
+                action="register"
+                :reset-key="turnstileResetKey"
+                @verified="turnstileToken = $event"
+                @expired="turnstileToken = ''"
+              />
+              <UiAlert v-if="optionsError" tone="error" :title="optionsError">
+                <UiButton type="button" variant="ghost" size="sm" @click="loadAuthOptions">重试</UiButton>
+              </UiAlert>
               <UiAlert v-if="feedback" :tone="feedbackTone" :title="feedback" />
-              <UiButton type="submit" size="lg" class="auth-submit" :loading="submitting" :disabled="submitting">
+              <UiButton type="submit" size="lg" class="auth-submit" :loading="submitting" :disabled="submitDisabled">
                 立即注册并开始创作<template #trailing><ArrowRight :size="18" aria-hidden="true" /></template>
               </UiButton>
             </form>

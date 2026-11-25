@@ -1,14 +1,28 @@
 <script setup lang="ts">
 import { onMounted, ref, useTemplateRef } from 'vue'
-import { Cloud, Headphones, RefreshCw, Save, Settings, Trash2, Upload, UserPlus } from 'lucide-vue-next'
+import {
+  Cloud,
+  Headphones,
+  LogIn,
+  RefreshCw,
+  Save,
+  Settings,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  UserPlus,
+} from 'lucide-vue-next'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiButton from '@/components/ui/UiButton.vue'
+import UiSwitch from '@/components/ui/UiSwitch.vue'
 import WorkspacePageHeader from '@/components/workspace/WorkspacePageHeader.vue'
 import {
   getAdminSettings,
   updateAdminCustomerServiceSettings,
+  updateAdminLoginSettings,
   updateAdminOssSettings,
   updateAdminRegistrationSettings,
+  updateAdminTurnstileSettings,
   uploadCustomerServiceQrToOss,
 } from '@/features/admin/api'
 import { extractErrorMessage } from '@/features/admin/format'
@@ -21,6 +35,8 @@ const siteStore = useSiteStore()
 const loading = ref(false)
 const ossSaving = ref(false)
 const regSaving = ref(false)
+const turnstileSaving = ref(false)
+const loginSaving = ref(false)
 const csUploading = ref(false)
 const csSaving = ref(false)
 const qrFileInput = useTemplateRef<HTMLInputElement>('qrFileInput')
@@ -41,8 +57,22 @@ const ossForm = ref({
 })
 
 const regForm = ref({
-  initialCredits: '0',
-  defaultUsageMultiplier: '1.00',
+  initialCredits: '0.00',
+  defaultUsageMultiplier: '1.0000',
+})
+
+const turnstileMeta = ref({
+  hasSecretKey: false,
+})
+
+const turnstileForm = ref({
+  enabled: false,
+  siteKey: '',
+  secretKey: '',
+})
+
+const loginForm = ref({
+  allowConcurrentLogin: false,
 })
 
 const csForm = ref({
@@ -71,6 +101,17 @@ async function loadSettings() {
     regForm.value = {
       initialCredits: res.registration.initialCredits,
       defaultUsageMultiplier: res.registration.defaultUsageMultiplier,
+    }
+    turnstileForm.value = {
+      enabled: res.turnstile.enabled,
+      siteKey: res.turnstile.siteKey,
+      secretKey: '',
+    }
+    turnstileMeta.value = {
+      hasSecretKey: res.turnstile.hasSecretKey,
+    }
+    loginForm.value = {
+      allowConcurrentLogin: res.login.allowConcurrentLogin,
     }
     csForm.value = {
       qrImageKey: res.customerService.qrImageKey,
@@ -135,11 +176,56 @@ async function saveRegistration() {
       initialCredits: res.initialCredits,
       defaultUsageMultiplier: res.defaultUsageMultiplier,
     }
-    ui.notify('新用户注册策略已保存', 'success')
+    ui.notify('注册配置已保存', 'success')
   } catch (err) {
-    ui.notify(extractErrorMessage(err, '保存注册策略失败'), 'error')
+    ui.notify(extractErrorMessage(err, '保存注册配置失败'), 'error')
   } finally {
     regSaving.value = false
+  }
+}
+
+async function saveTurnstile() {
+  const cleanSiteKey = turnstileForm.value.siteKey.trim()
+  const cleanSecretKey = turnstileForm.value.secretKey.trim()
+  if (turnstileForm.value.enabled && (!cleanSiteKey || (!cleanSecretKey && !turnstileMeta.value.hasSecretKey))) {
+    ui.notify('启用人机验证前请填写站点密钥与密钥', 'error')
+    return
+  }
+  turnstileSaving.value = true
+  try {
+    const res = await updateAdminTurnstileSettings({
+      enabled: turnstileForm.value.enabled,
+      siteKey: cleanSiteKey,
+      secretKey: cleanSecretKey || undefined,
+    })
+    turnstileForm.value = {
+      enabled: res.enabled,
+      siteKey: res.siteKey,
+      secretKey: '',
+    }
+    turnstileMeta.value = {
+      hasSecretKey: res.hasSecretKey,
+    }
+    ui.notify('人机验证配置已保存', 'success')
+  } catch (err) {
+    ui.notify(extractErrorMessage(err, '保存人机验证配置失败'), 'error')
+  } finally {
+    turnstileSaving.value = false
+  }
+}
+
+async function saveLoginSettings() {
+  loginSaving.value = true
+  try {
+    const res = await updateAdminLoginSettings({
+      allowConcurrentLogin: loginForm.value.allowConcurrentLogin,
+    })
+    loginForm.value.allowConcurrentLogin = res.allowConcurrentLogin
+    ui.notify('登录设置已保存', 'success')
+  } catch (err) {
+    ui.notify(extractErrorMessage(err, '保存登录设置失败'), 'error')
+  } finally {
+    loginSaving.value = false
   }
 }
 
@@ -300,12 +386,88 @@ onMounted(loadSettings)
       </form>
 
       <div class="admin-settings-col">
-        <!-- 注册策略配置 -->
+        <!-- 人机验证配置 -->
+        <form class="admin-card admin-form-stack" @submit.prevent="saveTurnstile">
+          <div class="admin-card-head" style="margin-bottom: 4px;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <ShieldCheck :size="17" />
+              <h3>人机验证</h3>
+            </div>
+            <UiBadge :tone="turnstileForm.enabled ? 'success' : 'neutral'">
+              {{ turnstileForm.enabled ? '已启用' : '未启用' }}
+            </UiBadge>
+          </div>
+
+          <UiSwitch v-model="turnstileForm.enabled" label="启用 Turnstile" />
+
+          <div class="ui-field">
+            <label class="ui-label">站点密钥（Site Key）</label>
+            <input
+              v-model.trim="turnstileForm.siteKey"
+              class="ui-input admin-mono"
+              type="text"
+              maxlength="256"
+              autocomplete="off"
+              placeholder="例如：0x4AAAAAAA..."
+            />
+          </div>
+
+          <div class="ui-field">
+            <label class="ui-label">密钥（Secret Key）</label>
+            <input
+              v-model.trim="turnstileForm.secretKey"
+              class="ui-input admin-mono"
+              type="password"
+              maxlength="256"
+              autocomplete="new-password"
+              :placeholder="turnstileMeta.hasSecretKey ? '已配置，留空保留' : '请输入 Secret Key'"
+            />
+          </div>
+
+          <p class="admin-muted" style="margin: 0; font-size: 12px;">
+            启用后，登录及注册需完成人机验证。请在 Cloudflare 中允许本站域名。
+          </p>
+
+          <div style="display: flex; justify-content: flex-end; margin-top: 6px;">
+            <UiButton type="submit" variant="primary" size="sm" :loading="turnstileSaving">
+              <template #leading><Save :size="14" /></template>
+              {{ turnstileSaving ? '保存中...' : '保存' }}
+            </UiButton>
+          </div>
+        </form>
+
+        <!-- 登录设置 -->
+        <form class="admin-card admin-form-stack" @submit.prevent="saveLoginSettings">
+          <div class="admin-card-head" style="margin-bottom: 4px;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <LogIn :size="17" />
+              <h3>登录设置</h3>
+            </div>
+            <UiBadge :tone="loginForm.allowConcurrentLogin ? 'gold' : 'neutral'">
+              {{ loginForm.allowConcurrentLogin ? '允许同时登录' : '单端登录' }}
+            </UiBadge>
+          </div>
+
+          <UiSwitch
+            v-model="loginForm.allowConcurrentLogin"
+            label="允许同时登录"
+            description="关闭后，新登录将使旧登录失效。修改从下一次登录开始生效。"
+          />
+
+          <div style="display: flex; justify-content: flex-end; margin-top: 6px;">
+            <UiButton type="submit" variant="primary" size="sm" :loading="loginSaving">
+              <template #leading><Save :size="14" /></template>
+              {{ loginSaving ? '保存中...' : '保存登录设置' }}
+            </UiButton>
+          </div>
+        </form>
+
+        <!-- 注册配置 -->
         <form class="admin-card admin-form-stack" @submit.prevent="saveRegistration">
           <div class="admin-card-head" style="margin-bottom: 4px;">
             <div style="display: flex; align-items: center; gap: 8px;">
               <UserPlus :size="17" />
-              <h3>新用户注册策略</h3>
+              <h3>注册配置</h3>
             </div>
             <UiBadge tone="gold">即时生效</UiBadge>
           </div>
@@ -316,19 +478,19 @@ onMounted(loadSettings)
               v-model="regForm.initialCredits"
               class="ui-input admin-mono"
               type="number"
-              step="1"
+              step="0.01"
               min="0"
               max="1000000"
             />
           </div>
 
           <div class="ui-field">
-            <label class="ui-label">默认计费倍率</label>
+            <label class="ui-label">默认消费倍率</label>
             <input
               v-model="regForm.defaultUsageMultiplier"
               class="ui-input admin-mono"
               type="number"
-              step="0.05"
+              step="0.0001"
               min="0.01"
               max="100"
             />
@@ -337,7 +499,7 @@ onMounted(loadSettings)
           <div style="display: flex; justify-content: flex-end; margin-top: 6px;">
             <UiButton type="submit" variant="primary" size="sm" :loading="regSaving">
               <template #leading><Save :size="14" /></template>
-              {{ regSaving ? '保存中...' : '保存注册策略' }}
+              {{ regSaving ? '保存中...' : '保存注册配置' }}
             </UiButton>
           </div>
         </form>

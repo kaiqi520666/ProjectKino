@@ -9,6 +9,7 @@ class RegisterRequest(CamelModel):
     email: str = Field(min_length=3, max_length=255)
     password: str = Field(min_length=6, max_length=128)
     nickname: str = Field(default="", max_length=80)
+    turnstile_token: str | None = Field(default=None, max_length=4096)
 
     @field_validator("email")
     @classmethod
@@ -22,11 +23,17 @@ class RegisterRequest(CamelModel):
 class LoginRequest(CamelModel):
     email: str = Field(min_length=3, max_length=255)
     password: str = Field(min_length=1, max_length=128)
+    turnstile_token: str | None = Field(default=None, max_length=4096)
 
     @field_validator("email")
     @classmethod
     def normalize_email(cls, value: str) -> str:
         return value.strip().lower()
+
+
+class AuthOptionsOut(CamelModel):
+    turnstile_enabled: bool = False
+    turnstile_site_key: str = ""
 
 
 class UserOut(CamelModel):

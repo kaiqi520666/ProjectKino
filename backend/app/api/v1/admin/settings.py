@@ -11,21 +11,28 @@ from app.modules.admin.schemas import (
     AdminCustomerServiceSettingsOut,
     AdminCustomerServiceSettingsUpdate,
     AdminCustomerServiceUploadPolicyRequest,
+    AdminLoginSettingsOut,
+    AdminLoginSettingsUpdate,
     AdminOssSettingsOut,
     AdminRegistrationSettingsOut,
     AdminRegistrationSettingsUpdate,
     AdminSettingsOut,
+    AdminTurnstileSettingsOut,
+    AdminTurnstileSettingsUpdate,
 )
 from app.modules.auth.deps import require_admin
 from app.modules.auth.models import User
+from app.modules.auth.turnstile import get_turnstile_config, save_turnstile_config
 from app.modules.settings.service import (
     DEFAULT_OSS_SETTINGS,
     SYSTEM_CUSTOMER_SERVICE_CATEGORY,
     get_customer_service_config,
+    get_login_policy,
     get_registration_policy,
     get_setting,
     resolve_customer_service_qr_url,
     set_customer_service_config,
+    set_login_policy,
     upsert_setting,
 )
 from app.modules.storage.oss import load_storage, try_load_storage
@@ -67,6 +74,8 @@ async def admin_get_settings(
     initial_credits, default_multiplier = await get_registration_policy(session)
     cs_key, cs_url = await get_customer_service_config(session)
     resolved_cs_url = resolve_customer_service_qr_url(cs_key, cs_url, storage)
+    turnstile_cfg = await get_turnstile_config(session)
+    allow_concurrent_login = await get_login_policy(session)
     return ApiResponse(
         data=AdminSettingsOut(
             oss=AdminOssSettingsOut(
@@ -88,6 +97,14 @@ async def admin_get_settings(
                 qr_image_key=cs_key,
                 qr_image_url=resolved_cs_url,
                 configured=bool(resolved_cs_url),
+            ),
+            turnstile=AdminTurnstileSettingsOut(
+                enabled=turnstile_cfg.enabled,
+                site_key=turnstile_cfg.site_key,
+                has_secret_key=turnstile_cfg.has_secret_key,
+            ),
+            login=AdminLoginSettingsOut(
+                allow_concurrent_login=allow_concurrent_login,
             ),
         )
     )
@@ -152,6 +169,42 @@ async def update_registration_settings(
             default_usage_multiplier=body.default_usage_multiplier,
         )
     )
+
+
+@router.put("/settings/turnstile", response_model=ApiResponse[AdminTurnstileSettingsOut])
+async def update_turnstile_settings(
+    body: AdminTurnstileSettingsUpdate,
+    _admin: User = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> ApiResponse[AdminTurnstileSettingsOut]:
+    saved = await save_turnstile_config(
+        session,
+        enabled=body.enabled,
+        site_key=body.site_key,
+        secret_key=body.secret_key,
+    )
+    await session.commit()
+    return ApiResponse(
+        data=AdminTurnstileSettingsOut(
+            enabled=saved.enabled,
+            site_key=saved.site_key,
+            has_secret_key=saved.has_secret_key,
+        )
+    )
+
+
+@router.put("/settings/login", response_model=ApiResponse[AdminLoginSettingsOut])
+async def update_login_settings(
+    body: AdminLoginSettingsUpdate,
+    _admin: User = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> ApiResponse[AdminLoginSettingsOut]:
+    saved = await set_login_policy(
+        session,
+        allow_concurrent_login=body.allow_concurrent_login,
+    )
+    await session.commit()
+    return ApiResponse(data=AdminLoginSettingsOut(allow_concurrent_login=saved))
 
 @router.post(
     "/settings/customer-service/upload-policy",

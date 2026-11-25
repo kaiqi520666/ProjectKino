@@ -32,6 +32,18 @@ DEFAULT_CUSTOMER_SERVICE_SETTINGS: dict[str, Any] = {
     "qr_image_url": "",
 }
 
+LOGIN_SETTINGS_KEY = "auth.sessions"
+DEFAULT_LOGIN_SETTINGS: dict[str, Any] = {
+    "allow_concurrent_login": False,
+}
+
+TURNSTILE_SETTINGS_KEY = "auth.turnstile"
+DEFAULT_TURNSTILE_SETTINGS: dict[str, Any] = {
+    "enabled": False,
+    "site_key": "",
+    "secret_key": "",
+}
+
 
 async def get_setting(
     session: AsyncSession,
@@ -137,3 +149,22 @@ async def set_customer_service_config(
         {"qr_image_key": clean_key, "qr_image_url": clean_url},
     )
     return clean_key, clean_url, cleanup_key
+
+
+async def get_login_policy(session: AsyncSession) -> bool:
+    """返回是否允许同一账号多端同时登录（默认 False，新登录失效旧会话）。"""
+    cfg = await get_setting(session, LOGIN_SETTINGS_KEY, DEFAULT_LOGIN_SETTINGS)
+    raw = cfg.get("allow_concurrent_login")
+    if raw is None:
+        raw = cfg.get("allowConcurrentLogin", False)
+    return bool(raw)
+
+
+async def set_login_policy(session: AsyncSession, *, allow_concurrent_login: bool) -> bool:
+    flag = bool(allow_concurrent_login)
+    await upsert_setting(
+        session,
+        LOGIN_SETTINGS_KEY,
+        {"allow_concurrent_login": flag},
+    )
+    return flag

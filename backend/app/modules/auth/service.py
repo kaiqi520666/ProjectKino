@@ -24,7 +24,7 @@ from app.modules.auth.schemas import (
     UserOut,
 )
 from app.modules.credits.service import grant_credits
-from app.modules.settings.service import get_registration_policy
+from app.modules.settings.service import get_login_policy, get_registration_policy
 
 
 def _session_key_from_hash(settings: Settings, token_hash: str) -> str:
@@ -146,6 +146,9 @@ async def login_user(
         raise AppError(401, "invalid_credentials", "邮箱或密码错误")
     if user.status != "active":
         raise AppError(403, "user_disabled", "该账号已被禁用")
+    allow_concurrent = await get_login_policy(session)
+    if not allow_concurrent:
+        await revoke_all_user_sessions(redis, settings, user.id)
     return await issue_session(redis, settings, user)
 
 
