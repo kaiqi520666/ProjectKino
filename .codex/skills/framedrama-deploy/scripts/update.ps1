@@ -34,8 +34,15 @@ function Invoke-Native {
     )
 
     if ($Capture) {
-        $output = & $FilePath @ArgumentList 2>&1
-        $exitCode = $LASTEXITCODE
+        $previousErrorAction = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $output = & $FilePath @ArgumentList 2>&1
+            $exitCode = $LASTEXITCODE
+        }
+        finally {
+            $ErrorActionPreference = $previousErrorAction
+        }
         if ($exitCode -ne 0) {
             throw "$FilePath failed with exit code $exitCode`n$($output -join [Environment]::NewLine)"
         }
