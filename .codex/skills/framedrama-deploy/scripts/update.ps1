@@ -18,7 +18,9 @@ $healthUrl = 'https://framedrama.nodepass.net/api/v1/health/ready'
 $sshOptions = @(
     '-o', 'ProxyCommand=none',
     '-o', 'ProxyJump=none',
-    '-o', 'ConnectTimeout=10',
+    '-o', 'ConnectTimeout=15',
+    '-o', 'ServerAliveInterval=15',
+    '-o', 'ServerAliveCountMax=3',
     '-o', 'StrictHostKeyChecking=accept-new',
     '-i', $sshKeyPath
 )
