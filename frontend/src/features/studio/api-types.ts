@@ -6,7 +6,7 @@ import type {
   ModelCatalogOut,
   TextModelPriceOut,
   VideoModelPriceOut,
-} from '@/stores/modelCatalog'
+} from '@/domain/model-catalog'
 
 import type { StudioAssetKind } from './studio-assets'
 

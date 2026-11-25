@@ -1,49 +1,16 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
+import type { ModelCatalogItemOut, ModelCatalogOut } from '@/domain/model-catalog'
 import { http, unwrap } from '@/lib/http'
-
-export interface TextModelPriceOut {
-  inputPricePerMillion: string
-  cachedInputPricePerMillion: string
-  outputPricePerMillion: string
-}
-
-export interface ImageModelPriceOut {
-  tier: 'web' | '1k' | '2k' | '4k'
-  creditPrice: string
-}
-
-export interface VideoModelPriceOut {
-  ruleKey: string
-  unit: 'second' | 'call'
-  creditPrice: string
-}
-
-export interface ModelCatalogItemOut {
-  id: string
-  mediaType: 'text' | 'image' | 'video'
-  category?: string
-  displayName: string
-  isDefault: boolean
-  isDefaultLong?: boolean
-  capabilities: Record<string, unknown>
-  defaults: Record<string, unknown>
-  textPrice?: TextModelPriceOut | null
-  imagePrices: ImageModelPriceOut[]
-  videoPrices: VideoModelPriceOut[]
-}
-
-export interface ModelCatalogOut {
-  text: ModelCatalogItemOut[]
-  image: ModelCatalogItemOut[]
-  video: ModelCatalogItemOut[]
-}
+import { isJobWatchAbortedError } from '@/lib/jobs'
 
 export const useModelCatalogStore = defineStore('model-catalog', () => {
   const catalog = ref<ModelCatalogOut | null>(null)
   const loading = ref(false)
   const error = ref('')
   let inflight: Promise<ModelCatalogOut | null> | null = null
+  let inflightController: AbortController | null = null
+  let epoch = 0
 
   const textModels = computed<ModelCatalogItemOut[]>(() => catalog.value?.text ?? [])
   const imageModels = computed<ModelCatalogItemOut[]>(() => catalog.value?.image ?? [])
@@ -52,22 +19,39 @@ export const useModelCatalogStore = defineStore('model-catalog', () => {
 
   async function fetchCatalog(force = false): Promise<ModelCatalogOut | null> {
     if (!force && catalog.value) return catalog.value
-    if (inflight) return inflight
+    if (!force && inflight) return inflight
 
+    if (force && inflightController) {
+      inflightController.abort()
+      inflightController = null
+      inflight = null
+    }
+
+    const requestEpoch = ++epoch
+    const controller = new AbortController()
+    inflightController = controller
     loading.value = true
     error.value = ''
-    const request = unwrap<ModelCatalogOut>(http.get('/models'))
+
+    const request = unwrap<ModelCatalogOut>(http.get('/models', { signal: controller.signal }))
       .then((data) => {
+        if (requestEpoch !== epoch) return null
         catalog.value = data
         return data
       })
       .catch((err: unknown) => {
+        if (requestEpoch !== epoch || controller.signal.aborted || isJobWatchAbortedError(err)) {
+          return null
+        }
         error.value = err instanceof Error && err.message ? err.message : '加载模型目录失败'
         return null
       })
       .finally(() => {
-        loading.value = false
+        if (requestEpoch === epoch) {
+          loading.value = false
+        }
         if (inflight === request) inflight = null
+        if (inflightController === controller) inflightController = null
       })
 
     inflight = request
@@ -83,9 +67,13 @@ export const useModelCatalogStore = defineStore('model-catalog', () => {
   }
 
   function clear() {
-    catalog.value = null
-    error.value = ''
+    epoch += 1
+    inflightController?.abort()
+    inflightController = null
     inflight = null
+    catalog.value = null
+    loading.value = false
+    error.value = ''
   }
 
   return {

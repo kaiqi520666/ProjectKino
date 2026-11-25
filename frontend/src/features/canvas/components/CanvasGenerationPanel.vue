@@ -17,8 +17,9 @@ import {
   remapPromptOnReferenceReorder,
   remapPromptOnSlotRemove,
 } from '@/components/business/prompt-references'
+import type { ModelCatalogItemOut } from '@/domain/model-catalog'
 import { useAuthStore } from '@/stores/auth'
-import { useModelCatalogStore, type ModelCatalogItemOut } from '@/stores/modelCatalog'
+import { useModelCatalogStore } from '@/stores/modelCatalog'
 import { canvasNodeLabels, outputKind, type CanvasGenerationSettings, type CanvasImageTier, type CanvasNode, type CanvasNodeKind } from '../canvas-model'
 import { useCanvasPopup } from '../useCanvasPopup'
 import CanvasPromptInput from './CanvasPromptInput.vue'
