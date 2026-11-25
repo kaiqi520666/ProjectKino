@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
 import {
   ArrowDown, ArrowRight, ArrowUpRight, BookOpenText, ChevronLeft, ChevronRight,
   Clapperboard, Image, Layers3, Sparkles,
@@ -40,14 +41,25 @@ const selectedWorkId = ref(works[0]!.id)
 const selectedWork = computed(() => works.find(work => work.id === selectedWorkId.value) ?? works[0]!)
 const selectedPosition = computed(() => visibleWorks.value.findIndex(work => work.id === selectedWorkId.value))
 const router = useRouter()
+const auth = useAuthStore()
+onMounted(() => {
+  if (auth.token && !auth.user) void auth.hydrate()
+})
 const steps: ProcessStep[] = [
   { id: 'story', title: '写下你的故事', description: '从一句灵感、一段梗概开始，梳理人物、场景和故事脉络。' },
   { id: 'visuals', title: '让想象有迹可循', description: '确定角色形象与场景风格，把故事拆解为有节奏的分镜。' },
   { id: 'review', title: '打磨每一个画面', description: '回看、调整、整理素材，让每一帧都更接近心中的故事。' },
 ]
 
-function openAccount(mode: 'login' | 'register' = 'register') {
-  void router.push({ path: '/login', query: { next: '/', source: mode === 'login' ? 'header_login' : 'start_creating' } })
+async function openAccount(mode: 'login' | 'register' = 'register') {
+  if (auth.isAuthenticated || (auth.token && (await auth.hydrate()))) {
+    await router.push('/workspace')
+    return
+  }
+  await router.push({
+    path: '/login',
+    query: { next: '/workspace', source: mode === 'login' ? 'header_login' : 'start_creating' },
+  })
 }
 
 function openWork(work: Work) {

@@ -8,6 +8,7 @@ import {
 import { UiAlert, UiButton, UiCheckbox, UiDialog, UiIconButton, UiInput, UiTabs } from '@/components'
 import TurnstileWidget from '@/components/auth/TurnstileWidget.vue'
 import { apiErrorMessage } from '@/lib/api-error'
+import { resolvePostLoginTarget } from '@/lib/auth-redirect'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import '@/styles/auth.css'
@@ -91,15 +92,25 @@ watch(method, () => {
   resetTurnstile()
   document.title = method.value === 'register' ? '注册 | 帧剧 FrameDrama' : '登录 | 帧剧 FrameDrama'
 }, { immediate: true })
-onMounted(() => { void loadAuthOptions() })
+onMounted(() => {
+  if (auth.isAuthenticated) {
+    void router.replace(redirectTarget())
+    return
+  }
+  if (auth.token) {
+    void auth.hydrate().then((user) => {
+      if (user) void router.replace(redirectTarget())
+    })
+  }
+  void loadAuthOptions()
+})
 onUnmounted(() => {
   optionsAbort?.abort()
   document.title = previousTitle
 })
 
 function redirectTarget(): string {
-  const next = typeof route.query.next === 'string' ? route.query.next : ''
-  return next.startsWith('/') && !next.startsWith('//') ? next : '/workspace'
+  return resolvePostLoginTarget(route.query.next)
 }
 
 async function submit() {
