@@ -39,6 +39,7 @@ async def job_events(
         settings=request.app.state.settings,
         job_id=job_id,
         user_id=user.id,
+        is_disconnected=request.is_disconnected,
     )
     return StreamingResponse(
         generator,

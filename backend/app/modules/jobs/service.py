@@ -1,7 +1,7 @@
 import asyncio
 import json
 import secrets
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -237,25 +237,36 @@ async def stream_job_events(
     settings: Settings,
     job_id: UUID,
     user_id: int,
+    is_disconnected: Callable[[], Awaitable[bool]] | None = None,
+    poll_slice_seconds: float = 5.0,
+    keepalive_interval_seconds: float = 15.0,
 ) -> AsyncIterator[str]:
-    async with sessions() as session:
-        job = await get_user_job(session, job_id=job_id, user_id=user_id)
-        initial = serialize_job(job)
-        terminal = job.status in TERMINAL_STATUSES
-
-    yield f"event: progress\ndata: {json.dumps(initial, ensure_ascii=False)}\n\n"
-    if terminal:
-        return
-
     pubsub = redis.pubsub()
     channel = job_channel(settings, job_id)
+    # 先订阅再读 DB 初始快照，消除“读库到订阅之间任务结束导致漏收终态事件”的竞态窗口。
     await pubsub.subscribe(channel)
     try:
+        async with sessions() as session:
+            job = await get_user_job(session, job_id=job_id, user_id=user_id)
+            initial = serialize_job(job)
+            terminal = job.status in TERMINAL_STATUSES
+
+        yield f"event: progress\ndata: {json.dumps(initial, ensure_ascii=False)}\n\n"
+        if terminal:
+            return
+
+        loop = asyncio.get_running_loop()
+        last_keepalive = loop.time()
+        slice_sec = max(0.05, poll_slice_seconds)
+
         while True:
+            if is_disconnected is not None and await is_disconnected():
+                return
+
             try:
                 message = await asyncio.wait_for(
-                    pubsub.get_message(ignore_subscribe_messages=True, timeout=15.0),
-                    timeout=16.0,
+                    pubsub.get_message(ignore_subscribe_messages=True, timeout=slice_sec),
+                    timeout=slice_sec + 1.0,
                 )
             except TimeoutError:
                 message = None
@@ -264,13 +275,21 @@ async def stream_job_events(
                 raw = message["data"]
                 text_data = raw.decode("utf-8") if isinstance(raw, bytes) else str(raw)
                 yield f"event: progress\ndata: {text_data}\n\n"
+                last_keepalive = loop.time()
                 try:
                     parsed = json.loads(text_data)
                     if parsed.get("status") in TERMINAL_STATUSES:
                         return
                 except ValueError:
                     pass
-            else:
+                continue
+
+            if is_disconnected is not None and await is_disconnected():
+                return
+
+            now_mono = loop.time()
+            if now_mono - last_keepalive >= keepalive_interval_seconds:
+                last_keepalive = now_mono
                 # 定时心跳同时兜底同步数据库状态，防止遗漏终态事件。
                 async with sessions() as session:
                     current = await session.scalar(select(Job).where(Job.id == job_id))

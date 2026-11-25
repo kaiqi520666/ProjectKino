@@ -1,4 +1,4 @@
-import { http, unwrap } from '@/lib/http'
+import { http, idempotencyConfig, unwrap } from '@/lib/http'
 
 import type { DramaSettings } from './components/drama-creation'
 import type {
@@ -50,8 +50,10 @@ export function confirmScriptApi(projectId: string) {
   )
 }
 
-export function startGenerateProject(body: ScriptRequest) {
-  return unwrap<ProjectJobAcceptedOut>(http.post('/projects/generate', body))
+export function startGenerateProject(body: ScriptRequest, idempotencyKey?: string) {
+  return unwrap<ProjectJobAcceptedOut>(
+    http.post('/projects/generate', body, idempotencyConfig(idempotencyKey)),
+  )
 }
 
 export function startRegenerateStory(projectId: string, feedback = '') {
@@ -143,9 +145,14 @@ export function startGenerateAssetImage(
     ratio?: string
     referenceUrls?: string[]
   },
+  idempotencyKey?: string,
 ) {
   return unwrap<ProjectJobAcceptedOut>(
-    http.post(`/projects/${projectId}/assets/${assetId}/generate-image`, body),
+    http.post(
+      `/projects/${projectId}/assets/${assetId}/generate-image`,
+      body,
+      idempotencyConfig(idempotencyKey),
+    ),
   )
 }
 
@@ -217,9 +224,14 @@ export function startGenerateClipVideo(
     ratio?: string
     durationSeconds?: number
   },
+  idempotencyKey?: string,
 ) {
   return unwrap<ProjectJobAcceptedOut>(
-    http.post(`/projects/${projectId}/clips/${clipId}/generate-video`, body),
+    http.post(
+      `/projects/${projectId}/clips/${clipId}/generate-video`,
+      body,
+      idempotencyConfig(idempotencyKey),
+    ),
   )
 }
 
@@ -231,9 +243,14 @@ export function startGenerateClipStoryboardGrid(
     tier: 'web' | '1k' | '2k' | '4k'
     ratio?: string
   },
+  idempotencyKey?: string,
 ) {
   return unwrap<ProjectJobAcceptedOut>(
-    http.post(`/projects/${projectId}/clips/${clipId}/generate-storyboard-grid`, body),
+    http.post(
+      `/projects/${projectId}/clips/${clipId}/generate-storyboard-grid`,
+      body,
+      idempotencyConfig(idempotencyKey),
+    ),
   )
 }
 

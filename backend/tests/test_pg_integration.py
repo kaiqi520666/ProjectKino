@@ -1,13 +1,19 @@
+from __future__ import annotations
+
 import asyncio
 from decimal import Decimal
 from uuid import uuid4
 
+import httpx
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.api.v1.projects import core as projects_core
+from app.core.config import Settings
 from app.core.errors import AppError
+from app.main import create_app
 from app.modules.auth.models import User
 from app.modules.credits.models import CreditLedger, CreditReservation, RedeemCode
 from app.modules.credits.redeem_service import redeem_code_for_user
@@ -18,7 +24,8 @@ from app.modules.credits.service import (
     settle_media_credits,
 )
 from app.modules.jobs.models import Job
-from app.modules.jobs.service import claim_job_lease, create_job_with_status
+from app.modules.jobs.service import claim_job_lease, create_job_with_status, stream_job_events
+from app.modules.studio.models import Project
 
 pytestmark = pytest.mark.integration
 
@@ -330,3 +337,229 @@ async def test_pg_concurrent_claim_job_lease_grants_exclusively_one_worker(
     assert len(winners) == 1
     assert winners[0][0].status == "running"
     assert winners[0][1]
+
+
+class _InMemoryRedis:
+    """最小内存 Redis 替身，专用于 HTTP + 真实 PostgreSQL 端到端冒烟测试。"""
+
+    def __init__(self) -> None:
+        self.kv: dict[str, str] = {}
+        self.sets: dict[str, set[str]] = {}
+
+    async def get(self, key: str) -> str | None:
+        return self.kv.get(key)
+
+    async def set(self, key: str, value: str, ex: int | None = None, nx: bool = False) -> bool:
+        if nx and key in self.kv:
+            return False
+        self.kv[key] = str(value)
+        return True
+
+    async def setex(self, key: str, _seconds: int, value: str) -> bool:
+        self.kv[key] = str(value)
+        return True
+
+    async def incr(self, key: str) -> int:
+        val = int(self.kv.get(key, "0")) + 1
+        self.kv[key] = str(val)
+        return val
+
+    async def expire(self, _key: str, _seconds: int) -> bool:
+        return True
+
+    async def ttl(self, _key: str) -> int:
+        return 60
+
+    async def delete(self, *keys: str) -> int:
+        removed = 0
+        for key in keys:
+            if key in self.kv:
+                del self.kv[key]
+                removed += 1
+        return removed
+
+    async def sadd(self, key: str, *values: str) -> int:
+        bucket = self.sets.setdefault(key, set())
+        before = len(bucket)
+        bucket.update(str(v) for v in values)
+        return len(bucket) - before
+
+    async def smembers(self, key: str) -> set[str]:
+        return set(self.sets.get(key, set()))
+
+    async def srem(self, key: str, *values: str) -> int:
+        bucket = self.sets.get(key)
+        if not bucket:
+            return 0
+        removed = 0
+        for v in values:
+            if str(v) in bucket:
+                bucket.remove(str(v))
+                removed += 1
+        return removed
+
+
+async def test_pg_http_e2e_auth_idempotent_project_generate_and_body_limit(
+    pg_sessions: async_sessionmaker[AsyncSession],
+    monkeypatch,
+):
+    """HTTP + 真实 PG 闭环：注册 -> 登录 -> 幂等建项目重放零孤儿 -> 超大请求体 413 拦截。"""
+    settings = Settings(environment="test", max_request_body_bytes=4096)
+    app = create_app(settings)
+    app.state.settings = settings
+    app.state.sessions = pg_sessions
+    app.state.redis = _InMemoryRedis()
+
+    enqueued: list[str] = []
+
+    async def fake_enqueue(job_id):
+        enqueued.append(str(job_id))
+
+    monkeypatch.setattr(projects_core, "enqueue_llm_job", fake_enqueue)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        reg = await client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "e2e@test.local",
+                "password": "password123",
+                "nickname": "E2E测试用户",
+            },
+        )
+        assert reg.status_code == 201
+        user_id = reg.json()["data"]["user"]["id"]
+
+        login = await client.post(
+            "/api/v1/auth/login",
+            json={"email": "e2e@test.local", "password": "password123"},
+        )
+        assert login.status_code == 200
+        token = login.json()["data"]["accessToken"]
+        auth_headers = {"Authorization": f"Bearer {token}"}
+
+        me = await client.get("/api/v1/users/me", headers=auth_headers)
+        assert me.status_code == 200
+        assert me.json()["data"]["email"] == "e2e@test.local"
+
+        # 充值积分使 /projects/generate 放行
+        async with pg_sessions() as session:
+            await grant_credits(
+                session,
+                user_id=user_id,
+                amount=Decimal("20.0000"),
+                reason="E2E 初始充值",
+                idempotency_key=f"e2e-init:{user_id}",
+            )
+            await session.commit()
+
+        payload = {
+            "mode": "story",
+            "text": "一个雨夜重逢的悬疑短剧创意",
+            "settings": {
+                "name": "雨夜重逢",
+                "episodeCount": 1,
+                "visualStyle": "cinematic",
+            },
+        }
+        idem_headers = {**auth_headers, "Idempotency-Key": "e2e-proj-idem-1"}
+        r1 = await client.post("/api/v1/projects/generate", json=payload, headers=idem_headers)
+        r2 = await client.post("/api/v1/projects/generate", json=payload, headers=idem_headers)
+        assert r1.status_code == 202
+        assert r2.status_code == 202
+        assert r1.json()["data"]["projectId"] == r2.json()["data"]["projectId"]
+        assert r1.json()["data"]["job"]["id"] == r2.json()["data"]["job"]["id"]
+        assert len(enqueued) == 1
+
+        async with pg_sessions() as session:
+            proj_count = int(
+                await session.scalar(select(func.count()).select_from(Project)) or 0
+            )
+            job_count = int(await session.scalar(select(func.count()).select_from(Job)) or 0)
+            assert proj_count == 1
+            assert job_count == 1
+
+        # 全局请求体体积上限中间件返回 413 并保留 X-Request-ID
+        oversized = await client.post(
+            "/api/v1/projects/generate",
+            content=b"x" * 5000,
+            headers={**auth_headers, "Content-Type": "application/json"},
+        )
+        assert oversized.status_code == 413
+        assert oversized.json()["code"] == "payload_too_large"
+        assert oversized.headers.get("x-request-id")
+
+
+async def test_pg_sse_stream_subscribes_before_initial_read_and_exits_on_disconnect(
+    pg_sessions: async_sessionmaker[AsyncSession],
+):
+    """SSE 收口验证：先 subscribe 再读 DB 快照，且客户端断连时立刻释放 Redis pubsub。"""
+    user = await _create_user(pg_sessions, email="sse@test.local")
+    async with pg_sessions() as session:
+        job, _ = await create_job_with_status(
+            session,
+            user_id=user.id,
+            project_id=None,
+            job_type="script_generate",
+            input_payload={},
+        )
+        await session.commit()
+        job_id = job.id
+
+    events_order: list[str] = []
+
+    class _RecordingPubSub:
+        def __init__(self) -> None:
+            self.closed = False
+            self.unsubscribed = False
+
+        async def subscribe(self, _channel: str) -> None:
+            events_order.append("subscribe")
+
+        async def get_message(self, **_kwargs):
+            return None
+
+        async def unsubscribe(self, _channel: str) -> None:
+            self.unsubscribed = True
+
+        async def aclose(self) -> None:
+            self.closed = True
+
+    pubsub = _RecordingPubSub()
+
+    class _FakePubSubRedis:
+        def pubsub(self):
+            return pubsub
+
+    original_sessions = pg_sessions
+
+    class _RecordingSessions:
+        def __call__(self):
+            events_order.append("db_session")
+            return original_sessions()
+
+    disconnected = False
+
+    async def check_disconnected() -> bool:
+        return disconnected
+
+    stream = stream_job_events(
+        sessions=_RecordingSessions(),  # type: ignore[arg-type]
+        redis=_FakePubSubRedis(),  # type: ignore[arg-type]
+        settings=Settings(environment="test"),
+        job_id=job_id,
+        user_id=user.id,
+        is_disconnected=check_disconnected,
+        poll_slice_seconds=0.05,
+        keepalive_interval_seconds=10.0,
+    )
+
+    first_chunk = await anext(stream)
+    assert "event: progress" in first_chunk
+    assert events_order[:2] == ["subscribe", "db_session"]
+
+    disconnected = True
+    with pytest.raises(StopAsyncIteration):
+        await anext(stream)
+    assert pubsub.unsubscribed is True
+    assert pubsub.closed is True

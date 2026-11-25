@@ -1,5 +1,5 @@
 import type { Viewport } from '@xyflow/vue'
-import { http, unwrap } from '@/lib/http'
+import { http, idempotencyConfig, unwrap } from '@/lib/http'
 import type { JobOut } from '@/lib/jobs'
 import type { CanvasAsset, CanvasImageTier, PersistedCanvasGraph } from './canvas-model'
 
@@ -112,8 +112,15 @@ export interface CanvasJobAcceptedOut {
   job: JobOut
 }
 
-export function generateCanvasNodeApi(canvasId: string, nodeId: string, body: CanvasGenerateBody) {
-  return unwrap<CanvasJobAcceptedOut>(http.post(`/canvases/${canvasId}/nodes/${nodeId}/generate`, body))
+export function generateCanvasNodeApi(
+  canvasId: string,
+  nodeId: string,
+  body: CanvasGenerateBody,
+  idempotencyKey?: string,
+) {
+  return unwrap<CanvasJobAcceptedOut>(
+    http.post(`/canvases/${canvasId}/nodes/${nodeId}/generate`, body, idempotencyConfig(idempotencyKey)),
+  )
 }
 
 export function deleteUserAssetApi(assetId: string) {

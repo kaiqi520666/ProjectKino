@@ -1,6 +1,22 @@
-import axios from 'axios'
+import axios, { type AxiosRequestConfig } from 'axios'
 
 export const AUTH_TOKEN_STORAGE_KEY = 'framedrama_access_token'
+
+export function createIdempotencyKey(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID()
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
+}
+
+export function idempotencyConfig(key?: string): AxiosRequestConfig {
+  const cleanKey = (key ?? '').trim() || createIdempotencyKey()
+  return {
+    headers: {
+      'Idempotency-Key': cleanKey,
+    },
+  }
+}
 
 export function readStoredToken(): string | null {
   try {
