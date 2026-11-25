@@ -19,8 +19,8 @@ import { useBannersStore } from '@/features/banners/banners-store'
 import { LEDGER_OP_LABELS } from '@/domain/labels'
 import { getAdminOverview } from '@/features/admin/api'
 import { useCanvasStore } from '@/features/canvas/canvas-store'
+import { storeToRefs } from 'pinia'
 import { useUserAssetsStore } from '@/features/assets/user-assets-store'
-import { useModelCatalog } from '@/features/studio/composables/useModelCatalog'
 import { useStudioStore } from '@/features/studio/studio-store'
 import {
   extractErrorMessage,
@@ -29,6 +29,7 @@ import {
   formatSignedCredits,
 } from '@/lib/format'
 import { useAuthStore } from '@/stores/auth'
+import { useModelCatalogStore } from '@/stores/modelCatalog'
 import { useUiStore } from '@/stores/ui'
 import '@/styles/workspace.css'
 
@@ -49,13 +50,13 @@ const announcementsOpen = ref(false)
 const adminReviewCount = ref(0)
 const adminArchivedCount = ref(0)
 
+const modelCatalogStore = useModelCatalogStore()
 const {
   catalog,
   loading: catalogLoading,
   error: catalogError,
-  refresh: refreshCatalog,
-  clearCatalog,
-} = useModelCatalog()
+} = storeToRefs(modelCatalogStore)
+const { refresh: refreshCatalog, clear: clearCatalog } = modelCatalogStore
 const rechargeLoading = ref(false)
 const rechargeRecords = ref<CreditBillItem[]>([])
 const rechargeTotal = ref(0)

@@ -8,10 +8,11 @@ import UiInput from '@/components/ui/UiInput.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
 import UiSwitch from '@/components/ui/UiSwitch.vue'
 import UiTextarea from '@/components/ui/UiTextarea.vue'
+import { storeToRefs } from 'pinia'
+import { useModelCatalogStore } from '@/stores/modelCatalog'
 import ArtStylePicker from './ArtStylePicker.vue'
 import ImageModelPicker from './ImageModelPicker.vue'
 import VideoModelPicker from './VideoModelPicker.vue'
-import { useModelCatalog } from '../composables/useModelCatalog'
 import {
   availableImageTiers,
   IMAGE_TIER_OPTIONS,
@@ -50,7 +51,9 @@ const mode = ref<DramaCreation['mode']>('story')
 const draft = ref(initialDramaSettings())
 const story = ref('')
 const file = shallowRef<File>()
-const { imageModels, videoModels, ensureLoaded: ensureModelCatalog } = useModelCatalog()
+const modelCatalog = useModelCatalogStore()
+const { imageModels, videoModels } = storeToRefs(modelCatalog)
+const { ensureLoaded: ensureModelCatalog } = modelCatalog
 
 const selectedImageModelId = computed({
   get: () => draft.value.imageModelId ?? '',

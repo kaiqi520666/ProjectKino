@@ -5,12 +5,12 @@ import { router } from './router'
 import { extractErrorMessage } from './lib/format'
 import { setUnauthorizedHandler } from './lib/http'
 import { useAuthStore } from './stores/auth'
+import { useModelCatalogStore } from './stores/modelCatalog'
 import { useUiStore } from './stores/ui'
-import { clearModelCatalogCache } from './features/studio/composables/useModelCatalog'
 import { useAnnouncementStore } from './features/announcements/announcement-store'
 import { useCanvasStore } from './features/canvas/canvas-store'
 import { useAssetExtractStore } from './features/studio/asset-extract-store'
-import { isJobWatchAbortedError } from './lib/job-stream'
+import { isJobWatchAbortedError } from './lib/jobs'
 import { useScriptJobStore } from './features/studio/script-job-store'
 import { useStoryboardJobStore } from './features/studio/storyboard-job-store'
 import { useStudioStore } from './features/studio/studio-store'
@@ -56,7 +56,7 @@ setUnauthorizedHandler(() => {
   useStoryboardJobStore(pinia).clearAll()
   studio.clearProjects()
   canvas.clearAll()
-  clearModelCatalogCache()
+  useModelCatalogStore(pinia).clear()
   if (!onProtectedRoute || handlingUnauthorized) return
 
   handlingUnauthorized = true

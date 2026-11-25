@@ -7,12 +7,10 @@ import {
 } from 'reka-ui'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
-import type { ModelCatalogItemOut } from '@/features/studio/api-types'
 import ImageModelPicker from '@/features/studio/components/ImageModelPicker.vue'
 import ImageParamsPopover from '@/features/studio/components/ImageParamsPopover.vue'
 import VideoModelPicker from '@/features/studio/components/VideoModelPicker.vue'
 import VideoParamsPopover from '@/features/studio/components/VideoParamsPopover.vue'
-import { useModelCatalog } from '@/features/studio/composables/useModelCatalog'
 import {
   buildModalitySlotLabels,
   migrateLegacyCanvasRefs,
@@ -20,6 +18,7 @@ import {
   remapPromptOnSlotRemove,
 } from '@/components/business/prompt-references'
 import { useAuthStore } from '@/stores/auth'
+import { useModelCatalogStore, type ModelCatalogItemOut } from '@/stores/modelCatalog'
 import { canvasNodeLabels, outputKind, type CanvasGenerationSettings, type CanvasImageTier, type CanvasNode, type CanvasNodeKind } from '../canvas-model'
 import { useCanvasPopup } from '../useCanvasPopup'
 import CanvasPromptInput from './CanvasPromptInput.vue'
@@ -37,7 +36,7 @@ const emit = defineEmits<{
 const prompt = defineModel<string>({ default: '' })
 const { open: modelOpen, triggerKey: modelTriggerKey } = useCanvasPopup()
 const { open: parametersOpen, triggerKey: parametersTriggerKey } = useCanvasPopup()
-const catalog = useModelCatalog()
+const catalog = useModelCatalogStore()
 const auth = useAuthStore()
 
 const expanded = ref(false)
@@ -102,9 +101,9 @@ function getModelDurationRange(model: ModelCatalogItemOut | null): { min: number
 }
 
 const models = computed<ModelCatalogItemOut[]>(() => {
-  if (props.kind === 'text') return catalog.textModels.value
-  if (props.kind === 'image-generation') return catalog.imageModels.value
-  return catalog.videoModels.value
+  if (props.kind === 'text') return catalog.textModels
+  if (props.kind === 'image-generation') return catalog.imageModels
+  return catalog.videoModels
 })
 
 const selectedModel = computed<ModelCatalogItemOut | null>(() => {
@@ -184,7 +183,7 @@ const textPricingInfo = computed<{ summary: string; tooltip: string } | null>(()
 
 const estimatedCreditsText = computed(() => {
   const model = selectedModel.value
-  if (!model) return catalog.loading.value ? '加载中…' : '积分待定'
+  if (!model) return catalog.loading ? '加载中…' : '积分待定'
   if (props.kind === 'image-generation') {
     const row = model.imagePrices.find(p => p.tier === tier.value) ?? model.imagePrices[0]
     if (!row) return '按量计费'
@@ -362,7 +361,7 @@ function applyPrompt() {
         :tier="tier"
         :disabled="!models.length"
         :trigger-data-popup="modelTriggerKey"
-        :placeholder="catalog.loading.value ? '加载模型…' : '选择图片模型'"
+        :placeholder="catalog.loading ? '加载模型…' : '选择图片模型'"
         @update:model-value="onModelChange"
       />
       <VideoModelPicker
@@ -374,13 +373,13 @@ function applyPrompt() {
         :reference-count="imageReferenceCount"
         :prompt-length="prompt.length"
         :disabled="!models.length"
-        :placeholder="catalog.loading.value ? '加载模型…' : '选择视频模型'"
+        :placeholder="catalog.loading ? '加载模型…' : '选择视频模型'"
         @update:model-value="onModelChange"
       />
       <SelectRoot v-else v-model:open="modelOpen" :model-value="selectedModelId" :disabled="!models.length" @update:model-value="onModelChange">
         <SelectTrigger :data-canvas-popup="modelTriggerKey" class="canvas-generation-trigger canvas-model-select" aria-label="模型">
           <Sparkles :size="16" aria-hidden="true" />
-          <SelectValue class="canvas-model-value" :placeholder="catalog.loading.value ? '加载模型…' : '暂无可用模型'" />
+          <SelectValue class="canvas-model-value" :placeholder="catalog.loading ? '加载模型…' : '暂无可用模型'" />
           <ChevronDown class="canvas-generation-chevron" :size="14" aria-hidden="true" />
         </SelectTrigger>
         <SelectPortal>

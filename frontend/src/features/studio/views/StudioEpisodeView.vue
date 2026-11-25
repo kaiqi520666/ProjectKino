@@ -20,10 +20,11 @@ import StudioBatchVideoDialog from '../components/StudioBatchVideoDialog.vue'
 import { useClipPromptSync } from '../composables/useClipPromptSync'
 import { useClipReferences } from '../composables/useClipReferences'
 import { useClipStoryboardGrid } from '../composables/useClipStoryboardGrid'
+import { storeToRefs } from 'pinia'
+import { useModelCatalogStore } from '@/stores/modelCatalog'
 import { useEpisodeLibraryActions } from '../composables/useEpisodeLibraryActions'
 import { useEpisodeStoryboardActions } from '../composables/useEpisodeStoryboardActions'
 import { useEpisodeVideoBatch } from '../composables/useEpisodeVideoBatch'
-import { useModelCatalog } from '../composables/useModelCatalog'
 import { computeStoryboardLocks, formatElapsedSeconds } from '../storyboard-job-helpers'
 import { useStoryboardJobStore } from '../storyboard-job-store'
 import {
@@ -40,7 +41,9 @@ const props = defineProps<{ project: StudioProject }>()
 const route = useRoute()
 const router = useRouter()
 const storyboardJobs = useStoryboardJobStore()
-const { imageModels, videoModels, ensureLoaded: ensureModelCatalog } = useModelCatalog()
+const modelCatalog = useModelCatalogStore()
+const { imageModels, videoModels } = storeToRefs(modelCatalog)
+const { ensureLoaded: ensureModelCatalog } = modelCatalog
 
 const projectRef = computed(() => props.project)
 const number = computed(() => Number(route.params.episode))

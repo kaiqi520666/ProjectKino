@@ -34,9 +34,10 @@ import StudioAssetCard from '../components/StudioAssetCard.vue'
 import StudioAssetEditor from '../components/StudioAssetEditor.vue'
 import StudioAssetStatusBanners from '../components/StudioAssetStatusBanners.vue'
 import StudioBatchImageDialog from '../components/StudioBatchImageDialog.vue'
+import { storeToRefs } from 'pinia'
+import { useModelCatalogStore } from '@/stores/modelCatalog'
 import { useAssetImageBatch } from '../composables/useAssetImageBatch'
 import { useAssetSelectionAndLibrary } from '../composables/useAssetSelectionAndLibrary'
-import { useModelCatalog } from '../composables/useModelCatalog'
 import { formatElapsedSeconds } from '../script-job-helpers'
 import {
   assetDisplayName,
@@ -51,7 +52,9 @@ const props = defineProps<{ project: StudioProject }>()
 const studio = useStudioStore()
 const assetExtractJobs = useAssetExtractStore()
 const ui = useUiStore()
-const { imageModels, ensureLoaded: ensureModelCatalog } = useModelCatalog()
+const modelCatalog = useModelCatalogStore()
+const { imageModels } = storeToRefs(modelCatalog)
+const { ensureLoaded: ensureModelCatalog } = modelCatalog
 
 const projectRef = computed(() => props.project)
 const category = ref<StudioAssetKind>('character')

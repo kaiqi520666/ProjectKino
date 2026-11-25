@@ -1,17 +1,12 @@
 import { computed, ref, watch } from 'vue'
-import {
-  Image as ImageIcon,
-  LayoutGrid,
-  Package,
-  UserRound,
-} from 'lucide-vue-next'
+import { LayoutGrid } from 'lucide-vue-next'
 import type { UiSegmentedOption } from '@/components/ui/UiSegmented.vue'
 import {
   assetDisplayName,
   assetStateLabel,
   type StudioAssetKind,
 } from '@/features/studio/studio-assets'
-import { ASSET_KIND_ICONS } from './asset-library-icons'
+import { ASSET_KIND_ICONS, PROJECT_KIND_ICONS } from './asset-library-icons'
 import {
   ASSET_KIND_LABELS,
   buildAcceptAttribute,
@@ -65,9 +60,9 @@ export function useAssetLibraryFilter(props: AssetLibraryProps) {
 
   const projectKindOptions: readonly UiSegmentedOption[] = [
     { value: 'all', label: '全部', icon: LayoutGrid },
-    { value: 'character', label: '角色', icon: UserRound },
-    { value: 'scene', label: '场景', icon: ImageIcon },
-    { value: 'prop', label: '物品', icon: Package },
+    { value: 'character', label: PROJECT_KIND_LABELS.character, icon: PROJECT_KIND_ICONS.character },
+    { value: 'scene', label: PROJECT_KIND_LABELS.scene, icon: PROJECT_KIND_ICONS.scene },
+    { value: 'prop', label: PROJECT_KIND_LABELS.prop, icon: PROJECT_KIND_ICONS.prop },
   ]
 
   const projectKindModel = computed({

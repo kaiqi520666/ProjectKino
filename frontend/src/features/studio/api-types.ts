@@ -1,9 +1,23 @@
 import type { ImageAspectRatio } from '@/components/ui/image-types'
-import type { JobOut } from '../../lib/job-stream.ts'
+import type { JobOut } from '@/lib/jobs'
+import type {
+  ImageModelPriceOut,
+  ModelCatalogItemOut,
+  ModelCatalogOut,
+  TextModelPriceOut,
+  VideoModelPriceOut,
+} from '@/stores/modelCatalog'
 
 import type { StudioAssetKind } from './studio-assets'
 
-export type { JobOut }
+export type {
+  ImageModelPriceOut,
+  JobOut,
+  ModelCatalogItemOut,
+  ModelCatalogOut,
+  TextModelPriceOut,
+  VideoModelPriceOut,
+}
 
 export type ScriptLanguage = 'zh-CN' | 'zh-TW' | 'en'
 
@@ -357,41 +371,4 @@ export interface ProjectDetailOut {
   updatedAt: string
 }
 
-export interface TextModelPriceOut {
-  inputPricePerMillion: string
-  cachedInputPricePerMillion: string
-  outputPricePerMillion: string
-}
-
-export interface ImageModelPriceOut {
-  tier: 'web' | '1k' | '2k' | '4k'
-  creditPrice: string
-}
-
-export interface VideoModelPriceOut {
-  ruleKey: string
-  unit: 'second' | 'call'
-  creditPrice: string
-}
-
-export interface ModelCatalogItemOut {
-  id: string
-  mediaType: 'text' | 'image' | 'video'
-  category?: string
-  displayName: string
-  isDefault: boolean
-  isDefaultLong?: boolean
-  capabilities: Record<string, unknown>
-  defaults: Record<string, unknown>
-  textPrice?: TextModelPriceOut | null
-  imagePrices: ImageModelPriceOut[]
-  videoPrices: VideoModelPriceOut[]
-}
-
-export interface ModelCatalogOut {
-  text: ModelCatalogItemOut[]
-  image: ModelCatalogItemOut[]
-  video: ModelCatalogItemOut[]
-}
-
-export type { OssUploadPolicyOut } from '../../lib/oss-upload.ts'
+export type { OssUploadPolicyOut } from '@/lib/oss-upload'

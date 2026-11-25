@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { Copy, Download, Expand, FolderPlus, Gauge, History, ImageUp, ListMusic, RefreshCw, Scissors } from 'lucide-vue-next'
 import MediaHistoryDialog from '@/components/business/MediaHistoryDialog.vue'
 import type { MediaHistoryItem } from '@/components/business/MediaHistoryDialog.vue'
-import { useModelCatalog } from '@/features/studio/composables/useModelCatalog'
+import { useModelCatalogStore } from '@/stores/modelCatalog'
 import { useUiStore } from '@/stores/ui'
 import type { CanvasAsset, CanvasMedia } from '../canvas-model'
 
@@ -15,7 +15,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ replace: []; cover: []; preview: []; collect: []; restore: [media: CanvasMedia]; audioEdit: [mode: 'trim' | 'clip' | 'speed']; textEdit: [] }>()
 const ui = useUiStore()
-const { imageModels, videoModels } = useModelCatalog()
+const modelCatalog = useModelCatalogStore()
 const historyOpen = ref(false)
 
 const historyKind = computed<'image' | 'video' | null>(() =>
@@ -24,8 +24,8 @@ const historyKind = computed<'image' | 'video' | null>(() =>
 
 const modelNames = computed<Record<string, string>>(() => {
   const map: Record<string, string> = {}
-  for (const model of imageModels.value) map[model.id] = model.displayName
-  for (const model of videoModels.value) map[model.id] = model.displayName
+  for (const model of modelCatalog.imageModels) map[model.id] = model.displayName
+  for (const model of modelCatalog.videoModels) map[model.id] = model.displayName
   return map
 })
 

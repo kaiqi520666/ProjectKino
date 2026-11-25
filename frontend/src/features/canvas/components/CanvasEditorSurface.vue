@@ -8,8 +8,8 @@ import ImagePreview from '@/components/ui/ImagePreview.vue'
 import VideoPreview from '@/components/ui/VideoPreview.vue'
 import AssetLibraryDialog from '@/features/assets/AssetLibraryDialog.vue'
 import type { AssetLibraryItem, AssetMediaKind } from '@/features/assets/asset-library-types'
-import { useModelCatalog } from '@/features/studio/composables/useModelCatalog'
 import { useAuthStore } from '@/stores/auth'
+import { useModelCatalogStore } from '@/stores/modelCatalog'
 import { useUiStore } from '@/stores/ui'
 import { apiErrorMessage } from '@/lib/api-error'
 import { canvasNodeKinds, canvasNodeLabels, canConnectCanvasKinds, canConnectCanvasNodes, outputKind, type CanvasDocument, type CanvasGenerationSettings, type CanvasMedia, type CanvasNode, type CanvasNodeKind } from '../canvas-model'
@@ -21,7 +21,7 @@ const props = defineProps<{ canvas: CanvasDocument }>()
 const store = useCanvasStore()
 const auth = useAuthStore()
 const ui = useUiStore()
-const modelCatalog = useModelCatalog()
+const modelCatalog = useModelCatalogStore()
 const flow = setupVueFlow<CanvasNode>()
 const stage = ref<HTMLElement>()
 const menuElement = ref<HTMLElement>()

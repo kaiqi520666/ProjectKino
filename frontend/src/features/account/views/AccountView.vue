@@ -6,9 +6,9 @@ import UiButton from '@/components/ui/UiButton.vue'
 import WorkspacePageHeader from '@/components/workspace/WorkspacePageHeader.vue'
 import { useUserAssetsStore } from '@/features/assets/user-assets-store'
 import { useCanvasStore } from '@/features/canvas/canvas-store'
-import { useModelCatalog } from '@/features/studio/composables/useModelCatalog'
 import { useStudioStore } from '@/features/studio/studio-store'
 import { useAuthStore } from '@/stores/auth'
+import { useModelCatalogStore } from '@/stores/modelCatalog'
 
 const route = useRoute()
 const router = useRouter()
@@ -16,7 +16,7 @@ const auth = useAuthStore()
 const studio = useStudioStore()
 const canvas = useCanvasStore()
 const userAssets = useUserAssetsStore()
-const { clearCatalog } = useModelCatalog()
+const modelCatalog = useModelCatalogStore()
 
 const accountTabs = [
   {
@@ -40,7 +40,7 @@ async function handleLogout() {
   studio.clearProjects()
   canvas.clearAll()
   userAssets.clear()
-  clearCatalog()
+  modelCatalog.clear()
   await router.replace('/login')
 }
 </script>

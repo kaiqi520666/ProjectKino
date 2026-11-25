@@ -5,7 +5,6 @@ import type {
   BackendScene,
   BatchAssetImageAcceptedOut,
   BatchClipVideoAcceptedOut,
-  ModelCatalogOut,
   PersistedAssetOut,
   PersistedClipOut,
   PersistedClipReference,
@@ -133,10 +132,6 @@ export function deleteAssetImageHistoryApi(projectId: string, assetId: string, h
   return unwrap<PersistedAssetOut>(
     http.delete(`/projects/${projectId}/assets/${assetId}/history/${encodeURIComponent(historyId)}`),
   )
-}
-
-export function getModelCatalog() {
-  return unwrap<ModelCatalogOut>(http.get('/models'))
 }
 
 export function startGenerateAssetImage(

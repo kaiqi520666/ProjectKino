@@ -6,11 +6,12 @@ import UiButton from '@/components/ui/UiButton.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
 import UiSwitch from '@/components/ui/UiSwitch.vue'
 import type { ImageAspectRatio } from '@/components/ui/image-types'
+import { storeToRefs } from 'pinia'
+import { useModelCatalogStore } from '@/stores/modelCatalog'
 import { useUiStore } from '@/stores/ui'
 import { apiErrorMessage } from '@/lib/api-error'
 import { updateProjectApi } from '../api'
 import type { ProjectMetaUpdatePayload } from '../api-types'
-import { useModelCatalog } from '../composables/useModelCatalog'
 import {
   availableImageTiers,
   IMAGE_TIER_OPTIONS,
@@ -42,7 +43,9 @@ const open = defineModel<boolean>('open', { required: true })
 const studio = useStudioStore()
 const artStylesStore = useArtStylesStore()
 const ui = useUiStore()
-const { imageModels, videoModels, ensureLoaded: ensureModelCatalog } = useModelCatalog()
+const modelCatalog = useModelCatalogStore()
+const { imageModels, videoModels } = storeToRefs(modelCatalog)
+const { ensureLoaded: ensureModelCatalog } = modelCatalog
 
 const id = useId()
 const formId = `${id}-form`

@@ -55,14 +55,16 @@ test('admin view pages do not duplicate admin-page-shell provided by AdminLayout
   assert.deepEqual(violations, [])
 })
 
-test('src/lib modules never import from src/features', () => {
-  const libRoot = path.resolve(import.meta.dirname, '..', 'src', 'lib')
+test('src/lib and src/stores modules never import from src/features', () => {
+  const srcRoot = path.resolve(import.meta.dirname, '..', 'src')
   const violations: string[] = []
 
-  for (const file of collectFiles(libRoot, '.ts')) {
-    const content = readFileSync(file, 'utf8')
-    if (/from\s+['"](?:@\/features\/|\.\.\/features\/)/u.test(content)) {
-      violations.push(path.relative(libRoot, file))
+  for (const baseDir of [path.join(srcRoot, 'lib'), path.join(srcRoot, 'stores')]) {
+    for (const file of collectFiles(baseDir, '.ts')) {
+      const content = readFileSync(file, 'utf8')
+      if (/from\s+['"](?:@\/features\/|\.\.\/features\/)/u.test(content)) {
+        violations.push(path.relative(srcRoot, file))
+      }
     }
   }
 
@@ -81,16 +83,22 @@ test('shared infrastructure utilities are imported from src/lib rather than feat
     'JobFailureError',
     'isJobWatchAbortedError',
   ]
-  const importRegex = new RegExp(
-    `import\\s+\\{[^}]*\\b(?:${sharedSymbols.join('|')})\\b[^}]*\\}\\s+from\\s+['"](?:@\\/features\\/(?:studio|canvas)\\/api|\\.\\.\\/api)['"]`,
+  const absImportRegex = new RegExp(
+    `import\\s+\\{[^}]*\\b(?:${sharedSymbols.join('|')})\\b[^}]*\\}\\s+from\\s+['"]@\\/features\\/(?:studio|canvas)\\/api['"]`,
+    'u',
+  )
+  const relImportRegex = new RegExp(
+    `import\\s+\\{[^}]*\\b(?:${sharedSymbols.join('|')})\\b[^}]*\\}\\s+from\\s+['"]\\.\\.?\\/api['"]`,
     'u',
   )
 
   for (const ext of ['.ts', '.vue']) {
     for (const file of collectFiles(srcRoot, ext)) {
+      const relPath = path.relative(srcRoot, file).replace(/\\/g, '/')
       const content = readFileSync(file, 'utf8')
-      if (importRegex.test(content)) {
-        violations.push(path.relative(srcRoot, file))
+      const inStudioOrCanvas = relPath.startsWith('features/studio/') || relPath.startsWith('features/canvas/')
+      if (absImportRegex.test(content) || (inStudioOrCanvas && relImportRegex.test(content))) {
+        violations.push(relPath)
       }
     }
   }
@@ -120,5 +128,29 @@ test('AuthView and non-project modules do not import features/studio/api', () =>
     }
   }
 
+  assert.deepEqual(violations, [])
+})
+
+test('features never import another feature composables directory', () => {
+  const srcRoot = path.resolve(import.meta.dirname, '..', 'src')
+  const featuresRoot = path.join(srcRoot, 'features')
+  const violations: string[] = []
+
+  for (const ext of ['.ts', '.vue']) {
+    for (const file of collectFiles(srcRoot, ext)) {
+      const relPath = path.relative(srcRoot, file).replace(/\\/g, '/')
+      const ownerMatch = relPath.match(/^features\/([^/]+)\//u)
+      const ownerFeature = ownerMatch?.[1] ?? null
+      const content = readFileSync(file, 'utf8')
+      const matches = content.matchAll(/from\s+['"]@\/features\/([^/]+)\/composables\//gu)
+      for (const match of matches) {
+        if (match[1] !== ownerFeature) {
+          violations.push(`${relPath} -> features/${match[1]}/composables`)
+        }
+      }
+    }
+  }
+
+  assert.ok(featuresRoot.length > 0)
   assert.deepEqual(violations, [])
 })
