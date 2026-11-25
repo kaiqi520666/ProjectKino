@@ -28,6 +28,9 @@ class CcVideoAdapter:
 
     minimum_poll_interval = 20
 
+    def __init__(self, *, http_client: httpx.AsyncClient | None = None) -> None:
+        self._http_client = http_client
+
     def build_payload(
         self,
         *,
@@ -136,11 +139,22 @@ class CcVideoAdapter:
         method = "POST" if payload is not None else "GET"
 
         try:
-            async with (
-                asyncio.timeout(timeout_seconds),
-                httpx.AsyncClient(timeout=timeout_seconds, follow_redirects=False) as client,
-            ):
-                response = await client.request(method, endpoint, json=payload, headers=headers)
+            async with asyncio.timeout(timeout_seconds):
+                if self._http_client is not None:
+                    response = await self._http_client.request(
+                        method,
+                        endpoint,
+                        json=payload,
+                        headers=headers,
+                        timeout=timeout_seconds,
+                    )
+                else:
+                    async with httpx.AsyncClient(
+                        timeout=timeout_seconds, follow_redirects=False
+                    ) as client:
+                        response = await client.request(
+                            method, endpoint, json=payload, headers=headers
+                        )
         except (httpx.HTTPError, TimeoutError):
             raise MediaProviderError(
                 "submissionUnknown" if payload is not None else "queryFailed",

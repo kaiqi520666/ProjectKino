@@ -1,6 +1,5 @@
 from contextlib import asynccontextmanager
 
-import httpx
 import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -27,6 +26,7 @@ from app.api.v1.uploads import router as uploads_router
 from app.core.body_limit import RequestBodyLimitMiddleware
 from app.core.config import Settings
 from app.core.errors import register_errors
+from app.core.http import create_http_client
 from app.core.logging import configure_logging
 from app.core.request_context import RequestContextMiddleware
 from app.db.session import create_engine, dispose_engine
@@ -48,7 +48,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             socket_timeout=None,
             socket_keepalive=True,
         )
-        http_client = httpx.AsyncClient(timeout=30.0, follow_redirects=False)
+        http_client = create_http_client(timeout_seconds=30.0)
         if cfg.environment != "test":
             await ai_broker.startup()
             await media_broker.startup()

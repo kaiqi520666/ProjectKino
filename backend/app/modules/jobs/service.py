@@ -9,6 +9,7 @@ from uuid import UUID
 import structlog
 from redis.asyncio import Redis
 from sqlalchemy import desc, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
@@ -51,7 +52,7 @@ async def publish_job_event(redis: Redis, settings: Settings, job: Job) -> None:
         logger.warning("job_event_publish_failed", job_id=str(job.id))
 
 
-async def create_job(
+async def create_job_with_status(
     session: AsyncSession,
     *,
     user_id: int,
@@ -63,11 +64,12 @@ async def create_job(
     target_id: str | None = None,
     idempotency_key: str | None = None,
     canvas_id: UUID | None = None,
-) -> Job:
+) -> tuple[Job, bool]:
+    """创建任务并返回 (job, created)；并发幂等冲突时通过 SAVEPOINT 捕获唯一键冲突并返回原任务。"""
     if idempotency_key:
         existing = await session.scalar(select(Job).where(Job.idempotency_key == idempotency_key))
         if existing is not None:
-            return existing
+            return existing, False
 
     now = datetime.now(UTC)
     job = Job(
@@ -86,8 +88,50 @@ async def create_job(
         next_attempt_at=now,
         dispatch_after=now,
     )
+    if idempotency_key and callable(getattr(session, "begin_nested", None)):
+        try:
+            async with session.begin_nested():
+                session.add(job)
+                await session.flush()
+            return job, True
+        except IntegrityError:
+            existing = await session.scalar(
+                select(Job).where(Job.idempotency_key == idempotency_key)
+            )
+            if existing is not None and existing.user_id == user_id:
+                return existing, False
+            raise
+
     session.add(job)
     await session.flush()
+    return job, True
+
+
+async def create_job(
+    session: AsyncSession,
+    *,
+    user_id: int,
+    project_id: UUID | None,
+    job_type: str,
+    input_payload: dict[str, Any],
+    step_total: int = 1,
+    step_label: str = "任务已排队，等待执行",
+    target_id: str | None = None,
+    idempotency_key: str | None = None,
+    canvas_id: UUID | None = None,
+) -> Job:
+    job, _ = await create_job_with_status(
+        session,
+        user_id=user_id,
+        project_id=project_id,
+        job_type=job_type,
+        input_payload=input_payload,
+        step_total=step_total,
+        step_label=step_label,
+        target_id=target_id,
+        idempotency_key=idempotency_key,
+        canvas_id=canvas_id,
+    )
     return job
 
 

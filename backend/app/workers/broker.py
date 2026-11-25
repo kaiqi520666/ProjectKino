@@ -11,6 +11,7 @@ from taskiq import TaskiqEvents, TaskiqState
 from taskiq_redis import ListQueueBroker
 
 from app.core.config import Settings
+from app.core.http import create_http_client
 from app.core.logging import configure_logging
 from app.db.session import create_engine, dispose_engine
 from app.modules.catalog.upstream_sync import upstream_sync_loop
@@ -95,7 +96,7 @@ async def _init_runtime(state: TaskiqState) -> None:
         socket_keepalive=True,
         health_check_interval=30,
     )
-    http = httpx.AsyncClient(timeout=30.0, follow_redirects=False)
+    http = create_http_client(timeout_seconds=30.0)
     state.runtime = WorkerRuntime(
         settings=cfg,
         engine=engine,

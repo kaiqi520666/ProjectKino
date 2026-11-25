@@ -15,7 +15,12 @@ from app.modules.auth.deps import get_current_user
 from app.modules.auth.models import User
 from app.modules.canvas.generation import find_removed_prompt_refs
 from app.modules.catalog.models import AiModel, AiProvider
-from app.modules.catalog.service import quote_image_price, quote_video_price
+from app.modules.catalog.service import (
+    compute_video_price,
+    get_video_price_rule,
+    quote_image_price,
+    quote_video_price,
+)
 from app.modules.credits.service import (
     assert_llm_balance_positive,
     charge_llm_usage,
@@ -26,6 +31,7 @@ from app.modules.jobs.schemas import JobOut
 from app.modules.jobs.service import (
     ACTIVE_JOB_STATUSES,
     create_job,
+    create_job_with_status,
     find_job_by_idempotency_key,
 )
 from app.modules.llm_engine.asset_gen import suggest_variant_prompt
@@ -202,7 +208,7 @@ async def create_and_generate_project(
     session.add(project)
     await session.flush()
 
-    job = await create_job(
+    job, created = await create_job_with_status(
         session,
         user_id=user.id,
         project_id=project.id,
@@ -212,6 +218,14 @@ async def create_and_generate_project(
         step_label="剧本生成任务已排队",
         idempotency_key=full_idem_key,
     )
+    if not created:
+        # 并发幂等冲突命中已有任务，回滚本事务中尚未提交的新建 Project，避免产生孤儿项目。
+        existing_project_id = job.project_id or project.id
+        existing_job_out = JobOut.model_validate(job)
+        await session.rollback()
+        return ApiResponse(
+            data=ProjectJobAcceptedOut(project_id=existing_project_id, job=existing_job_out)
+        )
     await session.commit()
     await execute_llm_job.kiq(str(job.id))
     return ApiResponse(data=ProjectJobAcceptedOut(project_id=project.id, job=JobOut.model_validate(job)))
@@ -1062,6 +1076,8 @@ async def batch_generate_asset_images(
             amount=unit_price,
             rate_snapshot=rate_snapshot,
             reason=f"批量资产「{asset.name}」生图（{body.tier.upper()}）",
+            locked_user=locked_user,
+            skip_existing_check=True,
         )
         asset.image_status = "generating"
         asset.image_model_id = model.id
@@ -1158,7 +1174,7 @@ async def generate_asset_image(
         tier=body.tier,
         usage_multiplier=user.usage_multiplier,
     )
-    job = await create_job(
+    job, created = await create_job_with_status(
         session,
         user_id=user.id,
         project_id=project.id,
@@ -1176,6 +1192,10 @@ async def generate_asset_image(
         step_label=f"资产「{asset.name}」生图任务已排队",
         idempotency_key=full_idem_key,
     )
+    if not created:
+        return ApiResponse(
+            data=ProjectJobAcceptedOut(project_id=project.id, job=JobOut.model_validate(job))
+        )
     await freeze_media_credits(
         session,
         user_id=user.id,
@@ -1417,6 +1437,12 @@ async def batch_generate_clip_videos(
     by_uuid = {str(a.id): a for a in project_assets}
     by_code = {a.asset_code: a for a in project_assets}
 
+    video_price_rule = await get_video_price_rule(
+        session,
+        model_id=model.id,
+        rule_key=body.resolution,
+    )
+
     eligible: list[tuple[StoryboardClip, list[str], list[str], list[str], Decimal, dict]] = []
     skipped: list[BatchSkippedClipOut] = []
     for cid in unique_ids:
@@ -1497,11 +1523,9 @@ async def batch_generate_clip_videos(
                 )
             )
             continue
-        amount, rate_snapshot = await quote_video_price(
-            session,
-            model_id=model.id,
+        amount, rate_snapshot = compute_video_price(
+            video_price_rule,
             duration_seconds=effective_duration,
-            rule_key=body.resolution,
             usage_multiplier=user.usage_multiplier,
         )
         eligible.append((clip, ref_images, ref_videos, ref_audios, amount, rate_snapshot))
@@ -1573,6 +1597,8 @@ async def batch_generate_clip_videos(
             amount=amount,
             rate_snapshot=rate_snapshot,
             reason=f"批量片段 {clip.clip_index} 视频生成（{effective_duration}s）",
+            locked_user=locked_user,
+            skip_existing_check=True,
         )
         clip.video_status = "generating"
         clip.video_model_id = model.id
@@ -1712,7 +1738,7 @@ async def generate_clip_video(
         rule_key=body.resolution,
         usage_multiplier=user.usage_multiplier,
     )
-    job = await create_job(
+    job, created = await create_job_with_status(
         session,
         user_id=user.id,
         project_id=project.id,
@@ -1733,6 +1759,10 @@ async def generate_clip_video(
         step_label=f"片段 {clip.clip_index} 视频生成任务已排队",
         idempotency_key=full_idem_key,
     )
+    if not created:
+        return ApiResponse(
+            data=ProjectJobAcceptedOut(project_id=project.id, job=JobOut.model_validate(job))
+        )
     await freeze_media_credits(
         session,
         user_id=user.id,
@@ -1847,7 +1877,7 @@ async def generate_clip_storyboard_grid(
         tier=body.tier,
         usage_multiplier=user.usage_multiplier,
     )
-    job = await create_job(
+    job, created = await create_job_with_status(
         session,
         user_id=user.id,
         project_id=project.id,
@@ -1868,6 +1898,10 @@ async def generate_clip_storyboard_grid(
         step_label=f"片段 {clip.clip_index} 分镜宫格任务已排队",
         idempotency_key=full_idem_key,
     )
+    if not created:
+        return ApiResponse(
+            data=ProjectJobAcceptedOut(project_id=project.id, job=JobOut.model_validate(job))
+        )
     await freeze_media_credits(
         session,
         user_id=user.id,

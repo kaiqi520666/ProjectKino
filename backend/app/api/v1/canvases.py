@@ -46,7 +46,7 @@ from app.modules.jobs.models import Job
 from app.modules.jobs.schemas import JobOut
 from app.modules.jobs.service import (
     ACTIVE_JOB_STATUSES,
-    create_job,
+    create_job_with_status,
     find_job_by_idempotency_key,
 )
 from app.workers.ai_tasks import (
@@ -176,7 +176,7 @@ async def generate_canvas_node_endpoint(
         text_model = await session.scalar(stmt)
         chosen_model_id = text_model.id if text_model is not None else body.model_id
 
-        job = await create_job(
+        job, created = await create_job_with_status(
             session,
             user_id=user.id,
             project_id=None,
@@ -197,6 +197,14 @@ async def generate_canvas_node_endpoint(
             step_label="画布文本生成任务已排队",
             idempotency_key=full_idem_key,
         )
+        if not created:
+            return ApiResponse(
+                data=CanvasJobAcceptedOut(
+                    canvas_id=canvas.id,
+                    node_id=job.target_id or clean_node_id,
+                    job=JobOut.model_validate(job),
+                )
+            )
         await session.commit()
         await execute_llm_job.kiq(str(job.id))
         return ApiResponse(
@@ -238,7 +246,7 @@ async def generate_canvas_node_endpoint(
             tier=tier,
             usage_multiplier=user.usage_multiplier,
         )
-        job = await create_job(
+        job, created = await create_job_with_status(
             session,
             user_id=user.id,
             project_id=None,
@@ -258,6 +266,14 @@ async def generate_canvas_node_endpoint(
             step_label="画布生图任务已排队",
             idempotency_key=full_idem_key,
         )
+        if not created:
+            return ApiResponse(
+                data=CanvasJobAcceptedOut(
+                    canvas_id=canvas.id,
+                    node_id=job.target_id or clean_node_id,
+                    job=JobOut.model_validate(job),
+                )
+            )
         await freeze_media_credits(
             session,
             user_id=user.id,
@@ -333,7 +349,7 @@ async def generate_canvas_node_endpoint(
         duration_seconds=duration_seconds,
         usage_multiplier=user.usage_multiplier,
     )
-    job = await create_job(
+    job, created = await create_job_with_status(
         session,
         user_id=user.id,
         project_id=None,
@@ -356,6 +372,14 @@ async def generate_canvas_node_endpoint(
         step_label="画布生视频任务已排队",
         idempotency_key=full_idem_key,
     )
+    if not created:
+        return ApiResponse(
+            data=CanvasJobAcceptedOut(
+                canvas_id=canvas.id,
+                node_id=job.target_id or clean_node_id,
+                job=JobOut.model_validate(job),
+            )
+        )
     await freeze_media_credits(
         session,
         user_id=user.id,

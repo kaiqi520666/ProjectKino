@@ -993,14 +993,23 @@ async def persist_storyboard_result(
         a.asset_code: a
         for a in await session.scalars(select(ProjectAsset).where(ProjectAsset.project_id == project.id))
     }
-    for board in result.episodes:
-        ep = episodes.get(board.number)
-        if ep is None:
-            continue
-        await session.execute(delete(StoryboardClip).where(StoryboardClip.episode_id == ep.id))
-        await session.flush()
+    target_boards = [
+        (episodes[board.number], board)
+        for board in result.episodes
+        if board.number in episodes
+    ]
+    if not target_boards:
+        return
+    target_episode_ids = [ep.id for ep, _ in target_boards]
+    await session.execute(
+        delete(StoryboardClip).where(StoryboardClip.episode_id.in_(target_episode_ids))
+    )
+    await session.flush()
+
+    new_clips: list[StoryboardClip] = []
+    for ep, board in target_boards:
         for clip in board.clips:
-            session.add(
+            new_clips.append(
                 _build_storyboard_clip_row(
                     project_id=project.id,
                     episode_id=ep.id,
@@ -1008,6 +1017,8 @@ async def persist_storyboard_result(
                     assets_by_code=assets_by_code,
                 )
             )
+    if new_clips:
+        session.add_all(new_clips)
     await session.flush()
 
 

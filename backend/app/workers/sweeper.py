@@ -92,6 +92,49 @@ async def sweep_stale_jobs_once(
             )
         )
 
+        # 批量预取需要回退状态的资产/片段，避免在巡检循环内产生 N+1 查询。
+        review_asset_ids: set[UUID] = set()
+        review_clip_ids: set[UUID] = set()
+        for job in expired_jobs:
+            if job.job_type not in _MEDIA_JOB_TYPES or (job.provider_task_id or "").strip():
+                continue
+            if not job.target_id:
+                continue
+            if (
+                job.job_type == "asset_image"
+                and (job.input_payload or {}).get("action") != "clip_storyboard_grid"
+            ):
+                try:
+                    review_asset_ids.add(UUID(job.target_id))
+                except ValueError:
+                    pass
+            elif job.job_type == "clip_video":
+                try:
+                    review_clip_ids.add(UUID(job.target_id))
+                except ValueError:
+                    pass
+
+        assets_by_id: dict[UUID, ProjectAsset] = (
+            {
+                row.id: row
+                for row in await session.scalars(
+                    select(ProjectAsset).where(ProjectAsset.id.in_(review_asset_ids))
+                )
+            }
+            if review_asset_ids
+            else {}
+        )
+        clips_by_id: dict[UUID, StoryboardClip] = (
+            {
+                row.id: row
+                for row in await session.scalars(
+                    select(StoryboardClip).where(StoryboardClip.id.in_(review_clip_ids))
+                )
+            }
+            if review_clip_ids
+            else {}
+        )
+
         for job in expired_jobs:
             job.lease_token = None
             job.lease_until = None
@@ -114,15 +157,17 @@ async def sweep_stale_jobs_once(
                     and job.target_id
                     and (job.input_payload or {}).get("action") != "clip_storyboard_grid"
                 ):
-                    asset = await session.scalar(
-                        select(ProjectAsset).where(ProjectAsset.id == UUID(job.target_id))
-                    )
+                    try:
+                        asset = assets_by_id.get(UUID(job.target_id))
+                    except ValueError:
+                        asset = None
                     if asset is not None:
                         asset.image_status = "ready" if asset.image_url else "failed"
                 elif job.job_type == "clip_video" and job.target_id:
-                    clip = await session.scalar(
-                        select(StoryboardClip).where(StoryboardClip.id == UUID(job.target_id))
-                    )
+                    try:
+                        clip = clips_by_id.get(UUID(job.target_id))
+                    except ValueError:
+                        clip = None
                     if clip is not None:
                         clip.video_status = "ready" if clip.video_url else "failed"
                 elif job.job_type in ("canvas_image", "canvas_video") and job.canvas_id and job.target_id:

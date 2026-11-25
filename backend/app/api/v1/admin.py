@@ -7,7 +7,7 @@ from typing import Any, Literal
 from uuid import UUID, uuid4
 
 import structlog
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import Field
 from sqlalchemy import case, desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -839,10 +839,12 @@ async def admin_refund_review_job(
 async def admin_rescue_job_media(
     job_id: UUID,
     body: AdminJobRescueMediaRequest,
+    request: Request,
     admin: User = Depends(require_admin),
     session: AsyncSession = Depends(get_session),
 ) -> ApiResponse[dict]:
     """管理员将上游已生成的图片/视频 URL 转存阿里云 OSS、写回资产/片段并结算冻结积分。"""
+    http_client = getattr(getattr(request.app, "state", None), "http", None)
     media_url = body.media_url.strip()
     if not media_url.startswith(("http://", "https://")):
         raise AppError(400, "invalid_media_url", "成片链接必须以 http:// 或 https:// 开头")
@@ -866,7 +868,7 @@ async def admin_rescue_job_media(
         if asset is None:
             raise AppError(404, "asset_not_found", "关联资产不存在")
         try:
-            image_bytes = await download_public_media(media_url)
+            image_bytes = await download_public_media(media_url, http_client=http_client)
             ext, mime_type = detect_image_format(image_bytes)
             key = storage.make_key(job.user_id, "images", f"{job.id}.{ext}")
             await asyncio.to_thread(storage.put_bytes, key, image_bytes, mime_type)
@@ -901,7 +903,7 @@ async def admin_rescue_job_media(
         try:
             with tempfile.TemporaryDirectory(prefix="framedrama_admin_rescue_") as tmp:
                 local_path = Path(tmp) / f"{job.id}.mp4"
-                await download_to_file(media_url, local_path)
+                await download_to_file(media_url, local_path, http_client=http_client)
                 duration = await probe_video_duration(local_path)
                 key = storage.make_key(job.user_id, "videos", f"{job.id}.mp4")
                 await asyncio.to_thread(storage.put_file, key, str(local_path), "video/mp4")
@@ -933,7 +935,7 @@ async def admin_rescue_job_media(
         if job.canvas_id is None:
             raise AppError(400, "canvas_missing", "任务缺少关联画布 ID")
         try:
-            image_bytes = await download_public_media(media_url)
+            image_bytes = await download_public_media(media_url, http_client=http_client)
             ext, mime_type = detect_image_format(image_bytes)
             key = storage.make_key(job.user_id, "images", f"{job.id}.{ext}")
             await asyncio.to_thread(storage.put_bytes, key, image_bytes, mime_type)
@@ -965,7 +967,7 @@ async def admin_rescue_job_media(
         try:
             with tempfile.TemporaryDirectory(prefix="framedrama_admin_rescue_") as tmp:
                 local_path = Path(tmp) / f"{job.id}.mp4"
-                await download_to_file(media_url, local_path)
+                await download_to_file(media_url, local_path, http_client=http_client)
                 duration = await probe_video_duration(local_path)
                 key = storage.make_key(job.user_id, "videos", f"{job.id}.mp4")
                 await asyncio.to_thread(storage.put_file, key, str(local_path), "video/mp4")
@@ -1446,11 +1448,17 @@ async def admin_reorder_models(
 
 @router.post("/models/sync", response_model=ApiResponse[dict])
 async def admin_sync_upstream_models(
+    request: Request,
     provider_key: str = Query(default="cc"),
     _admin: User = Depends(require_admin),
     session: AsyncSession = Depends(get_session),
 ) -> ApiResponse[dict]:
-    result = await sync_provider_models_in_session(session, provider_key=provider_key)
+    http_client = getattr(getattr(request.app, "state", None), "http", None)
+    result = await sync_provider_models_in_session(
+        session,
+        provider_key=provider_key,
+        http_client=http_client,
+    )
     return ApiResponse(data=result)
 
 

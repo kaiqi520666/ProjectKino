@@ -6,6 +6,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy import and_, desc, func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
@@ -240,8 +241,16 @@ async def redeem_code_for_user(
         credits=code_row.credits,
         ledger_id=ledger.id,
     )
-    session.add(use_row)
-    await session.flush()
+    if callable(getattr(session, "begin_nested", None)):
+        try:
+            async with session.begin_nested():
+                session.add(use_row)
+                await session.flush()
+        except IntegrityError:
+            raise AppError(409, "redeem_code_already_used_by_user", "您已兑换过该兑换码") from None
+    else:
+        session.add(use_row)
+        await session.flush()
     await _clear_redeem_failures(redis, settings, user_id)
     return code_row, ledger
 

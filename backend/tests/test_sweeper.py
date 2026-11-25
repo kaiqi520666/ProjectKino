@@ -63,6 +63,8 @@ class InMemorySweeperDB:
             async def scalars(self, stmt):
                 entity = stmt.column_descriptions[0]["entity"]
                 sql = str(stmt)
+                if entity is ProjectAsset:
+                    return list(db.assets.values())
                 if entity is StoryboardClip:
                     return sorted(db.clips.values(), key=lambda c: c.clip_index)
                 if entity is Job:

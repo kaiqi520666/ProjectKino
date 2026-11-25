@@ -98,6 +98,12 @@ async def grant_credits(
         raise AppError(400, "invalid_credit_amount", "调账积分不能为 0")
 
     user = await _lock_user(session, user_id)
+    # 持行锁后二次校验幂等键，避免并发请求同时穿透前置读导致重复入账或唯一键冲突。
+    existing_after_lock = await session.scalar(
+        select(CreditLedger).where(CreditLedger.idempotency_key == idempotency_key)
+    )
+    if existing_after_lock is not None:
+        return existing_after_lock
     balance_before = _q(user.balance)
     frozen_before = _q(user.frozen)
     balance_after = _q(balance_before + delta)
@@ -153,6 +159,12 @@ async def charge_llm_usage(
         raise AppError(500, "model_price_missing", f"未配置文本模型 {model_id} 的 Token 单价")
 
     user = await _lock_user(session, user_id)
+    # 持行锁后二次校验幂等键，防止并发 worker 重复扣费。
+    existing_after_lock = await session.scalar(
+        select(CreditLedger).where(CreditLedger.idempotency_key == idempotency_key)
+    )
+    if existing_after_lock is not None:
+        return existing_after_lock
     cost = calculate_llm_token_cost(
         input_tokens=input_tokens,
         cache_read_tokens=cache_read_tokens,
@@ -203,22 +215,37 @@ async def freeze_media_credits(
     amount: Decimal,
     rate_snapshot: dict[str, Any],
     reason: str,
+    locked_user: User | None = None,
+    skip_existing_check: bool = False,
 ) -> CreditReservation:
     """图片/视频提交时预冻结积分（必须 balance >= amount）。"""
-    existing = await session.scalar(
-        select(CreditReservation).where(
-            CreditReservation.business_type == business_type,
-            CreditReservation.business_id == business_id,
+    if not skip_existing_check:
+        existing = await session.scalar(
+            select(CreditReservation).where(
+                CreditReservation.business_type == business_type,
+                CreditReservation.business_id == business_id,
+            )
         )
-    )
-    if existing is not None:
-        return existing
+        if existing is not None:
+            return existing
 
     freeze_amount = _q(amount)
     if freeze_amount < 0:
         raise AppError(400, "invalid_credit_amount", "冻结积分不能为负数")
 
-    user = await _lock_user(session, user_id)
+    if locked_user is not None:
+        user = locked_user
+    else:
+        user = await _lock_user(session, user_id)
+        if not skip_existing_check:
+            existing_after_lock = await session.scalar(
+                select(CreditReservation).where(
+                    CreditReservation.business_type == business_type,
+                    CreditReservation.business_id == business_id,
+                )
+            )
+            if existing_after_lock is not None:
+                return existing_after_lock
     balance_before = _q(user.balance)
     frozen_before = _q(user.frozen)
     if balance_before < freeze_amount:

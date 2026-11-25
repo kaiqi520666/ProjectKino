@@ -39,12 +39,25 @@ async def list_enabled_catalog(
             .order_by(AiModel.sort, AiModel.id)
         )
     )
-    text_prices = {row.model_id: row for row in await session.scalars(select(TextModelPrice))}
+    if not models:
+        return ModelCatalogOut(text=[], image=[], video=[])
+
+    model_ids = [m.id for m in models]
+    text_prices = {
+        row.model_id: row
+        for row in await session.scalars(
+            select(TextModelPrice).where(TextModelPrice.model_id.in_(model_ids))
+        )
+    }
     image_prices: dict[str, list[ImageModelPrice]] = {}
-    for row in await session.scalars(select(ImageModelPrice)):
+    for row in await session.scalars(
+        select(ImageModelPrice).where(ImageModelPrice.model_id.in_(model_ids))
+    ):
         image_prices.setdefault(row.model_id, []).append(row)
     video_prices: dict[str, list[VideoModelPrice]] = {}
-    for row in await session.scalars(select(VideoModelPrice)):
+    for row in await session.scalars(
+        select(VideoModelPrice).where(VideoModelPrice.model_id.in_(model_ids))
+    ):
         video_prices.setdefault(row.model_id, []).append(row)
 
     tier_order = {"web": 0, "1k": 1, "2k": 2, "4k": 3}
@@ -140,14 +153,12 @@ async def quote_image_price(
     }
 
 
-async def quote_video_price(
+async def get_video_price_rule(
     session: AsyncSession,
     *,
     model_id: str,
-    duration_seconds: int,
     rule_key: str = "default",
-    usage_multiplier: Decimal = Decimal("1.0000"),
-) -> tuple[Decimal, dict]:
+) -> VideoModelPrice:
     row = await session.scalar(
         select(VideoModelPrice).where(
             VideoModelPrice.model_id == model_id,
@@ -163,13 +174,38 @@ async def quote_video_price(
         )
     if row is None:
         raise AppError(400, "video_price_missing", f"视频模型 {model_id} 暂未配置价格")
+    return row
+
+
+def compute_video_price(
+    row: VideoModelPrice,
+    *,
+    duration_seconds: int,
+    usage_multiplier: Decimal = Decimal("1.0000"),
+) -> tuple[Decimal, dict]:
     units = Decimal(duration_seconds) if row.unit == "second" else Decimal("1")
     total = (row.credit_price * units * usage_multiplier).quantize(_QUANT, rounding=ROUND_HALF_UP)
     return total, {
-        "modelId": model_id,
+        "modelId": row.model_id,
         "ruleKey": row.rule_key,
         "unit": row.unit,
         "durationSeconds": duration_seconds,
         "basePrice": str(row.credit_price),
         "usageMultiplier": str(usage_multiplier),
     }
+
+
+async def quote_video_price(
+    session: AsyncSession,
+    *,
+    model_id: str,
+    duration_seconds: int,
+    rule_key: str = "default",
+    usage_multiplier: Decimal = Decimal("1.0000"),
+) -> tuple[Decimal, dict]:
+    row = await get_video_price_rule(session, model_id=model_id, rule_key=rule_key)
+    return compute_video_price(
+        row,
+        duration_seconds=duration_seconds,
+        usage_multiplier=usage_multiplier,
+    )

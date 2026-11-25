@@ -2,10 +2,12 @@ import asyncio
 import tempfile
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+import httpx
 import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -37,12 +39,18 @@ async def run_episode_compose_job_core(
     storage_loader: Callable[[AsyncSession], Awaitable[OssStorage]] = load_storage,
     file_downloader: Callable[[str, Path], Awaitable[int]] = download_to_file,
     composer: Callable[..., Awaitable[float]] = compose_episode_videos,
+    http_client: httpx.AsyncClient | None = None,
 ) -> None:
     """
     FFmpeg 本集视频免费合成状态机（运行于独立 media_broker）：
     - 0 积分免费，不冻结、不扣费；
     - 从 OSS / 公网拉取全部片段 -> FFmpeg 归一化拼接 -> 回传 OSS -> 写回 episodes.composed_video_*。
     """
+    effective_downloader = (
+        partial(download_to_file, http_client=http_client)
+        if file_downloader is download_to_file and http_client is not None
+        else file_downloader
+    )
     claimed = await claim_job_lease(sessions, job_id)
     if claimed is None:
         return
@@ -101,7 +109,7 @@ async def run_episode_compose_job_core(
                 if video_key:
                     await asyncio.to_thread(storage.download_file, video_key, str(dest))
                 elif video_url:
-                    await file_downloader(video_url, dest)
+                    await effective_downloader(video_url, dest)
                 clip_paths.append(dest)
 
             await set_progress(2, f"正在使用 FFmpeg 合成第 {episode_number} 集（共 {total_clips} 段）...", 55)
@@ -181,4 +189,5 @@ async def execute_episode_compose_job(
         redis=runtime.redis,
         settings=runtime.settings,
         job_id=UUID(job_id),
+        http_client=runtime.http,
     )

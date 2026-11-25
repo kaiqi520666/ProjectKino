@@ -4,6 +4,7 @@ import json
 import math
 import socket
 import subprocess
+from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
@@ -69,12 +70,26 @@ def detect_image_format(body: bytes) -> tuple[str, str]:
     raise ValueError("无法识别的图片格式，仅支持 PNG / JPEG / WebP")
 
 
+@asynccontextmanager
+async def _borrow_http_client(
+    http_client: httpx.AsyncClient | None,
+    *,
+    http_timeout: httpx.Timeout,
+):
+    if http_client is not None:
+        yield http_client
+        return
+    async with httpx.AsyncClient(timeout=http_timeout, follow_redirects=False) as client:
+        yield client
+
+
 async def download_public_media(
     url: str,
     *,
     max_bytes: int = 200 * 1024 * 1024,
     timeout_seconds: float = 120.0,
     retries: int = 3,
+    http_client: httpx.AsyncClient | None = None,
 ) -> bytes:
     last_exc: Exception | None = None
     attempts = max(1, retries)
@@ -83,12 +98,12 @@ async def download_public_media(
         try:
             async with (
                 asyncio.timeout(timeout_seconds),
-                httpx.AsyncClient(timeout=http_timeout, follow_redirects=False) as client,
+                _borrow_http_client(http_client, http_timeout=http_timeout) as client,
             ):
                 current_url = url
                 for hop in range(MAX_MEDIA_REDIRECTS + 1):
                     current_url = await validate_public_media_url(current_url)
-                    async with client.stream("GET", current_url) as response:
+                    async with client.stream("GET", current_url, timeout=http_timeout) as response:
                         if response.status_code in _REDIRECT_STATUS_CODES:
                             location = (response.headers.get("location") or "").strip()
                             if not location or hop >= MAX_MEDIA_REDIRECTS:
@@ -122,6 +137,7 @@ async def download_to_file(
     max_bytes: int = 500 * 1024 * 1024,
     timeout_seconds: float = 180.0,
     retries: int = 3,
+    http_client: httpx.AsyncClient | None = None,
 ) -> int:
     last_exc: Exception | None = None
     attempts = max(1, retries)
@@ -130,12 +146,12 @@ async def download_to_file(
         try:
             async with (
                 asyncio.timeout(timeout_seconds),
-                httpx.AsyncClient(timeout=http_timeout, follow_redirects=False) as client,
+                _borrow_http_client(http_client, http_timeout=http_timeout) as client,
             ):
                 current_url = url
                 for hop in range(MAX_MEDIA_REDIRECTS + 1):
                     current_url = await validate_public_media_url(current_url)
-                    async with client.stream("GET", current_url) as response:
+                    async with client.stream("GET", current_url, timeout=http_timeout) as response:
                         if response.status_code in _REDIRECT_STATUS_CODES:
                             location = (response.headers.get("location") or "").strip()
                             if not location or hop >= MAX_MEDIA_REDIRECTS:

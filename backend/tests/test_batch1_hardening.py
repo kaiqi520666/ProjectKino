@@ -135,7 +135,7 @@ async def test_canvas_video_generation_passes_rule_key_to_quote_video_price(monk
     )
 
     async def fake_create_job(_session, **_kwargs):
-        return created_job
+        return created_job, True
 
     frozen_calls: list[dict] = []
 
@@ -150,7 +150,7 @@ async def test_canvas_video_generation_passes_rule_key_to_quote_video_price(monk
     monkeypatch.setattr(canvases_api, "get_user_canvas", fake_get_user_canvas)
     monkeypatch.setattr(canvases_api, "_validate_video_model_and_infra", fake_validate_video)
     monkeypatch.setattr(canvases_api, "quote_video_price", checked_quote_video_price)
-    monkeypatch.setattr(canvases_api, "create_job", fake_create_job)
+    monkeypatch.setattr(canvases_api, "create_job_with_status", fake_create_job)
     monkeypatch.setattr(canvases_api, "freeze_media_credits", fake_freeze)
     monkeypatch.setattr(canvases_api.execute_clip_video_job, "kiq", fake_kiq)
 
@@ -537,7 +537,7 @@ async def test_validate_public_media_url_blocks_ssrf_and_redirects(monkeypatch):
             return False
 
         @asynccontextmanager
-        async def stream(self, _method: str, url: str):
+        async def stream(self, _method: str, url: str, **_kwargs):
             assert url == "https://public.example/redirect"
             yield SimpleNamespace(
                 status_code=302,

@@ -3,10 +3,12 @@ import tempfile
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+import httpx
 import structlog
 from pydantic_ai import RunUsage
 from pydantic_ai.exceptions import AgentRunError
@@ -1634,6 +1636,7 @@ async def run_asset_image_job_core(
     max_wait_seconds: float = 600.0,
     concurrency_semaphore: asyncio.Semaphore | None = None,
     grid_planner_model_override: tuple[Any, str] | None = None,
+    http_client: httpx.AsyncClient | None = None,
 ) -> None:
     """
     沧元资产生图核心状态机：
@@ -1655,6 +1658,7 @@ async def run_asset_image_job_core(
             poll_interval_seconds=poll_interval_seconds,
             max_wait_seconds=max_wait_seconds,
             grid_planner_model_override=grid_planner_model_override,
+            http_client=http_client,
         )
 
 
@@ -1670,6 +1674,7 @@ async def _execute_asset_image_under_slot(
     poll_interval_seconds: float = 5.0,
     max_wait_seconds: float = 600.0,
     grid_planner_model_override: tuple[Any, str] | None = None,
+    http_client: httpx.AsyncClient | None = None,
 ) -> None:
     claimed = await claim_job_lease(sessions, job_id)
     if claimed is None:
@@ -1678,7 +1683,9 @@ async def _execute_asset_image_under_slot(
     await publish_job_event(redis, settings, job)
 
     heartbeat = asyncio.create_task(heartbeat_job_lease(sessions, job_id, lease_token))
-    client_adapter = adapter or CangyuanImageAdapter()
+    client_adapter = adapter or CangyuanImageAdapter(http_client=http_client)
+    if downloader is download_public_media and http_client is not None:
+        downloader = partial(download_public_media, http_client=http_client)
     payload_in = dict(job.input_payload or {})
     is_canvas = job.job_type == "canvas_image"
     is_clip_grid = (not is_canvas) and payload_in.get("action") == "clip_storyboard_grid"
@@ -2271,6 +2278,7 @@ async def execute_asset_image_job(
         redis=runtime.redis,
         settings=runtime.settings,
         job_id=UUID(job_id),
+        http_client=runtime.http,
     )
 
 
@@ -2288,6 +2296,7 @@ async def run_clip_video_job_core(
     enforce_min_interval: bool = True,
     max_wait_seconds: float = 1200.0,
     concurrency_semaphore: asyncio.Semaphore | None = None,
+    http_client: httpx.AsyncClient | None = None,
 ) -> None:
     """
     CC 片段视频生成核心状态机（Seedance 2.0 / 2.5）：
@@ -2311,6 +2320,7 @@ async def run_clip_video_job_core(
             poll_interval_seconds=poll_interval_seconds,
             enforce_min_interval=enforce_min_interval,
             max_wait_seconds=max_wait_seconds,
+            http_client=http_client,
         )
 
 
@@ -2327,6 +2337,7 @@ async def _execute_clip_video_under_slot(
     poll_interval_seconds: float = 20.0,
     enforce_min_interval: bool = True,
     max_wait_seconds: float = 1200.0,
+    http_client: httpx.AsyncClient | None = None,
 ) -> None:
     claimed = await claim_job_lease(sessions, job_id)
     if claimed is None:
@@ -2335,7 +2346,9 @@ async def _execute_clip_video_under_slot(
     await publish_job_event(redis, settings, job)
 
     heartbeat = asyncio.create_task(heartbeat_job_lease(sessions, job_id, lease_token))
-    client_adapter = adapter or CcVideoAdapter()
+    client_adapter = adapter or CcVideoAdapter(http_client=http_client)
+    if file_downloader is download_to_file and http_client is not None:
+        file_downloader = partial(download_to_file, http_client=http_client)
     effective_interval = (
         max(poll_interval_seconds, float(client_adapter.minimum_poll_interval))
         if enforce_min_interval
@@ -2718,4 +2731,5 @@ async def execute_clip_video_job(
         redis=runtime.redis,
         settings=runtime.settings,
         job_id=UUID(job_id),
+        http_client=runtime.http,
     )
