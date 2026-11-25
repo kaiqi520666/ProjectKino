@@ -9,20 +9,39 @@ export interface AdminProviderHealth {
   hasApiKey: boolean
 }
 
+export interface AdminModelUsageItem {
+  modelId: string
+  displayName: string
+  mediaType: 'text' | 'image' | 'video'
+  callCount: number
+  succeededCount: number
+  failedCount: number
+  creditsSpent: string
+}
+
 export interface AdminOverview {
   totalUsers: number
   activeUsers: number
   operatorCount: number
   adminCount: number
+  newUsersToday: number
+  newUsers7d: number
   activeProjects: number
   archivedProjects: number
   runningJobs: number
   reviewJobs: number
   failedJobs24h: number
+  jobsSucceededToday: number
+  jobsSucceeded7d: number
   totalBalance: string
   totalFrozen: string
+  creditsSpentToday: string
+  creditsSpent7d: string
+  creditsGrantedToday: string
+  creditsGranted7d: string
   ossConfigured: boolean
   providers: AdminProviderHealth[]
+  topModels7d: AdminModelUsageItem[]
 }
 
 export interface AdminUserItem {

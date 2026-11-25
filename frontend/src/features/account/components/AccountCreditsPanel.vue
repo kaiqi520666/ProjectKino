@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   ArrowDownLeft,
+  ArrowLeftRight,
   ChevronDown,
   ChevronUp,
   Clapperboard,
@@ -16,6 +17,7 @@ import {
   LayoutDashboard,
   LayoutGrid,
   Lock,
+  ReceiptText,
   RefreshCw,
   RotateCcw,
   Search,
@@ -106,8 +108,8 @@ const redeemOpen = ref(false)
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 
 const viewModeOptions = computed<UiSegmentedOption[]>(() => [
-  { value: 'bills', label: '消费账单', count: viewMode.value === 'bills' ? billsTotal.value : undefined },
-  { value: 'ledgers', label: '资金流水', count: viewMode.value === 'ledgers' ? ledgersTotal.value : undefined },
+  { value: 'bills', label: '消费账单', icon: ReceiptText, count: viewMode.value === 'bills' ? billsTotal.value : undefined },
+  { value: 'ledgers', label: '资金流水', icon: ArrowLeftRight, count: viewMode.value === 'ledgers' ? ledgersTotal.value : undefined },
 ])
 
 const viewModeModel = computed({

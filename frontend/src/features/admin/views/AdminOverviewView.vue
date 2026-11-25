@@ -1,21 +1,29 @@
 <script setup lang="ts">
-import { inject, onMounted, ref } from 'vue'
+import { computed, inject, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import {
   Activity,
   AlertTriangle,
+  ArrowDownCircle,
   CheckCircle2,
   Cloud,
   Coins,
+  Flame,
   FolderKanban,
   LayoutDashboard,
   RefreshCw,
+  UserPlus,
   Users,
   XCircle,
 } from 'lucide-vue-next'
+import UiBadge, { type UiBadgeTone } from '@/components/ui/UiBadge.vue'
 import UiDataTable, { type DataTableColumn } from '@/components/ui/UiDataTable.vue'
 import WorkspacePageHeader from '@/components/workspace/WorkspacePageHeader.vue'
-import { getAdminOverview, type AdminOverview } from '@/features/admin/api'
+import {
+  getAdminOverview,
+  type AdminModelUsageItem,
+  type AdminOverview,
+} from '@/features/admin/api'
 import { extractErrorMessage, formatCredits } from '@/features/admin/format'
 import { useUiStore } from '@/stores/ui'
 
@@ -25,6 +33,17 @@ const refreshReviewBadge = inject<() => Promise<void>>('refreshAdminReviewBadge'
 const loading = ref(false)
 const overview = ref<AdminOverview | null>(null)
 
+const topModels = computed(() => overview.value?.topModels7d ?? [])
+const providers = computed(() => overview.value?.providers ?? [])
+
+const modelUsageColumns: DataTableColumn[] = [
+  { key: 'model', label: '模型' },
+  { key: 'mediaType', label: '类别' },
+  { key: 'callCount', label: '调用次数', align: 'right' },
+  { key: 'successRate', label: '成功率', align: 'right' },
+  { key: 'creditsSpent', label: '消耗积分', align: 'right' },
+]
+
 const providerColumns: DataTableColumn[] = [
   { key: 'provider', label: '供应商' },
   { key: 'adapter', label: '适配器' },
@@ -32,6 +51,25 @@ const providerColumns: DataTableColumn[] = [
   { key: 'apiKey', label: 'API Key' },
   { key: 'enabled', label: '状态' },
 ]
+
+function mediaTypeLabel(type: AdminModelUsageItem['mediaType']): string {
+  if (type === 'video') return '视频'
+  if (type === 'image') return '图片'
+  return '文本'
+}
+
+function mediaTypeTone(type: AdminModelUsageItem['mediaType']): UiBadgeTone {
+  if (type === 'video') return 'purple'
+  if (type === 'image') return 'gold'
+  return 'info'
+}
+
+function formatSuccessRate(row: AdminModelUsageItem): string {
+  const settled = row.succeededCount + row.failedCount
+  if (settled <= 0) return '-'
+  const pct = (row.succeededCount / settled) * 100
+  return `${pct.toFixed(pct % 1 === 0 ? 0 : 1)}%`
+}
 
 async function loadOverview() {
   loading.value = true
@@ -73,6 +111,54 @@ onMounted(loadOverview)
     <div v-if="loading && !overview" class="admin-loading">正在加载概览数据...</div>
 
     <template v-else-if="overview">
+      <div class="admin-kpi-grid">
+        <div class="admin-kpi-card">
+          <div class="admin-kpi-top">
+            <span>今日新增用户</span>
+            <UserPlus :size="16" />
+          </div>
+          <div class="admin-kpi-value">{{ overview.newUsersToday }}</div>
+          <div class="admin-kpi-meta">
+            <span>近 7 日 +{{ overview.newUsers7d }}</span>
+            <span>累计 {{ overview.totalUsers }}</span>
+          </div>
+        </div>
+
+        <div class="admin-kpi-card">
+          <div class="admin-kpi-top">
+            <span>今日消耗积分</span>
+            <Flame :size="16" />
+          </div>
+          <div class="admin-kpi-value">{{ formatCredits(overview.creditsSpentToday) }}</div>
+          <div class="admin-kpi-meta">
+            <span>近 7 日 {{ formatCredits(overview.creditsSpent7d) }}</span>
+          </div>
+        </div>
+
+        <div class="admin-kpi-card">
+          <div class="admin-kpi-top">
+            <span>今日入账积分</span>
+            <ArrowDownCircle :size="16" />
+          </div>
+          <div class="admin-kpi-value">{{ formatCredits(overview.creditsGrantedToday) }}</div>
+          <div class="admin-kpi-meta">
+            <span>近 7 日 {{ formatCredits(overview.creditsGranted7d) }}</span>
+          </div>
+        </div>
+
+        <div class="admin-kpi-card">
+          <div class="admin-kpi-top">
+            <span>今日完成任务</span>
+            <CheckCircle2 :size="16" />
+          </div>
+          <div class="admin-kpi-value">{{ overview.jobsSucceededToday }}</div>
+          <div class="admin-kpi-meta">
+            <span>近 7 日 {{ overview.jobsSucceeded7d }}</span>
+            <span>24h 失败 {{ overview.failedJobs24h }}</span>
+          </div>
+        </div>
+      </div>
+
       <div class="admin-kpi-grid">
         <div class="admin-kpi-card">
           <div class="admin-kpi-top">
@@ -124,28 +210,62 @@ onMounted(loadOverview)
         </div>
       </div>
 
+      <div class="admin-card">
+        <div class="admin-card-head">
+          <h3>近 7 日模型调用排行</h3>
+          <span>Top {{ topModels.length }}</span>
+        </div>
+        <UiDataTable
+          :columns="modelUsageColumns"
+          :rows="topModels"
+          row-key="modelId"
+          empty-text="近 7 日暂无模型调用记录"
+        >
+          <template #cell-model="{ row }">
+            <div class="admin-inline-meta">
+              <strong>{{ row.displayName }}</strong>
+              <span class="admin-inline-sep">·</span>
+              <span class="admin-inline-sub admin-mono">{{ row.modelId }}</span>
+            </div>
+          </template>
+          <template #cell-mediaType="{ row }">
+            <UiBadge :tone="mediaTypeTone(row.mediaType)">
+              {{ mediaTypeLabel(row.mediaType) }}
+            </UiBadge>
+          </template>
+          <template #cell-callCount="{ row }">
+            <span class="admin-num">{{ row.callCount }}</span>
+          </template>
+          <template #cell-successRate="{ row }">
+            <span class="admin-num">{{ formatSuccessRate(row) }}</span>
+          </template>
+          <template #cell-creditsSpent="{ row }">
+            <span class="admin-num">{{ formatCredits(row.creditsSpent) }}</span>
+          </template>
+        </UiDataTable>
+      </div>
+
       <div class="admin-health-grid">
         <div class="admin-card">
           <div class="admin-card-head">
             <h3>阿里云 OSS</h3>
             <Cloud :size="16" />
           </div>
-          <span
-            class="admin-badge"
-            :class="overview.ossConfigured ? 'admin-badge--success' : 'admin-badge--danger'"
-          >
-            <CheckCircle2 v-if="overview.ossConfigured" :size="13" />
-            <XCircle v-else :size="13" />
+          <UiBadge :tone="overview.ossConfigured ? 'success' : 'danger'">
+            <template #leading>
+              <CheckCircle2 v-if="overview.ossConfigured" :size="12" />
+              <XCircle v-else :size="12" />
+            </template>
             {{ overview.ossConfigured ? '已配置' : '未配置' }}
-          </span>
+          </UiBadge>
         </div>
 
         <div class="admin-card">
           <div class="admin-card-head">
             <h3>AI 供应商连接状态</h3>
-            <span>共 {{ overview.providers.length }} 个</span>
+            <span>共 {{ providers.length }} 个</span>
           </div>
-          <UiDataTable :columns="providerColumns" :rows="overview.providers" row-key="key">
+          <UiDataTable :columns="providerColumns" :rows="providers" row-key="key">
             <template #cell-provider="{ row }">
               <div class="admin-inline-meta">
                 <strong>{{ row.displayName }}</strong>
@@ -160,14 +280,14 @@ onMounted(loadOverview)
               <span class="admin-mono">{{ row.baseUrl || '-' }}</span>
             </template>
             <template #cell-apiKey="{ row }">
-              <span class="admin-badge" :class="row.hasApiKey ? 'admin-badge--success' : 'admin-badge--danger'">
+              <UiBadge :tone="row.hasApiKey ? 'success' : 'danger'">
                 {{ row.hasApiKey ? '已配置' : '未配置' }}
-              </span>
+              </UiBadge>
             </template>
             <template #cell-enabled="{ row }">
-              <span class="admin-badge" :class="row.enabled ? 'admin-badge--gold' : ''">
+              <UiBadge :tone="row.enabled ? 'gold' : 'neutral'">
                 {{ row.enabled ? '启用中' : '已停用' }}
-              </span>
+              </UiBadge>
             </template>
           </UiDataTable>
         </div>

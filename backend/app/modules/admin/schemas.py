@@ -18,20 +18,39 @@ class AdminProviderHealthOut(CamelModel):
     has_api_key: bool
 
 
+class AdminModelUsageItemOut(CamelModel):
+    model_id: str
+    display_name: str
+    media_type: Literal["text", "image", "video"]
+    call_count: int
+    succeeded_count: int
+    failed_count: int
+    credits_spent: Decimal
+
+
 class AdminOverviewOut(CamelModel):
     total_users: int
     active_users: int
     operator_count: int
     admin_count: int
+    new_users_today: int
+    new_users_7d: int = Field(alias="newUsers7d")
     active_projects: int
     archived_projects: int
     running_jobs: int
     review_jobs: int
-    failed_jobs_24h: int
+    failed_jobs_24h: int = Field(alias="failedJobs24h")
+    jobs_succeeded_today: int
+    jobs_succeeded_7d: int = Field(alias="jobsSucceeded7d")
     total_balance: Decimal
     total_frozen: Decimal
+    credits_spent_today: Decimal
+    credits_spent_7d: Decimal = Field(alias="creditsSpent7d")
+    credits_granted_today: Decimal
+    credits_granted_7d: Decimal = Field(alias="creditsGranted7d")
     oss_configured: bool
     providers: list[AdminProviderHealthOut]
+    top_models_7d: list[AdminModelUsageItemOut] = Field(alias="topModels7d")
 
 
 class AdminUserItemOut(CamelModel):

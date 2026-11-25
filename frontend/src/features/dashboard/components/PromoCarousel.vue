@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { ArrowUpRight, ChevronLeft, ChevronRight, Pause, Play } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-vue-next'
 import UiIconButton from '@/components/ui/UiIconButton.vue'
 import { wrapSlideIndex } from './carousel-index'
 import type { PromoSlide } from './promo-types'
 
 const props = withDefaults(defineProps<{
-  slides: readonly PromoSlide[]
+  slides: PromoSlide[]
   autoplay?: boolean
   interval?: number
 }>(), { autoplay: true, interval: 6500 })
@@ -32,7 +32,7 @@ function move(offset: number) {
 function choose(index: number) {
   if (index === active.value) {
     const slide = props.slides[index]
-    if (slide?.actionLabel) emit('select', slide)
+    if (slide?.linkUrl) emit('select', slide)
   }
   else {
     model.value = index
@@ -49,48 +49,51 @@ function restart() {
 }
 
 function slidePosition(index: number) {
-  const distance = wrapSlideIndex(index - active.value, props.slides.length)
-  if (distance === 0) return 'is-current'
-  if (distance === 1) return 'is-next'
-  if (distance === props.slides.length - 1) return 'is-previous'
+  const count = props.slides.length
+  if (count <= 1 || index === active.value) return 'is-current'
+  if (count === 2) return index === wrapSlideIndex(active.value + 1, count) ? 'is-next' : 'is-previous'
+  if (index === wrapSlideIndex(active.value - 1, count)) return 'is-previous'
+  if (index === wrapSlideIndex(active.value + 1, count)) return 'is-next'
   return 'is-hidden'
 }
 
+function onVisibilityChange() {
+  hidden.value = document.hidden
+}
+
+function onMotionChange(event: MediaQueryListEvent) {
+  reducedMotion.value = event.matches
+}
+
 function onFocusOut(event: FocusEvent) {
-  focused.value = event.currentTarget instanceof HTMLElement && event.relatedTarget instanceof Node
-    ? event.currentTarget.contains(event.relatedTarget)
-    : false
+  if (!carousel.value?.contains(event.relatedTarget as Node | null)) focused.value = false
 }
 
-async function onArrow(event: KeyboardEvent, offset: number) {
-  const focusSlide = event.target instanceof HTMLElement && event.target.classList.contains('promo-slide')
+function onArrow(event: KeyboardEvent, offset: number) {
+  if (!carousel.value?.contains(event.target as Node | null)) return
   move(offset)
-  if (focusSlide) {
-    await nextTick()
-    carousel.value?.querySelector<HTMLButtonElement>('.promo-slide.is-current')?.focus()
-  }
+  void nextTick(() => {
+    const current = carousel.value?.querySelector<HTMLElement>('.promo-slide.is-current[tabindex="0"]')
+    if (document.activeElement?.closest('.promo-carousel-track')) current?.focus()
+  })
 }
 
-function onVisibilityChange() { hidden.value = document.hidden }
-function onMotionChange() { reducedMotion.value = motionQuery?.matches ?? false }
-watch([running, () => props.interval], restart)
-watch(() => props.slides.length, (count) => {
-  model.value = wrapSlideIndex(model.value, count)
-  restart()
-})
+watch([running, () => props.interval, () => props.slides.length], restart)
 onMounted(() => {
   mounted.value = true
-  motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
-  onMotionChange()
-  onVisibilityChange()
-  motionQuery.addEventListener('change', onMotionChange)
+  hidden.value = document.hidden
   document.addEventListener('visibilitychange', onVisibilityChange)
+  if (typeof window.matchMedia === 'function') {
+    motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+    reducedMotion.value = motionQuery.matches
+    motionQuery.addEventListener('change', onMotionChange)
+  }
   restart()
 })
 onUnmounted(() => {
   clearInterval(timer)
-  motionQuery?.removeEventListener('change', onMotionChange)
   document.removeEventListener('visibilitychange', onVisibilityChange)
+  motionQuery?.removeEventListener('change', onMotionChange)
 })
 </script>
 
@@ -99,8 +102,8 @@ onUnmounted(() => {
     v-if="slides.length"
     ref="carousel"
     class="promo-carousel"
-    aria-label="创作精选"
-    aria-roledescription="轮播"
+    aria-roledescription="carousel"
+    aria-label="工作台精选"
     @mouseenter="hovered = true"
     @mouseleave="hovered = false"
     @focusin="focused = true"
@@ -110,24 +113,24 @@ onUnmounted(() => {
   >
     <div class="promo-carousel-track" :aria-live="running ? 'off' : 'polite'" aria-atomic="false">
       <component
-        :is="slide.actionLabel ? 'button' : 'div'"
+        :is="slide.linkUrl ? 'button' : 'div'"
         v-for="(slide, index) in slides"
         :key="slide.id"
-        :type="slide.actionLabel ? 'button' : undefined"
+        :type="slide.linkUrl ? 'button' : undefined"
         class="promo-slide"
-        :class="slidePosition(index)"
-        :tabindex="index === active && slide.actionLabel ? 0 : -1"
+        :class="[slidePosition(index), { 'is-clickable': Boolean(slide.linkUrl) }]"
+        :tabindex="index === active && slide.linkUrl ? 0 : -1"
         :aria-hidden="index !== active"
-        :aria-label="slide.actionLabel ? `${slide.title}，${slide.actionLabel}` : undefined"
+        :aria-label="slide.linkUrl ? slide.title : undefined"
         @click="choose(index)"
       >
-        <img :src="slide.imageUrl" :alt="slide.imageAlt" :style="{ objectPosition: slide.imagePosition || 'center' }" :loading="index === 0 ? 'eager' : 'lazy'" decoding="async" />
-        <span class="promo-slide-shade" aria-hidden="true" />
-        <span class="promo-slide-content">
-          <strong>{{ slide.title }}</strong>
-          <span v-if="slide.description" class="promo-slide-description">{{ slide.description }}</span>
-          <span v-if="slide.actionLabel" class="promo-slide-action">{{ slide.actionLabel }}<ArrowUpRight :size="15" aria-hidden="true" /></span>
-        </span>
+        <img
+          :src="slide.imageUrl"
+          :alt="slide.imageAlt"
+          :style="{ objectPosition: slide.imagePosition || 'center' }"
+          :loading="index === 0 ? 'eager' : 'lazy'"
+          decoding="async"
+        />
       </component>
     </div>
     <div v-if="slides.length > 1" class="promo-carousel-controls">
@@ -152,17 +155,13 @@ onUnmounted(() => {
 <style scoped>
 .promo-carousel { min-width: 0; }
 .promo-carousel-track { position: relative; height: 248px; overflow: hidden; }
-.promo-slide { position: absolute; top: 0; left: 50%; display: block; width: 68%; height: 100%; overflow: hidden; padding: 0; border: 1px solid rgb(255 255 255 / 10%); border-radius: 8px; background: #1b1b20; text-align: left; color: white; transform: translateX(-50%); transition: transform .5s ease, opacity .5s ease; }
+.promo-slide { position: absolute; top: 0; left: 50%; display: block; width: 68%; height: 100%; overflow: hidden; padding: 0; border: 1px solid rgb(255 255 255 / 10%); border-radius: 8px; background: #14151a; transform: translateX(-50%); transition: transform .5s ease, opacity .5s ease; }
+.promo-slide.is-clickable { cursor: pointer; }
 .promo-slide img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.promo-slide-shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgb(0 0 0 / 66%), rgb(0 0 0 / 9%) 80%); }
 .promo-slide.is-current { z-index: 3; }
-.promo-slide.is-previous { z-index: 1; opacity: .68; transform: translateX(-122%) scale(.87); }
-.promo-slide.is-next { z-index: 1; opacity: .68; transform: translateX(22%) scale(.87); }
+.promo-slide.is-previous { z-index: 1; opacity: .68; transform: translateX(-122%) scale(.87); cursor: pointer; }
+.promo-slide.is-next { z-index: 1; opacity: .68; transform: translateX(22%) scale(.87); cursor: pointer; }
 .promo-slide.is-hidden { visibility: hidden; opacity: 0; transform: translateX(-50%) scale(.8); }
-.promo-slide-content { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding: 28px 36px; }
-.promo-slide-content strong { max-width: 100%; font-size: 26px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
-.promo-slide-description { max-width: 360px; margin-top: 8px; color: #e0deda; font-size: 13px; line-height: 1.7; }
-.promo-slide-action { display: inline-flex; align-items: center; gap: 12px; margin-top: 24px; color: #ffe0a1; font-size: 13px; }
 .promo-carousel-controls { display: flex; align-items: center; justify-content: center; gap: 8px; height: 42px; }
 .promo-carousel-controls .ui-icon-button { width: 24px; height: 24px; }
 .promo-carousel-dots { display: flex; align-items: center; }
@@ -170,15 +169,11 @@ onUnmounted(() => {
 .promo-carousel-dots span { width: 5px; height: 5px; border-radius: 3px; background: #55535a; transition: width .2s, background .2s; }
 .promo-carousel-dots .is-active span { width: 16px; background: var(--color-gold); }
 @media (min-width: 1500px) { .promo-carousel-track { height: 280px; } }
-@media (max-width: 960px) { .promo-slide { width: 80%; } .promo-slide-content { padding: 24px; } .promo-slide-content strong { font-size: 23px; } }
+@media (max-width: 960px) { .promo-slide { width: 80%; } }
 @media (max-width: 560px) {
   .promo-carousel-track { height: 206px; }
   .promo-slide { width: 100%; }
   .promo-slide.is-next, .promo-slide.is-previous { visibility: hidden; }
-  .promo-slide-content { padding: 22px; }
-  .promo-slide-content strong { font-size: 22px; }
-  .promo-slide-description { max-width: 250px; font-size: 12px; }
-  .promo-slide-action { margin-top: 20px; }
 }
 @media (prefers-reduced-motion: reduce) { .promo-slide { transition: none; } }
 </style>

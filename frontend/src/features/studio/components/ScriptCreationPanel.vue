@@ -38,7 +38,7 @@ import { storyMaxLength, validateStory } from './story-input'
 
 type CreationStep = 1 | 2
 
-const props = defineProps<{ busy?: boolean }>()
+const props = defineProps<{ busy?: boolean; imageUrl?: string }>()
 const emit = defineEmits<{ submit: [input: DramaCreation] }>()
 const scriptFileExtensions = ['.txt', '.md'] as const
 const id = useId()
@@ -230,6 +230,15 @@ watch(open, (isOpen) => {
 
 <template>
   <section class="script-creation-panel" aria-labelledby="studio-entry-title">
+    <img
+      v-if="imageUrl"
+      :src="imageUrl"
+      alt=""
+      class="script-entry-bg"
+      loading="eager"
+      decoding="async"
+      aria-hidden="true"
+    />
     <div class="script-entry-heading">
       <span class="script-entry-symbol"><FilePenLine :size="21" :stroke-width="1.5" aria-hidden="true" /></span>
       <h2 id="studio-entry-title">短剧制作</h2>
@@ -491,11 +500,14 @@ watch(open, (isOpen) => {
 </template>
 
 <style scoped>
-.script-creation-panel { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 22px; min-width: 0; min-height: 184px; padding: 24px 28px; border: 1px solid rgb(240 184 75 / 17%); border-radius: 8px; background: #171619; }
-.script-entry-heading { display: flex; align-items: center; gap: 12px; }
+.script-creation-panel { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 20px; min-width: 0; min-height: 184px; padding: 24px 28px; border: 1px solid rgb(240 184 75 / 18%); border-radius: 8px; background: linear-gradient(135deg, #161519 0%, #131317 100%); transition: border-color .2s ease; }
+.script-creation-panel:hover { border-color: rgb(240 184 75 / 34%); }
+.script-entry-bg { position: absolute; top: 0; right: 0; z-index: -1; height: 100%; width: auto; max-width: none; pointer-events: none; user-select: none; opacity: .94; -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgb(0 0 0 / 78%) 34%, #000 54%); mask-image: linear-gradient(90deg, transparent 0%, rgb(0 0 0 / 78%) 34%, #000 54%); transition: transform .35s ease, opacity .25s ease; }
+.script-creation-panel:hover .script-entry-bg { transform: scale(1.03) translateX(-2px); opacity: 1; }
+.script-entry-heading { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; }
 .script-entry-heading h2 { margin: 0; font-size: 18px; font-weight: 500; line-height: 1.4; }
-.script-entry-symbol { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; border: 1px solid rgb(240 184 75 / 16%); border-radius: 8px; background: var(--gold-tint); color: var(--color-gold-soft); }
-.script-entry-button { min-width: 128px; }
+.script-entry-symbol { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; border: 1px solid rgb(240 184 75 / 18%); border-radius: 8px; background: var(--gold-tint); color: var(--color-gold-soft); }
+.script-entry-button { position: relative; z-index: 1; min-width: 128px; }
 .drama-stepper { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px; margin-bottom: 20px; padding: 4px; border: 1px solid var(--border-subtle); border-radius: 10px; background: rgb(255 255 255 / 2%); }
 .drama-step-tab { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--control-height-sm); padding: 4px 12px; border: 1px solid transparent; border-radius: var(--radius-control-sm); background: transparent; color: var(--color-muted); font-size: 13px; font-weight: 500; cursor: pointer; transition: border-color .15s, background-color .15s, color .15s; }
 .drama-step-tab:hover:not(:disabled) { color: var(--color-text); background: var(--surface-hover); }
@@ -564,6 +576,8 @@ watch(open, (isOpen) => {
 .drama-form :deep(.file-dropzone) { min-height: 158px; padding-block: 12px; gap: 5px; }
 .drama-form :deep(.ui-counter) { color: var(--color-muted); }
 @media (max-width: 520px) {
+  .script-creation-panel { min-height: 156px; padding: 20px; }
+  .script-entry-bg { opacity: .42; }
   .drama-step1-top,
   .drama-ep-count-row,
   .drama-image-defaults { grid-template-columns: minmax(0, 1fr); }

@@ -4,6 +4,7 @@ import {
   Activity,
   Bell,
   FolderArchive,
+  GalleryHorizontal,
   LayoutDashboard,
   Palette,
   Server,
@@ -42,6 +43,7 @@ const adminMenuItems = computed(() => [
   { key: 'jobs', to: '/admin/jobs', label: '任务与核对', icon: Activity, badge: props.adminReviewCount, danger: true },
   { key: 'models', to: '/admin/models', label: '供应商与定价', icon: Server, badge: 0, danger: false },
   { key: 'art-styles', to: '/admin/art-styles', label: '画风管理', icon: Palette, badge: 0, danger: false },
+  { key: 'banners', to: '/admin/banners', label: '轮播图', icon: GalleryHorizontal, badge: 0, danger: false },
   { key: 'settings', to: '/admin/settings', label: '系统与 OSS', icon: Settings2, badge: 0, danger: false },
   { key: 'projects', to: '/admin/projects', label: '项目与清理', icon: FolderArchive, badge: props.adminArchivedCount, danger: false },
 ])

@@ -23,10 +23,10 @@ interface Work {
 }
 
 const works: readonly Work[] = [
-  { id: 'bamboo', title: '竹影行', genre: 'fantasy', category: '东方武侠', description: '竹林深处，一段江湖故事正要开始。', image: '/images/home/cover-wuxia.jpg', alt: '身着红色披风的女侠站在青绿色竹林中', ratio: '3:4' },
-  { id: 'city', title: '下一站，晴天', genre: 'modern', category: '都市奇遇', description: '一个转身，遇见城市的另一种可能。', image: '/images/home/cover-city.jpg', alt: '白色夹克的短发女孩站在有轨电车经过的街头', ratio: '3:4' },
-  { id: 'cloud', title: '云上来信', genre: 'fantasy', category: '旅行冒险', description: '越过森林与山谷，去往故事的远方。', image: '/images/home/scene-fantasy.jpg', alt: '背着行囊的旅行者站在石桥上，望向山崖上的城堡', ratio: '4:3' },
-  { id: 'space', title: '星际回声', genre: 'modern', category: '未来科幻', description: '在遥远星河，寻找属于自己的回声。', image: '/images/home/scene-scifi.jpg', alt: '女宇航员透过空间站的观景窗望向蓝绿色行星', ratio: '4:3' },
+  { id: 'bamboo', title: '竹影行', genre: 'fantasy', category: '东方武侠', description: '竹林深处，一段江湖故事正要开始。', image: '/images/home/cover-wuxia.webp', alt: '身着红色披风的女侠站在青绿色竹林中', ratio: '3:4' },
+  { id: 'city', title: '下一站，晴天', genre: 'modern', category: '都市奇遇', description: '一个转身，遇见城市的另一种可能。', image: '/images/home/cover-city.webp', alt: '白色夹克的短发女孩站在有轨电车经过的街头', ratio: '3:4' },
+  { id: 'cloud', title: '云上来信', genre: 'fantasy', category: '旅行冒险', description: '越过森林与山谷，去往故事的远方。', image: '/images/home/scene-fantasy.webp', alt: '身着斗篷的旅行者站在古老石桥上，望向云海之上的悬崖城堡', ratio: '4:3' },
+  { id: 'space', title: '星际回声', genre: 'modern', category: '未来科幻', description: '在遥远星河，寻找属于自己的回声。', image: '/images/home/scene-scifi.webp', alt: '女宇航员透过空间站的观景窗望向蓝绿色行星', ratio: '4:3' },
 ]
 const genre = ref('all')
 const genreTabs = [
@@ -69,8 +69,8 @@ function moveWork(direction: number) {
     <main id="home-content">
       <section class="home-hero" aria-labelledby="home-title">
         <picture class="home-hero-picture">
-          <source media="(max-width: 640px)" srcset="/images/home/hero-mobile.jpg" />
-          <img src="/images/home/hero-desktop.jpg" alt="红衣女侠眺望群山之间的水上古城" width="1920" height="1080" fetchpriority="high" />
+          <source media="(max-width: 640px)" srcset="/images/home/hero-mobile.webp" />
+          <img src="/images/home/hero-desktop.webp" alt="红衣女侠在暮色中眺望灯火微明的水上古城与群山" width="1920" height="1080" fetchpriority="high" />
         </picture>
         <div class="home-container home-hero-content">
           <p class="home-eyebrow"><Sparkles :size="16" aria-hidden="true" />AI 漫剧创作</p>

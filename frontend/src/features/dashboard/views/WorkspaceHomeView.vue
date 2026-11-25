@@ -15,6 +15,7 @@ import {
 } from '@/features/projects/project-progress'
 import ScriptCreationPanel from '@/features/studio/components/ScriptCreationPanel.vue'
 import { useArtStylesStore } from '@/features/art-styles/art-styles-store'
+import { useBannersStore } from '@/features/banners/banners-store'
 import type { DramaCreation } from '@/features/studio/components/drama-creation'
 import {
   apiErrorMessage,
@@ -31,6 +32,7 @@ import type { PromoSlide } from '../components/promo-types'
 
 const router = useRouter()
 const artStylesStore = useArtStylesStore()
+const bannersStore = useBannersStore()
 const studio = useStudioStore()
 const scriptJobs = useScriptJobStore()
 const ui = useUiStore()
@@ -42,18 +44,36 @@ const projectToDelete = ref<StudioProject>()
 const projectPage = ref(1)
 const projectPageSize = ref(8)
 
+const projectCount = computed(() => studio.projects.length)
+
 const pagedProjects = computed(() => {
   const start = (projectPage.value - 1) * projectPageSize.value
   return studio.projects.slice(start, start + projectPageSize.value)
 })
 
-const slides: PromoSlide[] = [
-  { id: 'story', title: '把灵感，写成下一幕', description: '属于你的故事，从这一刻开场。', imageUrl: '/images/workspace/banner-story.jpg', imageAlt: '编剧工作桌上的纸质剧本、钢笔和电影场记板', imagePosition: 'center' },
-  { id: 'canvas', title: '让想象，自由延展', description: '每一帧画面，都有无限可能。', imageUrl: '/images/workspace/banner-canvas.jpg', imageAlt: '工作室墙面上用照片规划的影视分镜', imagePosition: 'center', actionLabel: '进入画布' },
-  { id: 'assets', title: '珍藏每一份创作灵感', description: '人物、场景与故事的无限片段。', imageUrl: '/images/workspace/banner-assets.jpg', imageAlt: '桌面上整理的人物肖像、场景照片和服装参考素材', imagePosition: 'center', actionLabel: '查看素材' },
-]
+function openCanvas() {
+  void router.push('/canvas')
+}
+
+function projectFallbackCoverUrl(style?: string): string {
+  return artStylesStore.getCoverUrl(style)
+}
+
+const slides = computed<PromoSlide[]>(() =>
+  bannersStore.items.map((item) => ({
+    id: String(item.id),
+    title: item.title,
+    imageUrl: item.imageUrl,
+    imageAlt: item.title,
+    linkUrl: item.linkUrl || undefined,
+  })),
+)
+
+const studioEntryImageUrl = computed(() => bannersStore.entryImages.studio)
+const canvasEntryImageUrl = computed(() => bannersStore.entryImages.canvas)
 
 onMounted(async () => {
+  void bannersStore.ensureLoaded()
   try {
     const summaries = await listProjects()
     studio.syncProjectSummaries(summaries)
@@ -63,8 +83,15 @@ onMounted(async () => {
 })
 
 function selectPromo(slide: PromoSlide) {
-  if (slide.id === 'canvas') router.push('/canvas')
-  else if (slide.id === 'assets') router.push('/assets')
+  const target = slide.linkUrl?.trim()
+  if (!target) return
+  if (/^https?:\/\//i.test(target)) {
+    window.open(target, '_blank', 'noopener,noreferrer')
+    return
+  }
+  if (target.startsWith('/')) {
+    void router.push(target)
+  }
 }
 
 function confirmProjectDeletion(project: StudioProject) {
@@ -149,8 +176,18 @@ async function createDrama(input: DramaCreation) {
     <section class="dashboard-create" aria-labelledby="dashboard-create-title">
       <h1 id="dashboard-create-title">今天，拍点什么？</h1>
       <div class="dashboard-create-grid">
-        <ScriptCreationPanel :busy="creating" @submit="createDrama" />
-        <ToolEntryCard title="画布" description="自由连接每一帧" :icon="LayoutDashboard" image-url="/images/workspace/entry-canvas.jpg" image-alt="工作桌上排列的真人摄影分镜卡片" @select="router.push('/canvas')" />
+        <ScriptCreationPanel
+          :busy="creating"
+          :image-url="studioEntryImageUrl"
+          @submit="createDrama"
+        />
+        <ToolEntryCard
+          title="画布"
+          description="自由连接每一帧"
+          :icon="LayoutDashboard"
+          :image-url="canvasEntryImageUrl"
+          @select="openCanvas"
+        />
       </div>
     </section>
 
@@ -158,12 +195,12 @@ async function createDrama(input: DramaCreation) {
       <div class="dashboard-section-heading">
         <div class="dashboard-section-title">
           <h2 id="dashboard-projects-title">最近项目</h2>
-          <span v-if="studio.projects.length" class="dashboard-section-count">{{ studio.projects.length }}</span>
+          <span v-if="projectCount" class="dashboard-section-count">{{ projectCount }}</span>
         </div>
         <RouterLink to="/projects">全部<ArrowRight :size="14" aria-hidden="true" /></RouterLink>
       </div>
 
-      <template v-if="studio.projects.length">
+      <template v-if="projectCount">
         <ul class="dashboard-projects-grid" aria-label="最近项目列表">
           <ProjectCard
             v-for="project in pagedProjects"
@@ -171,7 +208,7 @@ async function createDrama(input: DramaCreation) {
             :id="project.id"
             :name="project.creation.settings.name"
             :cover-url="recentProjectCoverUrl(project)"
-            :fallback-cover-url="artStylesStore.getCoverUrl(project.creation.settings.visualStyle)"
+            :fallback-cover-url="projectFallbackCoverUrl(project.creation.settings.visualStyle)"
             :style-label="projectStyleLabel(project.creation.settings.visualStyle)"
             :ratio="project.creation.settings.ratio || '16:9'"
             :episode-count="project.progressStats?.plannedEpisodeCount ?? project.creation.settings.episodeCount"
@@ -183,10 +220,10 @@ async function createDrama(input: DramaCreation) {
         </ul>
 
         <UiPagination
-          v-if="studio.projects.length > 8"
+          v-if="projectCount > 8"
           v-model:page="projectPage"
           v-model:page-size="projectPageSize"
-          :total="studio.projects.length"
+          :total="projectCount"
           :page-size-options="[8, 12, 16]"
           item-label="个项目"
         />
@@ -218,7 +255,7 @@ async function createDrama(input: DramaCreation) {
 .workspace-home { width: 100%; padding: 20px 24px 40px; }
 .dashboard-create { margin-top: 27px; }
 .dashboard-create h1 { margin: 0 0 22px; font-size: 26px; font-weight: 600; line-height: 1.5; }
-.dashboard-create-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 18px; }
+.dashboard-create-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 18px; }
 .dashboard-projects { margin-top: 42px; }
 .dashboard-section-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--border-subtle); }
 .dashboard-section-title { display: inline-flex; align-items: center; gap: 9px; }

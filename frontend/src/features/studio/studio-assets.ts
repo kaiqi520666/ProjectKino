@@ -177,15 +177,15 @@ export function findAssetSiblings(
 
 export const exampleAssetLibrary = {
   character: [
-    { name: '城市街头的短发女孩', imageUrl: '/images/home/cover-city.jpg' },
-    { name: '观景窗边的宇航员', imageUrl: '/images/home/scene-scifi.jpg' },
+    { name: '城市街头的短发女孩', imageUrl: '/images/home/cover-city.webp' },
+    { name: '观景窗边的宇航员', imageUrl: '/images/home/scene-scifi.webp' },
   ],
   scene: [
-    { name: '老城巷口', imageUrl: '/images/home/cover-wuxia.jpg' },
-    { name: '夜间走廊', imageUrl: '/images/home/scene-fantasy.jpg' },
+    { name: '老城巷口', imageUrl: '/images/home/cover-wuxia.webp' },
+    { name: '夜间走廊', imageUrl: '/images/home/scene-fantasy.webp' },
   ],
   prop: [
-    { name: '桌上的纸质剧本', imageUrl: '/images/workspace/banner-story.jpg' },
+    { name: '桌上的纸质剧本', imageUrl: '/images/workspace/entry-studio.jpg' },
     { name: '桌面分镜卡片', imageUrl: '/images/workspace/entry-canvas.jpg' },
   ],
 } satisfies Record<StudioAssetKind, { name: string; imageUrl: string }[]>

@@ -165,7 +165,7 @@ onMounted(loadSettings)
             v-model="ossForm.publicBaseUrl"
             class="ui-input admin-mono"
             type="text"
-            placeholder="选填，如 https://image.nodepass.net"
+            placeholder="选填，如 https://cdn.example.com"
           />
         </div>
 

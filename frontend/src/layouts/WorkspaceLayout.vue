@@ -16,6 +16,7 @@ import { formatCreditReason } from '@/features/account/credits-helpers'
 import AnnouncementsDialog from '@/features/announcements/components/AnnouncementsDialog.vue'
 import { useAnnouncementStore } from '@/features/announcements/announcement-store'
 import { useArtStylesStore } from '@/features/art-styles/art-styles-store'
+import { useBannersStore } from '@/features/banners/banners-store'
 import { getAdminOverview } from '@/features/admin/api'
 import { LEDGER_OP_LABELS } from '@/features/admin/format'
 import { useCanvasStore } from '@/features/canvas/canvas-store'
@@ -42,6 +43,7 @@ const canvas = useCanvasStore()
 const userAssets = useUserAssetsStore()
 const announcements = useAnnouncementStore()
 const artStylesStore = useArtStylesStore()
+const bannersStore = useBannersStore()
 
 const mobileOpen = ref(false)
 const panel = ref<'prices' | 'support' | 'recharge' | null>(null)
@@ -181,6 +183,7 @@ watch(() => route.fullPath, () => {
 
 onMounted(async () => {
   void artStylesStore.ensureLoaded()
+  void bannersStore.ensureLoaded()
   if (auth.isAdmin) await refreshAdminReviewBadge()
 })
 
@@ -188,6 +191,7 @@ async function handleLogout() {
   await auth.logout()
   announcements.clearSession()
   artStylesStore.clear()
+  bannersStore.clear()
   studio.clearProjects()
   canvas.clearAll()
   userAssets.clear()

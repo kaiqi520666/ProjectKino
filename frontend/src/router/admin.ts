@@ -49,6 +49,12 @@ export const adminRoutes: RouteRecordRaw[] = [
         component: () => import('@/features/admin/views/AdminArtStylesView.vue'),
       },
       {
+        path: 'banners',
+        name: 'admin-banners',
+        meta: { title: '轮播图', adminNav: 'banners', workspaceNav: 'admin', requiresAdmin: true },
+        component: () => import('@/features/admin/views/AdminBannersView.vue'),
+      },
+      {
         path: 'settings',
         name: 'admin-settings',
         meta: { title: '系统与 OSS', adminNav: 'settings', workspaceNav: 'admin', requiresAdmin: true },

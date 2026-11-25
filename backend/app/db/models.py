@@ -3,6 +3,7 @@
 from app.modules.announcements.models import Announcement
 from app.modules.art_styles.models import ArtStyle
 from app.modules.auth.models import User
+from app.modules.banners.models import PromoBanner
 from app.modules.canvas.models import Canvas, UserAsset
 from app.modules.catalog.models import (
     AiModel,
@@ -21,6 +22,7 @@ __all__ = [
     "User",
     "Announcement",
     "ArtStyle",
+    "PromoBanner",
     "SystemSetting",
     "AiProvider",
     "AiModel",

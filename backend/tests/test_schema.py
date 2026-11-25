@@ -12,6 +12,7 @@ def test_all_v1_tables_registered_in_metadata():
         "users",
         "announcements",
         "art_styles",
+        "promo_banners",
         "system_settings",
         "ai_providers",
         "ai_models",
@@ -49,7 +50,7 @@ def test_alembic_has_single_head():
     script = ScriptDirectory.from_config(cfg)
     heads = script.get_heads()
     assert len(heads) == 1
-    assert heads[0] == "0011_art_styles"
+    assert heads[0] == "0012_promo_banners"
 
 
 def test_studio_media_history_and_variant_columns_registered():

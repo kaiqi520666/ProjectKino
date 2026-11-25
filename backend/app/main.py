@@ -13,6 +13,8 @@ from app.api.v1.announcements import router as announcements_router
 from app.api.v1.art_styles import admin_router as admin_art_styles_router
 from app.api.v1.art_styles import router as art_styles_router
 from app.api.v1.auth import router as auth_router
+from app.api.v1.banners import admin_router as admin_banners_router
+from app.api.v1.banners import router as banners_router
 from app.api.v1.canvases import assets_router
 from app.api.v1.canvases import router as canvases_router
 from app.api.v1.credits import router as credits_router
@@ -104,5 +106,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(admin_announcements_router, prefix="/api/v1")
     app.include_router(art_styles_router, prefix="/api/v1")
     app.include_router(admin_art_styles_router, prefix="/api/v1")
+    app.include_router(banners_router, prefix="/api/v1")
+    app.include_router(admin_banners_router, prefix="/api/v1")
     app.include_router(admin_router, prefix="/api/v1")
     return app

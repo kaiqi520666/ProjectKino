@@ -1,6 +1,14 @@
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import AppError
+from app.core.rate_limit import (
+    check_rate_limit,
+    clear_rate_limit,
+    enforce_rate_limit,
+    extract_client_ip,
+    record_rate_limit_hit,
+)
 from app.core.schemas import ApiResponse
 from app.db.session import get_session
 from app.modules.auth.deps import extract_bearer_token, get_current_user
@@ -23,6 +31,16 @@ from app.modules.auth.service import (
 
 router = APIRouter(tags=["auth"])
 
+AUTH_LOGIN_IP_LIMIT = 20
+AUTH_LOGIN_IP_WINDOW = 300
+AUTH_LOGIN_EMAIL_FAIL_LIMIT = 8
+AUTH_LOGIN_EMAIL_FAIL_WINDOW = 600
+
+AUTH_REGISTER_IP_LIMIT = 5
+AUTH_REGISTER_IP_WINDOW = 3600
+AUTH_REGISTER_EMAIL_LIMIT = 5
+AUTH_REGISTER_EMAIL_WINDOW = 900
+
 
 @router.post("/auth/register", response_model=ApiResponse[AuthSessionOut], status_code=201)
 async def register(
@@ -30,6 +48,27 @@ async def register(
     request: Request,
     session: AsyncSession = Depends(get_session),
 ) -> ApiResponse[AuthSessionOut]:
+    redis = getattr(request.app.state, "redis", None)
+    settings = getattr(request.app.state, "settings", None)
+    client_ip = extract_client_ip(request)
+    await enforce_rate_limit(
+        redis,
+        settings,
+        scope="auth_register_ip",
+        identifier=client_ip,
+        limit=AUTH_REGISTER_IP_LIMIT,
+        window_seconds=AUTH_REGISTER_IP_WINDOW,
+        message="当前网络注册过于频繁，请稍后再试",
+    )
+    await enforce_rate_limit(
+        redis,
+        settings,
+        scope="auth_register_email",
+        identifier=body.email,
+        limit=AUTH_REGISTER_EMAIL_LIMIT,
+        window_seconds=AUTH_REGISTER_EMAIL_WINDOW,
+        message="该邮箱注册尝试过于频繁，请稍后再试",
+    )
     result = await register_user(session, request.app.state.redis, request.app.state.settings, body)
     return ApiResponse(data=result)
 
@@ -40,7 +79,45 @@ async def login(
     request: Request,
     session: AsyncSession = Depends(get_session),
 ) -> ApiResponse[AuthSessionOut]:
-    result = await login_user(session, request.app.state.redis, request.app.state.settings, body)
+    redis = getattr(request.app.state, "redis", None)
+    settings = getattr(request.app.state, "settings", None)
+    client_ip = extract_client_ip(request)
+    await enforce_rate_limit(
+        redis,
+        settings,
+        scope="auth_login_ip",
+        identifier=client_ip,
+        limit=AUTH_LOGIN_IP_LIMIT,
+        window_seconds=AUTH_LOGIN_IP_WINDOW,
+        message="登录请求过于频繁，请稍后再试",
+    )
+    await check_rate_limit(
+        redis,
+        settings,
+        scope="auth_login_email_fail",
+        identifier=body.email,
+        limit=AUTH_LOGIN_EMAIL_FAIL_LIMIT,
+        window_seconds=AUTH_LOGIN_EMAIL_FAIL_WINDOW,
+        message="该账号密码连续错误次数过多，请 10 分钟后再试",
+    )
+    try:
+        result = await login_user(session, request.app.state.redis, request.app.state.settings, body)
+    except AppError as exc:
+        if exc.code == "invalid_credentials":
+            await record_rate_limit_hit(
+                redis,
+                settings,
+                scope="auth_login_email_fail",
+                identifier=body.email,
+                window_seconds=AUTH_LOGIN_EMAIL_FAIL_WINDOW,
+            )
+        raise
+    await clear_rate_limit(
+        redis,
+        settings,
+        scope="auth_login_email_fail",
+        identifier=body.email,
+    )
     return ApiResponse(data=result)
 
 

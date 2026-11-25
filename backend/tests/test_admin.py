@@ -134,3 +134,75 @@ def test_admin_job_filters_compile_user_search_and_date_bounds():
     assert dumped["userEmail"] == "alice@framedrama.local"
 
 
+def test_admin_overview_business_window_and_top_model_ranking():
+    from datetime import UTC, datetime
+
+    from app.api.v1.admin import _business_window_bounds, _merge_top_model_usage
+    from app.modules.admin.schemas import AdminOverviewOut
+
+    # 2026-11-25 10:30 UTC+8 == 2026-11-25 02:30 UTC -> today_start is 2026-11-24 16:00 UTC
+    today_start, seven_days_start = _business_window_bounds(
+        datetime(2026, 11, 25, 2, 30, tzinfo=UTC)
+    )
+    assert today_start == datetime(2026, 11, 24, 16, 0, tzinfo=UTC)
+    assert seven_days_start == datetime(2026, 11, 18, 16, 0, tzinfo=UTC)
+
+    ranked = _merge_top_model_usage(
+        media_rows=[
+            ("seedream-4.5", "image", 12, 10, 2, Decimal("60.0")),
+            ("kling-2.6", "video", 5, 4, 1, Decimal("120.5")),
+        ],
+        text_rows=[
+            ("deepseek-chat", 20, Decimal("8.25")),
+            (None, 3, Decimal("1.0")),
+        ],
+        models_by_id={
+            "deepseek-chat": ("DeepSeek Chat", "text"),
+            "seedream-4.5": ("即梦 4.5", "image"),
+            "kling-2.6": ("可灵 2.6", "video"),
+        },
+        limit=10,
+    )
+    assert [r.model_id for r in ranked] == ["deepseek-chat", "seedream-4.5", "kling-2.6"]
+    assert ranked[0].display_name == "DeepSeek Chat"
+    assert ranked[0].media_type == "text"
+    assert ranked[0].credits_spent == Decimal("8.2500")
+    assert ranked[1].failed_count == 2
+    assert ranked[2].media_type == "video"
+
+    overview = AdminOverviewOut(
+        total_users=10,
+        active_users=9,
+        operator_count=1,
+        admin_count=1,
+        new_users_today=2,
+        new_users_7d=6,
+        active_projects=4,
+        archived_projects=1,
+        running_jobs=1,
+        review_jobs=0,
+        failed_jobs_24h=1,
+        jobs_succeeded_today=5,
+        jobs_succeeded_7d=22,
+        total_balance=Decimal("1000.0000"),
+        total_frozen=Decimal("20.0000"),
+        credits_spent_today=Decimal("32.5000"),
+        credits_spent_7d=Decimal("188.7500"),
+        credits_granted_today=Decimal("500.0000"),
+        credits_granted_7d=Decimal("1200.0000"),
+        oss_configured=True,
+        providers=[],
+        top_models_7d=ranked,
+    )
+    payload = overview.model_dump(by_alias=True)
+    assert payload["newUsersToday"] == 2
+    assert payload["newUsers7d"] == 6
+    assert payload["failedJobs24h"] == 1
+    assert payload["jobsSucceeded7d"] == 22
+    assert payload["creditsSpent7d"] == Decimal("188.7500")
+    assert payload["creditsGrantedToday"] == Decimal("500.0000")
+    assert payload["creditsGranted7d"] == Decimal("1200.0000")
+    assert payload["topModels7d"][0]["modelId"] == "deepseek-chat"
+
+
+

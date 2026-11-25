@@ -4,6 +4,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.rate_limit import enforce_rate_limit, extract_client_ip
 from app.core.schemas import ApiResponse
 from app.db.session import get_session
 from app.modules.auth.deps import get_current_user
@@ -43,6 +44,12 @@ async def get_balance(
     )
 
 
+CREDITS_REDEEM_IP_LIMIT = 20
+CREDITS_REDEEM_IP_WINDOW = 300
+CREDITS_REDEEM_USER_LIMIT = 10
+CREDITS_REDEEM_USER_WINDOW = 300
+
+
 @router.post("/redeem", response_model=ApiResponse[RedeemCodeResultOut])
 async def redeem_credits(
     body: RedeemCodeRequest,
@@ -50,12 +57,33 @@ async def redeem_credits(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> ApiResponse[RedeemCodeResultOut]:
+    redis = getattr(request.app.state, "redis", None)
+    settings = getattr(request.app.state, "settings", None)
+    client_ip = extract_client_ip(request)
+    await enforce_rate_limit(
+        redis,
+        settings,
+        scope="credits_redeem_ip",
+        identifier=client_ip,
+        limit=CREDITS_REDEEM_IP_LIMIT,
+        window_seconds=CREDITS_REDEEM_IP_WINDOW,
+        message="兑换请求过于频繁，请稍后再试",
+    )
+    await enforce_rate_limit(
+        redis,
+        settings,
+        scope="credits_redeem_user",
+        identifier=str(user.id),
+        limit=CREDITS_REDEEM_USER_LIMIT,
+        window_seconds=CREDITS_REDEEM_USER_WINDOW,
+        message="兑换尝试过于频繁，请 5 分钟后再试",
+    )
     code_row, ledger = await redeem_code_for_user(
         session,
         user_id=user.id,
         raw_code=body.code,
-        redis=getattr(request.app.state, "redis", None),
-        settings=getattr(request.app.state, "settings", None),
+        redis=redis,
+        settings=settings,
     )
     await session.commit()
     return ApiResponse(

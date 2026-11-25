@@ -16,7 +16,7 @@ const router = useRouter()
 const auth = useAuthStore()
 const ui = useUiStore()
 
-const backgrounds = { desktop: '/images/auth/login-desktop.jpg', mobile: '/images/auth/login-mobile.jpg' }
+const backgrounds = { desktop: '/images/auth/login-desktop.webp', mobile: '/images/auth/login-mobile.webp' }
 const method = ref(route.query.mode === 'register' ? 'register' : 'login')
 const methods = [
   { value: 'login', label: '邮箱登录' },

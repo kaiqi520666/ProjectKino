@@ -7,8 +7,8 @@ import UiDialog from '@/components/ui/UiDialog.vue'
 import UiInput from '@/components/ui/UiInput.vue'
 
 const initialProjects: ProjectSummary[] = [
-  { id: 'sample-city', name: '旧城来信 · 示例', coverUrl: '/images/auth/login-desktop.jpg', updatedAt: '2026-11-17T08:30:00+08:00' },
-  { id: 'sample-wuxia', name: '竹影寻踪 · 示例', coverUrl: '/images/home/cover-wuxia.jpg' },
+  { id: 'sample-city', name: '旧城来信 · 示例', coverUrl: '/images/auth/login-desktop.webp', updatedAt: '2026-11-17T08:30:00+08:00' },
+  { id: 'sample-wuxia', name: '竹影寻踪 · 示例', coverUrl: '/images/home/cover-wuxia.webp' },
   { id: 'sample-empty', name: '还没有封面的项目 · 示例' },
 ]
 const projects = ref(initialProjects.map(project => ({ ...project })))
