@@ -23,7 +23,11 @@ from app.modules.credits.service import (
 )
 from app.modules.jobs.models import Job
 from app.modules.jobs.schemas import JobOut
-from app.modules.jobs.service import create_job
+from app.modules.jobs.service import (
+    ACTIVE_JOB_STATUSES,
+    create_job,
+    find_job_by_idempotency_key,
+)
 from app.modules.llm_engine.asset_gen import suggest_variant_prompt
 from app.modules.llm_engine.provider import resolve_text_model
 from app.modules.media_providers.cangyuan_image import asset_aspect_ratio
@@ -146,7 +150,7 @@ async def archive_project(
     active_job = await session.scalar(
         select(Job.id).where(
             Job.project_id == project.id,
-            Job.status.in_(("queued", "running", "polling")),
+            Job.status.in_(ACTIVE_JOB_STATUSES),
         )
     )
     if active_job is not None:
@@ -167,6 +171,19 @@ async def create_and_generate_project(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> ApiResponse[ProjectJobAcceptedOut]:
+    full_idem_key = f"script_gen:{user.id}:{idempotency_key}" if idempotency_key else None
+    if full_idem_key:
+        existing_job = await find_job_by_idempotency_key(
+            session, user_id=user.id, idempotency_key=full_idem_key
+        )
+        if existing_job is not None and existing_job.project_id is not None:
+            return ApiResponse(
+                data=ProjectJobAcceptedOut(
+                    project_id=existing_job.project_id,
+                    job=JobOut.model_validate(existing_job),
+                )
+            )
+
     await assert_llm_balance_positive(session, user.id)
     settings_dict = body.settings.model_dump(by_alias=True)
     if not str(settings_dict.get("visualStyleLabel") or "").strip():
@@ -193,7 +210,7 @@ async def create_and_generate_project(
         input_payload={"feedback": body.feedback},
         step_total=body.settings.episode_count + 2,
         step_label="剧本生成任务已排队",
-        idempotency_key=f"script_gen:{user.id}:{idempotency_key}" if idempotency_key else None,
+        idempotency_key=full_idem_key,
     )
     await session.commit()
     await execute_llm_job.kiq(str(job.id))
@@ -482,7 +499,7 @@ async def _assert_no_active_episode_board_or_compose_job(
         await session.scalars(
             select(Job).where(
                 Job.project_id == project_id,
-                Job.status.in_(("queued", "running")),
+                Job.status.in_(ACTIVE_JOB_STATUSES),
                 Job.job_type.in_(("storyboard_generate", "episode_compose")),
             )
         )
@@ -937,7 +954,7 @@ async def batch_generate_asset_images(
             select(Job.target_id).where(
                 Job.project_id == project.id,
                 Job.job_type == "asset_image",
-                Job.status.in_(("queued", "running", "polling")),
+                Job.status.in_(ACTIVE_JOB_STATUSES),
                 Job.target_id.is_not(None),
             )
         )
@@ -1091,12 +1108,24 @@ async def generate_asset_image(
     if not prompt:
         raise AppError(400, "prompt_missing", "请先填写资产的视觉描述/生图提示词")
 
+    full_idem_key = f"asset_img:{user.id}:{idempotency_key}" if idempotency_key else None
+    if full_idem_key:
+        existing_job = await find_job_by_idempotency_key(
+            session, user_id=user.id, idempotency_key=full_idem_key
+        )
+        if existing_job is not None and existing_job.project_id == project.id:
+            return ApiResponse(
+                data=ProjectJobAcceptedOut(
+                    project_id=project.id, job=JobOut.model_validate(existing_job)
+                )
+            )
+
     existing_active = await session.scalar(
         select(Job.id).where(
             Job.project_id == project.id,
             Job.job_type == "asset_image",
             Job.target_id == str(asset.id),
-            Job.status.in_(("queued", "running", "polling")),
+            Job.status.in_(ACTIVE_JOB_STATUSES),
         )
     )
     if existing_active is not None:
@@ -1145,7 +1174,7 @@ async def generate_asset_image(
         },
         step_total=4,
         step_label=f"资产「{asset.name}」生图任务已排队",
-        idempotency_key=f"asset_img:{user.id}:{idempotency_key}" if idempotency_key else None,
+        idempotency_key=full_idem_key,
     )
     await freeze_media_credits(
         session,
@@ -1377,7 +1406,7 @@ async def batch_generate_clip_videos(
             select(Job.target_id).where(
                 Job.project_id == project.id,
                 Job.job_type == "clip_video",
-                Job.status.in_(("queued", "running", "polling")),
+                Job.status.in_(ACTIVE_JOB_STATUSES),
                 Job.target_id.is_not(None),
             )
         )
@@ -1601,12 +1630,24 @@ async def generate_clip_video(
             f"提示词包含已移除的引用（{labels}），请先删除或重新 @ 引用素材后再生成",
         )
 
+    full_idem_key = f"clip_vid:{user.id}:{idempotency_key}" if idempotency_key else None
+    if full_idem_key:
+        existing_job = await find_job_by_idempotency_key(
+            session, user_id=user.id, idempotency_key=full_idem_key
+        )
+        if existing_job is not None and existing_job.project_id == project.id:
+            return ApiResponse(
+                data=ProjectJobAcceptedOut(
+                    project_id=project.id, job=JobOut.model_validate(existing_job)
+                )
+            )
+
     existing_active = await session.scalar(
         select(Job.id).where(
             Job.project_id == project.id,
             Job.job_type == "clip_video",
             Job.target_id == str(clip.id),
-            Job.status.in_(("queued", "running", "polling")),
+            Job.status.in_(ACTIVE_JOB_STATUSES),
         )
     )
     if existing_active is not None:
@@ -1690,7 +1731,7 @@ async def generate_clip_video(
         },
         step_total=4,
         step_label=f"片段 {clip.clip_index} 视频生成任务已排队",
-        idempotency_key=f"clip_vid:{user.id}:{idempotency_key}" if idempotency_key else None,
+        idempotency_key=full_idem_key,
     )
     await freeze_media_credits(
         session,
@@ -1734,12 +1775,24 @@ async def generate_clip_storyboard_grid(
     if not (clip.cuts or (clip.prompt or "").strip()):
         raise AppError(400, "clip_empty", "片段缺少镜头与提示词，无法生成分镜宫格图")
 
+    full_idem_key = f"clip_grid:{user.id}:{idempotency_key}" if idempotency_key else None
+    if full_idem_key:
+        existing_job = await find_job_by_idempotency_key(
+            session, user_id=user.id, idempotency_key=full_idem_key
+        )
+        if existing_job is not None and existing_job.project_id == project.id:
+            return ApiResponse(
+                data=ProjectJobAcceptedOut(
+                    project_id=project.id, job=JobOut.model_validate(existing_job)
+                )
+            )
+
     existing_active = await session.scalar(
         select(Job.id).where(
             Job.project_id == project.id,
             Job.target_id == str(clip.id),
             Job.job_type.in_(("asset_image", "clip_video")),
-            Job.status.in_(("queued", "running", "polling")),
+            Job.status.in_(ACTIVE_JOB_STATUSES),
         )
     )
     if existing_active is not None:
@@ -1813,7 +1866,7 @@ async def generate_clip_storyboard_grid(
         },
         step_total=4,
         step_label=f"片段 {clip.clip_index} 分镜宫格任务已排队",
-        idempotency_key=f"clip_grid:{user.id}:{idempotency_key}" if idempotency_key else None,
+        idempotency_key=full_idem_key,
     )
     await freeze_media_credits(
         session,

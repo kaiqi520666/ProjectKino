@@ -44,7 +44,11 @@ from app.modules.catalog.service import quote_image_price, quote_video_price
 from app.modules.credits.service import assert_llm_balance_positive, freeze_media_credits
 from app.modules.jobs.models import Job
 from app.modules.jobs.schemas import JobOut
-from app.modules.jobs.service import create_job
+from app.modules.jobs.service import (
+    ACTIVE_JOB_STATUSES,
+    create_job,
+    find_job_by_idempotency_key,
+)
 from app.workers.ai_tasks import (
     execute_asset_image_job,
     execute_clip_video_job,
@@ -131,11 +135,26 @@ async def generate_canvas_node_endpoint(
 
     canvas = await get_user_canvas(session, canvas_id=canvas_id, user_id=user.id)
 
+    idem_prefix = {"text": "canvas_txt", "image": "canvas_img", "video": "canvas_vid"}[body.kind]
+    full_idem_key = f"{idem_prefix}:{user.id}:{idempotency_key}" if idempotency_key else None
+    if full_idem_key:
+        existing_job = await find_job_by_idempotency_key(
+            session, user_id=user.id, idempotency_key=full_idem_key
+        )
+        if existing_job is not None and existing_job.canvas_id == canvas.id:
+            return ApiResponse(
+                data=CanvasJobAcceptedOut(
+                    canvas_id=canvas.id,
+                    node_id=existing_job.target_id or clean_node_id,
+                    job=JobOut.model_validate(existing_job),
+                )
+            )
+
     existing_active = await session.scalar(
         select(Job.id).where(
             Job.canvas_id == canvas.id,
             Job.target_id == clean_node_id,
-            Job.status.in_(("queued", "running", "polling")),
+            Job.status.in_(ACTIVE_JOB_STATUSES),
         )
     )
     if existing_active is not None:
@@ -176,7 +195,7 @@ async def generate_canvas_node_endpoint(
             },
             step_total=2,
             step_label="画布文本生成任务已排队",
-            idempotency_key=f"canvas_txt:{user.id}:{idempotency_key}" if idempotency_key else None,
+            idempotency_key=full_idem_key,
         )
         await session.commit()
         await execute_llm_job.kiq(str(job.id))
@@ -237,7 +256,7 @@ async def generate_canvas_node_endpoint(
             },
             step_total=4,
             step_label="画布生图任务已排队",
-            idempotency_key=f"canvas_img:{user.id}:{idempotency_key}" if idempotency_key else None,
+            idempotency_key=full_idem_key,
         )
         await freeze_media_credits(
             session,
@@ -310,7 +329,7 @@ async def generate_canvas_node_endpoint(
     amount, rate_snapshot = await quote_video_price(
         session,
         model_id=model.id,
-        resolution=resolution,
+        rule_key=resolution,
         duration_seconds=duration_seconds,
         usage_multiplier=user.usage_multiplier,
     )
@@ -335,7 +354,7 @@ async def generate_canvas_node_endpoint(
         },
         step_total=4,
         step_label="画布生视频任务已排队",
-        idempotency_key=f"canvas_vid:{user.id}:{idempotency_key}" if idempotency_key else None,
+        idempotency_key=full_idem_key,
     )
     await freeze_media_credits(
         session,

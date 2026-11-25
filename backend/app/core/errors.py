@@ -56,6 +56,7 @@ def register_errors(app: FastAPI) -> None:
         return JSONResponse(
             status_code=exc.status_code,
             content={"code": f"http_{exc.status_code}", "message": msg, "detail": msg, "data": None},
+            headers=exc.headers,
         )
 
     @app.exception_handler(Exception)

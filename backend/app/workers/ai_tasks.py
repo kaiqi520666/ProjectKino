@@ -1419,120 +1419,140 @@ async def run_llm_job_core(
             async with sessions() as model_db:
                 model, model_id = await resolve_text_model(model_db, model_id=requested_model_id)
 
-        async with acquire_llm_slot(redis, settings, model_id):
+        # 阶段 A（短连接读 DB）：仅加载 LLM 所需快照，避免调用期间长占 PostgreSQL 连接。
+        script_result = None
+        source = None
+        ep_num = 0
+        if job.job_type == "canvas_text":
+            if job.canvas_id is None or not job.target_id:
+                raise AppError(400, "canvas_target_missing", "画布文本任务缺少关联画布或节点 ID")
+        elif job.job_type in ("episode_rewrite", "episode_append"):
+            if job.job_type == "episode_rewrite":
+                ep_num = int(payload["episodeNumber"])
             async with sessions() as session:
-                if job.job_type == "canvas_text":
-                    if job.canvas_id is None or not job.target_id:
-                        raise AppError(400, "canvas_target_missing", "画布文本任务缺少关联画布或节点 ID")
-                    generated_text = await generate_canvas_text(
-                        model,
-                        prompt=str(payload.get("prompt") or ""),
-                        current_text=(
-                            str(payload["currentText"])
-                            if isinstance(payload.get("currentText"), str)
-                            else None
-                        ),
-                        reference_texts=(
-                            payload.get("referenceTexts")
-                            if isinstance(payload.get("referenceTexts"), list)
-                            else None
-                        ),
-                        reference_urls=(
-                            payload.get("referenceUrls")
-                            if isinstance(payload.get("referenceUrls"), list)
-                            else None
-                        ),
-                        reference_images=(
-                            payload.get("referenceImages")
-                            if isinstance(payload.get("referenceImages"), list)
-                            else None
-                        ),
-                        usage=run_usage,
-                        on_progress=on_progress,
-                    )
-                    await patch_canvas_node_text(
-                        session,
-                        canvas_id=job.canvas_id,
-                        node_id=job.target_id,
-                        text=generated_text,
-                        base_text=(
-                            str(payload["currentText"])
-                            if isinstance(payload.get("currentText"), str)
-                            else None
-                        ),
-                        job_id=job_id,
-                    )
-                    result_payload: dict[str, Any] = {
-                        "canvasId": str(job.canvas_id),
-                        "nodeId": job.target_id,
-                        "modelId": model_id,
-                        "text": generated_text,
-                    }
-                else:
-                    project = (
-                        await session.scalar(select(Project).where(Project.id == job.project_id))
-                        if job.project_id
+                project = (
+                    await session.scalar(select(Project).where(Project.id == job.project_id))
+                    if job.project_id
+                    else None
+                )
+                if project is None:
+                    raise AppError(404, "project_not_found", "关联项目不存在")
+                script_result = await build_script_result_from_db(session, project)
+                source = (
+                    Source.from_text(project.mode, project.source_text)  # type: ignore[arg-type]
+                    if project.source_text.strip()
+                    else None
+                )
+        else:
+            raise AppError(400, "unsupported_job_type", f"不支持的 LLM 任务类型：{job.job_type}")
+
+        # 阶段 B（零 DB 连接）：仅在真正发起 LLM 请求时占用并发槽位。
+        generated_text: str | None = None
+        rewritten = None
+        updated = None
+        async with acquire_llm_slot(redis, settings, model_id):
+            if job.job_type == "canvas_text":
+                generated_text = await generate_canvas_text(
+                    model,
+                    prompt=str(payload.get("prompt") or ""),
+                    current_text=(
+                        str(payload["currentText"])
+                        if isinstance(payload.get("currentText"), str)
                         else None
-                    )
-                    if project is None:
-                        raise AppError(404, "project_not_found", "关联项目不存在")
+                    ),
+                    reference_texts=(
+                        payload.get("referenceTexts")
+                        if isinstance(payload.get("referenceTexts"), list)
+                        else None
+                    ),
+                    reference_urls=(
+                        payload.get("referenceUrls")
+                        if isinstance(payload.get("referenceUrls"), list)
+                        else None
+                    ),
+                    reference_images=(
+                        payload.get("referenceImages")
+                        if isinstance(payload.get("referenceImages"), list)
+                        else None
+                    ),
+                    usage=run_usage,
+                    on_progress=on_progress,
+                )
+            elif job.job_type == "episode_rewrite":
+                assert script_result is not None
+                rewritten = await regenerate_episode(
+                    model,
+                    script_result,
+                    ep_num,
+                    source=source,
+                    feedback=str(payload.get("feedback", "")),
+                    usage=run_usage,
+                    on_progress=on_progress,
+                )
+            elif job.job_type == "episode_append":
+                assert script_result is not None
+                updated = await append_episode(
+                    model,
+                    script_result,
+                    source=source,
+                    feedback=str(payload.get("feedback", "")),
+                    usage=run_usage,
+                    on_progress=on_progress,
+                )
 
-                    result_payload = {"projectId": str(project.id)}
+        # 阶段 C（短连接写 DB）：回写业务结果并标记任务成功。
+        async with sessions() as session:
+            if job.job_type == "canvas_text":
+                assert job.canvas_id is not None and job.target_id and generated_text is not None
+                await patch_canvas_node_text(
+                    session,
+                    canvas_id=job.canvas_id,
+                    node_id=job.target_id,
+                    text=generated_text,
+                    base_text=(
+                        str(payload["currentText"])
+                        if isinstance(payload.get("currentText"), str)
+                        else None
+                    ),
+                    job_id=job_id,
+                )
+                result_payload: dict[str, Any] = {
+                    "canvasId": str(job.canvas_id),
+                    "nodeId": job.target_id,
+                    "modelId": model_id,
+                    "text": generated_text,
+                }
+            else:
+                project = (
+                    await session.scalar(select(Project).where(Project.id == job.project_id))
+                    if job.project_id
+                    else None
+                )
+                if project is None:
+                    raise AppError(404, "project_not_found", "关联项目不存在")
+                result_payload = {"projectId": str(project.id)}
+                if job.job_type == "episode_rewrite":
+                    assert rewritten is not None
+                    await persist_rewritten_episode(session, project, rewritten)
+                    result_payload["episodeNumber"] = rewritten.number
+                elif job.job_type == "episode_append":
+                    assert updated is not None
+                    appended = await persist_appended_episode(session, project, updated)
+                    result_payload["episodeNumber"] = appended.number
 
-                    if job.job_type == "episode_rewrite":
-                        ep_num = int(payload["episodeNumber"])
-                        script_result = await build_script_result_from_db(session, project)
-                        source = (
-                            Source.from_text(project.mode, project.source_text)  # type: ignore[arg-type]
-                            if project.source_text.strip()
-                            else None
-                        )
-                        rewritten = await regenerate_episode(
-                            model,
-                            script_result,
-                            ep_num,
-                            source=source,
-                            feedback=str(payload.get("feedback", "")),
-                            usage=run_usage,
-                            on_progress=on_progress,
-                        )
-                        await persist_rewritten_episode(session, project, rewritten)
-                        result_payload["episodeNumber"] = rewritten.number
-
-                    elif job.job_type == "episode_append":
-                        script_result = await build_script_result_from_db(session, project)
-                        source = (
-                            Source.from_text(project.mode, project.source_text)  # type: ignore[arg-type]
-                            if project.source_text.strip()
-                            else None
-                        )
-                        updated = await append_episode(
-                            model,
-                            script_result,
-                            source=source,
-                            feedback=str(payload.get("feedback", "")),
-                            usage=run_usage,
-                            on_progress=on_progress,
-                        )
-                        appended = await persist_appended_episode(session, project, updated)
-                        result_payload["episodeNumber"] = appended.number
-
-                    else:
-                        raise AppError(400, "unsupported_job_type", f"不支持的 LLM 任务类型：{job.job_type}")
-
-                db_job = await session.scalar(select(Job).where(Job.id == job_id))
-                if db_job is not None:
-                    db_job.status = "succeeded"
-                    db_job.progress = 100
-                    db_job.step_index = db_job.step_total
-                    db_job.step_label = "已完成"
-                    db_job.result_payload = result_payload
-                    db_job.finished_at = datetime.now(UTC)
-                    db_job.lease_token = None
-                await session.commit()
-                if db_job is not None:
-                    await session.refresh(db_job)
-                    await publish_job_event(redis, settings, db_job)
+            db_job = await session.scalar(select(Job).where(Job.id == job_id))
+            if db_job is not None:
+                db_job.status = "succeeded"
+                db_job.progress = 100
+                db_job.step_index = db_job.step_total
+                db_job.step_label = "已完成"
+                db_job.result_payload = result_payload
+                db_job.finished_at = datetime.now(UTC)
+                db_job.lease_token = None
+            await session.commit()
+            if db_job is not None:
+                await session.refresh(db_job)
+                await publish_job_event(redis, settings, db_job)
 
     except Exception as exc:
         code, message = _format_error(exc)

@@ -1,10 +1,56 @@
 import asyncio
+import ipaddress
 import json
 import math
+import socket
 import subprocess
 from pathlib import Path
+from urllib.parse import urljoin, urlsplit
 
 import httpx
+
+MAX_MEDIA_REDIRECTS = 3
+_REDIRECT_STATUS_CODES = {301, 302, 303, 307, 308}
+
+
+def _is_public_ip(ip_text: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(ip_text)
+    except ValueError:
+        return False
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped
+    return bool(addr.is_global and not addr.is_multicast)
+
+
+async def validate_public_media_url(url: str) -> str:
+    """校验媒体下载 URL 为公网 HTTP/HTTPS 地址，防止 SSRF 访问内网或云元数据服务。"""
+    cleaned = (url or "").strip()
+    if not cleaned:
+        raise ValueError("媒体下载地址不能为空")
+    parsed = urlsplit(cleaned)
+    scheme = (parsed.scheme or "").lower()
+    if scheme not in ("http", "https"):
+        raise ValueError("媒体下载地址仅支持 HTTP/HTTPS 协议")
+    host = (parsed.hostname or "").strip().lower()
+    if not host:
+        raise ValueError("媒体下载地址缺少有效主机名")
+    if host == "localhost" or host.endswith((".local", ".internal", ".localhost")):
+        raise ValueError("拒绝访问本地或内网媒体地址")
+
+    port = parsed.port or (443 if scheme == "https" else 80)
+    try:
+        infos = await asyncio.to_thread(socket.getaddrinfo, host, port, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise ValueError(f"无法解析媒体主机名：{host}") from exc
+
+    resolved_ips = {info[4][0] for info in infos if info and info[4]}
+    if not resolved_ips:
+        raise ValueError(f"无法解析媒体主机名：{host}")
+    for ip_text in resolved_ips:
+        if not _is_public_ip(ip_text):
+            raise ValueError("拒绝访问非公网媒体地址")
+    return cleaned
 
 
 def format_exception_detail(exc: BaseException) -> str:
@@ -37,19 +83,29 @@ async def download_public_media(
         try:
             async with (
                 asyncio.timeout(timeout_seconds),
-                httpx.AsyncClient(timeout=http_timeout, follow_redirects=True) as client,
+                httpx.AsyncClient(timeout=http_timeout, follow_redirects=False) as client,
             ):
-                async with client.stream("GET", url) as response:
-                    if not 200 <= response.status_code < 300:
-                        raise ValueError(f"媒体下载失败（HTTP {response.status_code}）")
-                    buf = bytearray()
-                    async for chunk in response.aiter_bytes():
-                        buf.extend(chunk)
-                        if len(buf) > max_bytes:
-                            raise ValueError("媒体文件超出大小限制")
-                    if not buf:
-                        raise ValueError("下载到的媒体文件为空")
-                    return bytes(buf)
+                current_url = url
+                for hop in range(MAX_MEDIA_REDIRECTS + 1):
+                    current_url = await validate_public_media_url(current_url)
+                    async with client.stream("GET", current_url) as response:
+                        if response.status_code in _REDIRECT_STATUS_CODES:
+                            location = (response.headers.get("location") or "").strip()
+                            if not location or hop >= MAX_MEDIA_REDIRECTS:
+                                raise ValueError("媒体下载地址重定向次数过多或缺少跳转目标")
+                            current_url = urljoin(current_url, location)
+                            continue
+                        if not 200 <= response.status_code < 300:
+                            raise ValueError(f"媒体下载失败（HTTP {response.status_code}）")
+                        buf = bytearray()
+                        async for chunk in response.aiter_bytes():
+                            buf.extend(chunk)
+                            if len(buf) > max_bytes:
+                                raise ValueError("媒体文件超出大小限制")
+                        if not buf:
+                            raise ValueError("下载到的媒体文件为空")
+                        return bytes(buf)
+                raise ValueError("媒体下载地址重定向次数过多")
         except (TimeoutError, httpx.TransportError) as exc:
             last_exc = exc
             if attempt >= attempts:
@@ -74,21 +130,31 @@ async def download_to_file(
         try:
             async with (
                 asyncio.timeout(timeout_seconds),
-                httpx.AsyncClient(timeout=http_timeout, follow_redirects=True) as client,
+                httpx.AsyncClient(timeout=http_timeout, follow_redirects=False) as client,
             ):
-                async with client.stream("GET", url) as response:
-                    if not 200 <= response.status_code < 300:
-                        raise ValueError(f"媒体下载失败（HTTP {response.status_code}）")
-                    total = 0
-                    with dest.open("wb") as handle:
-                        async for chunk in response.aiter_bytes():
-                            total += len(chunk)
-                            if total > max_bytes:
-                                raise ValueError("媒体文件超出大小限制")
-                            handle.write(chunk)
-                    if total == 0:
-                        raise ValueError("下载到的媒体文件为空")
-                    return total
+                current_url = url
+                for hop in range(MAX_MEDIA_REDIRECTS + 1):
+                    current_url = await validate_public_media_url(current_url)
+                    async with client.stream("GET", current_url) as response:
+                        if response.status_code in _REDIRECT_STATUS_CODES:
+                            location = (response.headers.get("location") or "").strip()
+                            if not location or hop >= MAX_MEDIA_REDIRECTS:
+                                raise ValueError("媒体下载地址重定向次数过多或缺少跳转目标")
+                            current_url = urljoin(current_url, location)
+                            continue
+                        if not 200 <= response.status_code < 300:
+                            raise ValueError(f"媒体下载失败（HTTP {response.status_code}）")
+                        total = 0
+                        with dest.open("wb") as handle:
+                            async for chunk in response.aiter_bytes():
+                                total += len(chunk)
+                                if total > max_bytes:
+                                    raise ValueError("媒体文件超出大小限制")
+                                handle.write(chunk)
+                        if total == 0:
+                            raise ValueError("下载到的媒体文件为空")
+                        return total
+                raise ValueError("媒体下载地址重定向次数过多")
         except (TimeoutError, httpx.TransportError) as exc:
             last_exc = exc
             await asyncio.to_thread(dest.unlink, missing_ok=True)

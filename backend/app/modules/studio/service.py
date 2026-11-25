@@ -11,6 +11,7 @@ from app.modules.art_styles.service import resolve_art_style_prompt
 from app.modules.catalog.models import AiModel
 from app.modules.jobs.models import Job
 from app.modules.jobs.schemas import JobOut
+from app.modules.jobs.service import ACTIVE_JOB_STATUSES
 from app.modules.llm_engine.schema import (
     Asset,
     AssetResult,
@@ -507,7 +508,7 @@ async def get_project_detail(session: AsyncSession, *, project_id: UUID, user_id
     active_jobs = list(
         await session.scalars(
             select(Job)
-            .where(Job.project_id == project.id, Job.status.in_(("queued", "running", "polling")))
+            .where(Job.project_id == project.id, Job.status.in_(ACTIVE_JOB_STATUSES))
             .order_by(desc(Job.created_at))
         )
     )

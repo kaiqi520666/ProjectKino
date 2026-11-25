@@ -19,8 +19,8 @@ from app.modules.canvas.schemas import (
 )
 from app.modules.jobs.models import Job
 from app.modules.jobs.schemas import JobOut
+from app.modules.jobs.service import ACTIVE_JOB_STATUSES
 
-ACTIVE_JOB_STATUSES = ("queued", "running", "polling")
 MAX_NODE_HISTORY = 20
 
 

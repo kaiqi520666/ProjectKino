@@ -32,6 +32,8 @@ class Settings(BaseSettings):
             "http://localhost:5174",
         ]
     )
+    trusted_proxies: list[str] = Field(default_factory=lambda: ["127.0.0.1", "::1"])
+    max_request_body_bytes: int = Field(default=10 * 1024 * 1024, ge=1024)
 
     session_ttl_seconds: int = 7 * 24 * 3600
     dependency_timeout_seconds: float = 3.0

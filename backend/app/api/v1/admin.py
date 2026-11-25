@@ -89,6 +89,7 @@ from app.modules.credits.service import (
     settle_media_credits,
 )
 from app.modules.jobs.models import Job
+from app.modules.jobs.service import ACTIVE_JOB_STATUSES
 from app.modules.settings.service import (
     DEFAULT_OSS_SETTINGS,
     SYSTEM_CUSTOMER_SERVICE_CATEGORY,
@@ -264,7 +265,7 @@ async def admin_overview(
         await session.scalar(
             select(func.count())
             .select_from(Job)
-            .where(Job.status.in_(("queued", "running", "polling")))
+            .where(Job.status.in_(ACTIVE_JOB_STATUSES))
         )
         or 0
     )
@@ -1763,7 +1764,7 @@ async def admin_list_projects(
                     select(Job.project_id, func.count())
                     .where(
                         Job.project_id.in_(project_ids),
-                        Job.status.in_(("queued", "running", "polling")),
+                        Job.status.in_(ACTIVE_JOB_STATUSES),
                     )
                     .group_by(Job.project_id)
                 )
@@ -1884,7 +1885,7 @@ async def admin_purge_archived_project(
     active_job = await session.scalar(
         select(Job.id).where(
             Job.project_id == project.id,
-            Job.status.in_(("queued", "running", "polling")),
+            Job.status.in_(ACTIVE_JOB_STATUSES),
         )
     )
     if active_job is not None:

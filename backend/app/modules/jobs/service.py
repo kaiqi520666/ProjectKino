@@ -18,7 +18,21 @@ from app.modules.jobs.schemas import JobOut
 
 logger = structlog.get_logger(__name__)
 
+ACTIVE_JOB_STATUSES = ("queued", "running", "polling")
 TERMINAL_STATUSES = {"succeeded", "failed", "review"}
+
+
+async def find_job_by_idempotency_key(
+    session: AsyncSession,
+    *,
+    user_id: int,
+    idempotency_key: str | None,
+) -> Job | None:
+    if not idempotency_key:
+        return None
+    return await session.scalar(
+        select(Job).where(Job.user_id == user_id, Job.idempotency_key == idempotency_key)
+    )
 
 
 def job_channel(settings: Settings, job_id: UUID) -> str:

@@ -50,7 +50,7 @@ async def register(
 ) -> ApiResponse[AuthSessionOut]:
     redis = getattr(request.app.state, "redis", None)
     settings = getattr(request.app.state, "settings", None)
-    client_ip = extract_client_ip(request)
+    client_ip = extract_client_ip(request, settings)
     await enforce_rate_limit(
         redis,
         settings,
@@ -81,7 +81,7 @@ async def login(
 ) -> ApiResponse[AuthSessionOut]:
     redis = getattr(request.app.state, "redis", None)
     settings = getattr(request.app.state, "settings", None)
-    client_ip = extract_client_ip(request)
+    client_ip = extract_client_ip(request, settings)
     await enforce_rate_limit(
         redis,
         settings,

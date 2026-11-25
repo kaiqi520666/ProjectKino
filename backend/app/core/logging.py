@@ -18,10 +18,29 @@ _SENSITIVE_KEYS = {
 }
 
 
+def _redact_value(value: Any, *, _depth: int = 0) -> Any:
+    if _depth >= 8:
+        return value
+    if isinstance(value, dict):
+        return {
+            k: "***"
+            if isinstance(k, str) and k.lower() in _SENSITIVE_KEYS
+            else _redact_value(v, _depth=_depth + 1)
+            for k, v in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact_value(item, _depth=_depth + 1) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_redact_value(item, _depth=_depth + 1) for item in value)
+    return value
+
+
 def _redact_sensitive(_logger: Any, _method: str, event_dict: dict[str, Any]) -> dict[str, Any]:
     for key in list(event_dict.keys()):
-        if key.lower() in _SENSITIVE_KEYS:
+        if isinstance(key, str) and key.lower() in _SENSITIVE_KEYS:
             event_dict[key] = "***"
+        else:
+            event_dict[key] = _redact_value(event_dict[key])
     return event_dict
 
 

@@ -56,11 +56,22 @@ def _make_request(
 
 
 def test_extract_client_ip_prefers_forwarded_headers():
-    req_xff = _make_request(
-        headers=[(b"x-forwarded-for", b"203.0.113.9, 10.0.0.1"), (b"x-real-ip", b"198.51.100.7")],
+    # 受信任本地反代：从右向左取最右侧非受信任 IP，避免客户端前置伪造 XFF。
+    req_xff_spoof = _make_request(
+        headers=[(b"x-forwarded-for", b"1.1.1.1, 203.0.113.9"), (b"x-real-ip", b"198.51.100.7")],
         client_host="127.0.0.1",
     )
-    assert extract_client_ip(req_xff) == "203.0.113.9"
+    assert extract_client_ip(req_xff_spoof) == "203.0.113.9"
+
+    # 多层代理：将内网负载均衡网段加入 trusted_proxies 后可穿透至真实客户端 IP。
+    req_xff_multi_hop = _make_request(
+        headers=[(b"x-forwarded-for", b"203.0.113.9, 10.0.0.1")],
+        client_host="127.0.0.1",
+    )
+    assert (
+        extract_client_ip(req_xff_multi_hop, trusted_proxies=["127.0.0.1", "10.0.0.0/8"])
+        == "203.0.113.9"
+    )
 
     req_real = _make_request(
         headers=[(b"x-real-ip", b"198.51.100.7")],
@@ -70,6 +81,25 @@ def test_extract_client_ip_prefers_forwarded_headers():
 
     req_direct = _make_request(client_host="192.0.2.15")
     assert extract_client_ip(req_direct) == "192.0.2.15"
+
+
+def test_extract_client_ip_ignores_spoofed_headers_from_untrusted_peer():
+    req_spoofed = _make_request(
+        headers=[
+            (b"x-forwarded-for", b"203.0.113.99"),
+            (b"x-real-ip", b"203.0.113.88"),
+        ],
+        client_host="198.51.100.50",
+    )
+    assert extract_client_ip(req_spoofed) == "198.51.100.50"
+
+    # 显式清空 trusted_proxies 时，即使来自 127.0.0.1 也不信任转发头。
+    req_no_proxy = _make_request(
+        headers=[(b"x-forwarded-for", b"203.0.113.99")],
+        client_host="127.0.0.1",
+    )
+    settings_no_proxy = SimpleNamespace(trusted_proxies=[])
+    assert extract_client_ip(req_no_proxy, settings_no_proxy) == "127.0.0.1"  # type: ignore[arg-type]
 
 
 async def test_enforce_rate_limit_blocks_after_threshold_with_retry_after():

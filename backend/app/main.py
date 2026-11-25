@@ -24,6 +24,7 @@ from app.api.v1.models import router as models_router
 from app.api.v1.projects import router as projects_router
 from app.api.v1.site import router as site_router
 from app.api.v1.uploads import router as uploads_router
+from app.core.body_limit import RequestBodyLimitMiddleware
 from app.core.config import Settings
 from app.core.errors import register_errors
 from app.core.logging import configure_logging
@@ -77,6 +78,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url="/openapi.json" if cfg.environment != "production" else None,
     )
     register_errors(app)
+    app.add_middleware(RequestBodyLimitMiddleware, max_bytes=cfg.max_request_body_bytes)
     app.add_middleware(RequestContextMiddleware)
     if cfg.cors_origins:
         app.add_middleware(
