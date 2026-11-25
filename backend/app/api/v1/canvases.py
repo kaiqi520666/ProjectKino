@@ -4,11 +4,6 @@ from fastapi import APIRouter, Depends, Header, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1.projects import (
-    _check_video_ref_limits,
-    _validate_image_model_and_infra,
-    _validate_video_model_and_infra,
-)
 from app.core.errors import AppError
 from app.core.schemas import ApiResponse
 from app.db.session import get_session
@@ -41,18 +36,23 @@ from app.modules.canvas.service import (
 )
 from app.modules.catalog.models import AiModel, AiProvider
 from app.modules.catalog.service import quote_image_price, quote_video_price
+from app.modules.catalog.validation import (
+    check_video_ref_limits,
+    validate_image_model_and_infra,
+    validate_video_model_and_infra,
+)
 from app.modules.credits.service import assert_llm_balance_positive, freeze_media_credits
+from app.modules.jobs.dispatch import (
+    enqueue_asset_image_job,
+    enqueue_clip_video_job,
+    enqueue_llm_job,
+)
 from app.modules.jobs.models import Job
 from app.modules.jobs.schemas import JobOut
 from app.modules.jobs.service import (
     ACTIVE_JOB_STATUSES,
     create_job_with_status,
     find_job_by_idempotency_key,
-)
-from app.workers.ai_tasks import (
-    execute_asset_image_job,
-    execute_clip_video_job,
-    execute_llm_job,
 )
 
 router = APIRouter(prefix="/canvases", tags=["canvases"])
@@ -206,7 +206,7 @@ async def generate_canvas_node_endpoint(
                 )
             )
         await session.commit()
-        await execute_llm_job.kiq(str(job.id))
+        await enqueue_llm_job(job.id)
         return ApiResponse(
             data=CanvasJobAcceptedOut(
                 canvas_id=canvas.id, node_id=clean_node_id, job=JobOut.model_validate(job)
@@ -227,7 +227,7 @@ async def generate_canvas_node_endpoint(
                 raise AppError(503, "image_model_unavailable", "暂无可用的生图模型")
             chosen_model_id = default_img.id
 
-        model = await _validate_image_model_and_infra(
+        model = await validate_image_model_and_infra(
             session, model_id=chosen_model_id, tier=tier, ratio=ratio
         )
         max_ref_images = int(model.capabilities.get("maxReferenceImages") or 9)
@@ -285,7 +285,7 @@ async def generate_canvas_node_endpoint(
             reason=f"画布「{canvas.name}」生图（{tier.upper()}）",
         )
         await session.commit()
-        await execute_asset_image_job.kiq(str(job.id))
+        await enqueue_asset_image_job(job.id)
         return ApiResponse(
             data=CanvasJobAcceptedOut(
                 canvas_id=canvas.id, node_id=clean_node_id, job=JobOut.model_validate(job)
@@ -306,7 +306,7 @@ async def generate_canvas_node_endpoint(
 
     resolution = (body.resolution or "").strip().lower() or "720p"
     ratio = (body.ratio or "").strip() or "16:9"
-    model, limits = await _validate_video_model_and_infra(
+    model, limits = await validate_video_model_and_infra(
         session, model_id=chosen_model_id, resolution=resolution, ratio=ratio
     )
     min_duration = limits["minDuration"]
@@ -332,7 +332,7 @@ async def generate_canvas_node_endpoint(
                 f"当前为 {len(resolved.resolved_prompt)} 字"
             ),
         )
-    limit_err = _check_video_ref_limits(
+    limit_err = check_video_ref_limits(
         model_name=model.display_name,
         image_count=len(resolved.reference_urls),
         video_count=len(resolved.reference_video_urls),
@@ -391,7 +391,7 @@ async def generate_canvas_node_endpoint(
         reason=f"画布「{canvas.name}」视频生成（{duration_seconds}s）",
     )
     await session.commit()
-    await execute_clip_video_job.kiq(str(job.id))
+    await enqueue_clip_video_job(job.id)
     return ApiResponse(
         data=CanvasJobAcceptedOut(
             canvas_id=canvas.id, node_id=clean_node_id, job=JobOut.model_validate(job)

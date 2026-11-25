@@ -10,6 +10,7 @@ from app.db.session import get_session
 from app.modules.auth.deps import get_current_user
 from app.modules.auth.models import User
 from app.modules.storage.oss import load_storage
+from app.modules.storage.schemas import OssUploadPolicyOut
 
 router = APIRouter(prefix="/uploads", tags=["uploads"])
 
@@ -25,14 +26,6 @@ class OssUploadPolicyRequest(CamelModel):
     file_name: str = Field(min_length=1, max_length=255)
     mime_type: str = Field(min_length=3, max_length=120)
     size: int = Field(gt=0, le=500 * 1024 * 1024)
-
-
-class OssUploadPolicyOut(CamelModel):
-    host: str
-    key: str
-    url: str
-    fields: dict[str, str]
-    expires_at: str
 
 
 @router.post("/oss-policy", response_model=ApiResponse[OssUploadPolicyOut])

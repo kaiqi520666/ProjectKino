@@ -14,6 +14,9 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.v1 import canvases as canvases_api
 from app.api.v1 import projects as projects_api
+from app.api.v1.projects import assets as projects_assets
+from app.api.v1.projects import core as projects_core
+from app.api.v1.projects import storyboard as projects_storyboard
 from app.core.body_limit import RequestBodyLimitMiddleware
 from app.core.errors import AppError, register_errors
 from app.core.logging import _redact_sensitive
@@ -144,15 +147,15 @@ async def test_canvas_video_generation_passes_rule_key_to_quote_video_price(monk
 
     enqueued: list[str] = []
 
-    async def fake_kiq(jid: str):
-        enqueued.append(jid)
+    async def fake_kiq(jid):
+        enqueued.append(str(jid))
 
     monkeypatch.setattr(canvases_api, "get_user_canvas", fake_get_user_canvas)
-    monkeypatch.setattr(canvases_api, "_validate_video_model_and_infra", fake_validate_video)
+    monkeypatch.setattr(canvases_api, "validate_video_model_and_infra", fake_validate_video)
     monkeypatch.setattr(canvases_api, "quote_video_price", checked_quote_video_price)
     monkeypatch.setattr(canvases_api, "create_job_with_status", fake_create_job)
     monkeypatch.setattr(canvases_api, "freeze_media_credits", fake_freeze)
-    monkeypatch.setattr(canvases_api.execute_clip_video_job, "kiq", fake_kiq)
+    monkeypatch.setattr(canvases_api, "enqueue_clip_video_job", fake_kiq)
 
     session = _DummySession(scalar_results=[None])
     resp = await canvases_api.generate_canvas_node_endpoint(
@@ -196,8 +199,8 @@ async def test_create_and_generate_project_idempotency_hit_skips_orphan_project(
         nonlocal kiq_called
         kiq_called = True
 
-    monkeypatch.setattr(projects_api, "find_job_by_idempotency_key", fake_find_idem)
-    monkeypatch.setattr(projects_api.execute_llm_job, "kiq", fake_kiq)
+    monkeypatch.setattr(projects_core, "find_job_by_idempotency_key", fake_find_idem)
+    monkeypatch.setattr(projects_core, "enqueue_llm_job", fake_kiq)
 
     session = _DummySession()
     req = GenerateProjectRequest(
@@ -237,7 +240,8 @@ async def test_media_endpoints_idempotency_hit_precedes_active_job_409(monkeypat
     async def fake_get_user_canvas(_session, *, canvas_id, user_id):
         return canvas
 
-    monkeypatch.setattr(projects_api, "get_owned_project", fake_get_owned_project)
+    monkeypatch.setattr(projects_assets, "get_owned_project", fake_get_owned_project)
+    monkeypatch.setattr(projects_storyboard, "get_owned_project", fake_get_owned_project)
     monkeypatch.setattr(canvases_api, "get_user_canvas", fake_get_user_canvas)
 
     # 1) generate_asset_image
@@ -247,7 +251,7 @@ async def test_media_endpoints_idempotency_hit_precedes_active_job_409(monkeypat
         assert idempotency_key == "asset_img:7:k1"
         return existing_img_job
 
-    monkeypatch.setattr(projects_api, "find_job_by_idempotency_key", fake_find_img)
+    monkeypatch.setattr(projects_assets, "find_job_by_idempotency_key", fake_find_img)
     # 即使数据库里存在活跃任务（第二条 scalar 返回非 None），幂等命中也应直接返回而非 409。
     sess1 = _DummySession(scalar_results=[asset, uuid4()])
     res1 = await projects_api.generate_asset_image(
@@ -268,7 +272,7 @@ async def test_media_endpoints_idempotency_hit_precedes_active_job_409(monkeypat
         assert idempotency_key == "clip_vid:7:k2"
         return existing_vid_job
 
-    monkeypatch.setattr(projects_api, "find_job_by_idempotency_key", fake_find_vid)
+    monkeypatch.setattr(projects_storyboard, "find_job_by_idempotency_key", fake_find_vid)
     sess2 = _DummySession(scalar_results=[clip, uuid4()])
     res2 = await projects_api.generate_clip_video(
         project_id=project_id,
@@ -288,7 +292,7 @@ async def test_media_endpoints_idempotency_hit_precedes_active_job_409(monkeypat
         assert idempotency_key == "clip_grid:7:k3"
         return existing_grid_job
 
-    monkeypatch.setattr(projects_api, "find_job_by_idempotency_key", fake_find_grid)
+    monkeypatch.setattr(projects_storyboard, "find_job_by_idempotency_key", fake_find_grid)
     sess3 = _DummySession(scalar_results=[clip, uuid4()])
     res3 = await projects_api.generate_clip_storyboard_grid(
         project_id=project_id,

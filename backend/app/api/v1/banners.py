@@ -4,7 +4,6 @@ import structlog
 from fastapi import APIRouter, Depends, Path, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1.uploads import OssUploadPolicyOut
 from app.core.errors import AppError
 from app.core.schemas import ApiResponse
 from app.db.session import get_session
@@ -20,6 +19,7 @@ from app.modules.banners.schemas import (
     PromoBannerUpdateRequest,
 )
 from app.modules.storage.oss import load_storage, try_load_storage
+from app.modules.storage.schemas import OssUploadPolicyOut
 
 logger = structlog.get_logger(__name__)
 

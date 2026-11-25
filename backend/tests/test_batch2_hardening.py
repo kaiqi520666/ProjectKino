@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from app.api.v1 import projects as projects_api
+from app.api.v1.projects import core as projects_core
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.http import create_http_client
@@ -425,11 +426,11 @@ async def test_create_job_with_status_handles_concurrent_integrity_error_and_rol
         nonlocal kiq_called
         kiq_called = True
 
-    monkeypatch.setattr(projects_api, "find_job_by_idempotency_key", fake_find_none)
-    monkeypatch.setattr(projects_api, "assert_llm_balance_positive", fake_assert_balance)
-    monkeypatch.setattr(projects_api, "resolve_art_style_prompt", fake_resolve_style)
-    monkeypatch.setattr(projects_api, "create_job_with_status", fake_create_race)
-    monkeypatch.setattr(projects_api.execute_llm_job, "kiq", fake_kiq)
+    monkeypatch.setattr(projects_core, "find_job_by_idempotency_key", fake_find_none)
+    monkeypatch.setattr(projects_core, "assert_llm_balance_positive", fake_assert_balance)
+    monkeypatch.setattr(projects_core, "resolve_art_style_prompt", fake_resolve_style)
+    monkeypatch.setattr(projects_core, "create_job_with_status", fake_create_race)
+    monkeypatch.setattr(projects_core, "enqueue_llm_job", fake_kiq)
 
     ep_session = _EndpointRaceSession()
     resp = await projects_api.create_and_generate_project(

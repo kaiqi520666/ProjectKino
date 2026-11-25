@@ -9,6 +9,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.modules.canvas.service import patch_canvas_node_error
+from app.modules.jobs.dispatch import enqueue_job
 from app.modules.jobs.models import Job
 from app.modules.jobs.service import publish_job_event
 from app.modules.studio.models import ProjectAsset, StoryboardClip
@@ -22,33 +23,10 @@ _AUTO_RECOVER_LLM_JOB_TYPES = {
     "assets_extract",
     "storyboard_generate",
 }
-_LLM_JOB_TYPES = {
-    "script_generate",
-    "script_regenerate",
-    "episode_rewrite",
-    "episode_append",
-    "assets_extract",
-    "storyboard_generate",
-    "canvas_text",
-}
 
 
 async def _default_dispatch(job_type: str, job_id: str) -> None:
-    from app.workers.ai_tasks import (
-        execute_asset_image_job,
-        execute_clip_video_job,
-        execute_llm_job,
-    )
-    from app.workers.media_tasks import execute_episode_compose_job
-
-    if job_type in ("asset_image", "canvas_image"):
-        await execute_asset_image_job.kiq(job_id)
-    elif job_type in ("clip_video", "canvas_video"):
-        await execute_clip_video_job.kiq(job_id)
-    elif job_type == "episode_compose":
-        await execute_episode_compose_job.kiq(job_id)
-    elif job_type in _LLM_JOB_TYPES:
-        await execute_llm_job.kiq(job_id)
+    await enqueue_job(job_type, job_id)
 
 
 async def sweep_stale_jobs_once(
