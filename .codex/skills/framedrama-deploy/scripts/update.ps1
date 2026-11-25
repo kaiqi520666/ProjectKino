@@ -16,6 +16,7 @@ $remoteDeployDir = '/opt/framedrama/deploy'
 $composeProject = 'framedrama'
 $healthUrl = 'https://framedrama.nodepass.net/api/v1/health/ready'
 $sshOptions = @(
+    '-o', 'BatchMode=yes',
     '-o', 'ProxyCommand=none',
     '-o', 'ProxyJump=none',
     '-o', 'ConnectTimeout=15',
@@ -62,7 +63,7 @@ function Invoke-Ssh {
         [switch]$Capture
     )
 
-    $sshArguments = @($sshOptions) + @($sshTarget, $Command)
+    $sshArguments = @('-n') + @($sshOptions) + @($sshTarget, $Command)
     Invoke-Native -FilePath 'ssh.exe' -ArgumentList $sshArguments -Capture:$Capture
 }
 
@@ -150,18 +151,18 @@ try {
         $sourceUploaded = $true
         $sourceScpArguments = @($sshOptions) + @($localSourceArchive, "${sshTarget}:$remoteSourceArchive")
         Invoke-Native -FilePath 'scp.exe' -ArgumentList $sourceScpArguments
-        Invoke-Ssh -Command "cd '$remoteDeployDir' && sudo mkdir '$remoteBuildDirectory' && sudo tar -xf '$remoteSourceArchive' -C '$remoteBuildDirectory'"
-        Invoke-Ssh -Command "cd '$remoteDeployDir' && sudo docker build -t '$backendImage' '$remoteBuildDirectory/backend'"
-        Invoke-Ssh -Command "cd '$remoteDeployDir' && sudo docker build -t '$frontendImage' '$remoteBuildDirectory/frontend'"
+        Invoke-Ssh -Command "set -euo pipefail; cd '$remoteDeployDir'; sudo mkdir '$remoteBuildDirectory'; sudo tar -xf '$remoteSourceArchive' -C '$remoteBuildDirectory'; sudo docker build -t '$backendImage' '$remoteBuildDirectory/backend'; sudo docker build -t '$frontendImage' '$remoteBuildDirectory/frontend'"
     }
     else {
         Invoke-Native -FilePath 'docker.exe' -ArgumentList @('build', '-t', $backendImage, (Join-Path $projectRoot 'backend'))
         Invoke-Native -FilePath 'docker.exe' -ArgumentList @('build', '-t', $frontendImage, (Join-Path $projectRoot 'frontend'))
     }
 
-    Invoke-Ssh -Command 'sudo /opt/framedrama/backup.sh'
-    $oldBackendImage = Invoke-Ssh -Command "cd '$remoteDeployDir' && sudo sed -n 's/^BACKEND_IMAGE=//p' .env" -Capture
-    $oldFrontendImage = Invoke-Ssh -Command "cd '$remoteDeployDir' && sudo sed -n 's/^FRONTEND_IMAGE=//p' .env" -Capture
+    $preSwitchOutput = Invoke-Ssh -Command "set -euo pipefail; sudo /opt/framedrama/backup.sh; cd '$remoteDeployDir'; echo OLD_BACKEND=`$(sudo sed -n 's/^BACKEND_IMAGE=//p' .env); echo OLD_FRONTEND=`$(sudo sed -n 's/^FRONTEND_IMAGE=//p' .env)" -Capture
+    foreach ($line in ($preSwitchOutput -split "`r?`n")) {
+        if ($line -match '^OLD_BACKEND=(.+)$') { $oldBackendImage = $Matches[1].Trim() }
+        if ($line -match '^OLD_FRONTEND=(.+)$') { $oldFrontendImage = $Matches[1].Trim() }
+    }
     if (-not $oldBackendImage -or -not $oldFrontendImage) {
         throw 'Could not read the current production image tags.'
     }
@@ -175,49 +176,26 @@ try {
     }
 
     $deploymentSwitched = $true
-    Invoke-Ssh -Command "cd '$remoteDeployDir' && sudo sed -i -E 's|^BACKEND_IMAGE=.*$|BACKEND_IMAGE=$backendImage|' .env && sudo sed -i -E 's|^FRONTEND_IMAGE=.*$|FRONTEND_IMAGE=$frontendImage|' .env"
-
-    # Run the one-shot Alembic migration separately so its exit code and output are
-    # unambiguous. Stop API and both Taskiq workers first so old code cannot race new constraints.
-    Invoke-Ssh -Command "cd '$remoteDeployDir' && sudo docker compose -p '$composeProject' stop backend ai-worker media-worker frontend"
-    Invoke-Ssh -Command "cd '$remoteDeployDir' && sudo docker compose -p '$composeProject' up -d --wait db redis"
-    $migrationOutput = Invoke-Ssh -Command "cd '$remoteDeployDir' && sudo docker compose -p '$composeProject' run --rm --no-deps migrate" -Capture
-    if ($migrationOutput) {
-        Write-Output $migrationOutput
-    }
-    Invoke-Ssh -Command "cd '$remoteDeployDir' && sudo docker compose -p '$composeProject' run --rm --no-deps migrate /app/.venv/bin/alembic current"
-    Invoke-Ssh -Command "cd '$remoteDeployDir' && sudo docker compose -p '$composeProject' up -d --no-deps --wait --wait-timeout 90 backend ai-worker media-worker"
-    Invoke-Ssh -Command "cd '$remoteDeployDir' && sudo docker compose -p '$composeProject' up -d --no-deps --wait --wait-timeout 90 frontend"
-
-    # Verify both Taskiq workers stay alive after startup
-    for ($attempt = 1; $attempt -le 10; $attempt++) {
-        $aiState = Invoke-Ssh -Command "sudo docker inspect --format '{{.State.Status}}' framedrama-ai-worker-1" -Capture
-        $mediaState = Invoke-Ssh -Command "sudo docker inspect --format '{{.State.Status}}' framedrama-media-worker-1" -Capture
-        if ($aiState -eq 'running' -and $mediaState -eq 'running') {
-            if ($attempt -ge 2) {
-                break
-            }
-            Start-Sleep -Seconds 3
-            continue
-        }
-        if ($attempt -eq 10) {
-            throw "Workers did not stabilize: ai-worker=$aiState, media-worker=$mediaState"
-        }
-        Start-Sleep -Seconds 2
-    }
-
-    $runningBackendImage = Invoke-Ssh -Command "sudo docker inspect --format '{{.Config.Image}}' framedrama-backend-1" -Capture
-    $runningAiWorkerImage = Invoke-Ssh -Command "sudo docker inspect --format '{{.Config.Image}}' framedrama-ai-worker-1" -Capture
-    $runningMediaWorkerImage = Invoke-Ssh -Command "sudo docker inspect --format '{{.Config.Image}}' framedrama-media-worker-1" -Capture
-    $runningFrontendImage = Invoke-Ssh -Command "sudo docker inspect --format '{{.Config.Image}}' framedrama-frontend-1" -Capture
-    if (
-        $runningBackendImage -ne $backendImage -or
-        $runningAiWorkerImage -ne $backendImage -or
-        $runningMediaWorkerImage -ne $backendImage -or
-        $runningFrontendImage -ne $frontendImage
-    ) {
-        throw 'Production containers are not running the requested image tags.'
-    }
+    $rolloutCommand = @(
+        "set -euo pipefail",
+        "cd '$remoteDeployDir'",
+        "sudo sed -i -E 's|^BACKEND_IMAGE=.*$|BACKEND_IMAGE=$backendImage|' .env",
+        "sudo sed -i -E 's|^FRONTEND_IMAGE=.*$|FRONTEND_IMAGE=$frontendImage|' .env",
+        "sudo docker compose -p '$composeProject' stop backend ai-worker media-worker frontend",
+        "sudo docker compose -p '$composeProject' up -d --wait db redis",
+        "sudo docker compose -p '$composeProject' run --rm --no-deps migrate",
+        "sudo docker compose -p '$composeProject' run --rm --no-deps migrate /app/.venv/bin/alembic current",
+        "sudo docker compose -p '$composeProject' up -d --no-deps --wait --wait-timeout 90 backend ai-worker media-worker",
+        "sudo docker compose -p '$composeProject' up -d --no-deps --wait --wait-timeout 90 frontend",
+        "sleep 3",
+        "test `$(sudo docker inspect --format '{{.State.Status}}' framedrama-ai-worker-1) = running",
+        "test `$(sudo docker inspect --format '{{.State.Status}}' framedrama-media-worker-1) = running",
+        "test `$(sudo docker inspect --format '{{.Config.Image}}' framedrama-backend-1) = '$backendImage'",
+        "test `$(sudo docker inspect --format '{{.Config.Image}}' framedrama-ai-worker-1) = '$backendImage'",
+        "test `$(sudo docker inspect --format '{{.Config.Image}}' framedrama-media-worker-1) = '$backendImage'",
+        "test `$(sudo docker inspect --format '{{.Config.Image}}' framedrama-frontend-1) = '$frontendImage'"
+    ) -join '; '
+    Invoke-Ssh -Command $rolloutCommand
 
     $healthy = $false
     for ($attempt = 1; $attempt -le 20; $attempt++) {
