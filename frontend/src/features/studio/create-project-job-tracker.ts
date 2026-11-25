@@ -1,7 +1,9 @@
 import { ref } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
-import { apiErrorMessage, getProjectDetail, isJobWatchAbortedError, watchJob } from './api'
+import { apiErrorMessage } from '@/lib/api-error'
+import { isJobWatchAbortedError, watchJob } from '@/lib/jobs'
+import { getProjectDetail } from './api'
 import type { JobOut, ProjectDetailOut } from './api-types'
 import { useStudioStore } from './studio-store'
 

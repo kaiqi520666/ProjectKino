@@ -2,7 +2,7 @@ import { computed, onMounted, ref, type ComputedRef } from 'vue'
 import { formatBatchCollectSummary, isCollectableMediaUrl } from '@/features/assets/user-assets-helpers'
 import { useUserAssetsStore } from '@/features/assets/user-assets-store'
 import { useUiStore } from '@/stores/ui'
-import { apiErrorMessage } from '../api'
+import { apiErrorMessage } from '@/lib/api-error'
 import { assetDisplayName, type StudioAsset } from '../studio-assets'
 import type { StudioProject } from '../studio-project'
 

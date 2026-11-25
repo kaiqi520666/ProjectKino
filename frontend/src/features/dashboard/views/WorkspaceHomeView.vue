@@ -17,8 +17,8 @@ import ScriptCreationPanel from '@/features/studio/components/ScriptCreationPane
 import { useArtStylesStore } from '@/features/art-styles/art-styles-store'
 import { useBannersStore } from '@/features/banners/banners-store'
 import type { DramaCreation } from '@/features/studio/components/drama-creation'
+import { apiErrorMessage } from '@/lib/api-error'
 import {
-  apiErrorMessage,
   archiveProjectApi,
   getProjectDetail,
   listProjects,

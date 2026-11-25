@@ -1,17 +1,19 @@
 import { computed, onMounted, ref, type ComputedRef, type Ref } from 'vue'
 import { useUiStore } from '@/stores/ui'
 import {
+  ASSET_KIND_LABELS,
   isHttpMediaUrl,
   type AssetLibraryItem,
+  type AssetLibraryProps,
   type AssetLibrarySource,
   type AssetMediaKind,
   type UploadableMediaKind,
 } from './asset-library-types'
-import { ASSET_KIND_LABELS, type AssetLibraryProps } from './useAssetLibraryFilter'
 import { useUserAssetsStore } from './user-assets-store'
 
 interface UseAssetLibrarySelectionOptions {
   props: AssetLibraryProps
+  selectedItems: Ref<AssetLibraryItem[]>
   fileInput: Ref<HTMLInputElement | null>
   source: Ref<AssetLibrarySource>
   personalKindFilter: Ref<AssetMediaKind | 'all'>
@@ -27,11 +29,10 @@ interface UseAssetLibrarySelectionOptions {
 }
 
 export function useAssetLibrarySelection(options: UseAssetLibrarySelectionOptions) {
-  const { props } = options
+  const { props, selectedItems } = options
   const ui = useUiStore()
   const userAssets = useUserAssetsStore()
 
-  const selectedItems = ref<AssetLibraryItem[]>([])
   const dragOver = ref(false)
 
   const disabledKeySet = computed(() => new Set(props.disabledKeys))
@@ -113,10 +114,6 @@ export function useAssetLibrarySelection(options: UseAssetLibrarySelectionOption
       }
     }
     selectedItems.value = matched
-  }
-
-  function removeSelectedById(id: string) {
-    selectedItems.value = selectedItems.value.filter((item) => item.id !== id)
   }
 
   onMounted(() => {
@@ -229,14 +226,18 @@ export function useAssetLibrarySelection(options: UseAssetLibrarySelectionOption
     options.onConfirm([...selectedItems.value])
   }
 
+  function reset() {
+    dragOver.value = false
+    syncInitialSelection()
+  }
+
   return {
     dragOver,
     selectedSummaryText,
     isItemDisabled,
     disabledTag,
     selectedOrder,
-    syncInitialSelection,
-    removeSelectedById,
+    reset,
     handleCardClick,
     triggerFilePick,
     onFileInputChange,

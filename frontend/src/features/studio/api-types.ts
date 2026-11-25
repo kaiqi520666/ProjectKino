@@ -1,6 +1,9 @@
 import type { ImageAspectRatio } from '@/components/ui/image-types'
+import type { JobOut } from '../../lib/job-stream.ts'
 
 import type { StudioAssetKind } from './studio-assets'
+
+export type { JobOut }
 
 export type ScriptLanguage = 'zh-CN' | 'zh-TW' | 'en'
 
@@ -160,26 +163,6 @@ export interface BackendEpisodeStoryboard {
 export interface StoryboardResult {
   settings: BackendSettings
   episodes: BackendEpisodeStoryboard[]
-}
-
-export interface JobOut {
-  id: string
-  projectId?: string | null
-  jobType: string
-  targetId?: string | null
-  status: 'queued' | 'running' | 'polling' | 'succeeded' | 'failed' | 'review'
-  stepIndex: number
-  stepTotal: number
-  stepLabel: string
-  progress: number
-  resultPayload?: Record<string, unknown> | null
-  jobMeta?: Record<string, unknown> | null
-  errorCode?: string | null
-  errorMessage?: string | null
-  usageSummary?: Record<string, unknown> | null
-  createdAt: string
-  startedAt?: string | null
-  finishedAt?: string | null
 }
 
 export interface ProjectJobAcceptedOut {

@@ -5,7 +5,8 @@ import {
   listUserAssetsApi,
   type UserAssetOut,
 } from '@/features/canvas/api'
-import { apiErrorMessage, uploadFileToOss } from '@/features/studio/api'
+import { apiErrorMessage } from '@/lib/api-error'
+import { uploadFileToOss } from '@/lib/oss'
 import {
   detectFileMediaKind,
   stripFileExtension,

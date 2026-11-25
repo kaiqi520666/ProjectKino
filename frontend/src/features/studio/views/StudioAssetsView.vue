@@ -18,8 +18,8 @@ import UiButton from '@/components/ui/UiButton.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
 import UiTabs from '@/components/ui/UiTabs.vue'
 import { useUiStore } from '@/stores/ui'
+import { apiErrorMessage } from '@/lib/api-error'
 import {
-  apiErrorMessage,
   createAssetApi,
   deleteAssetApi,
   deleteAssetImageHistoryApi,

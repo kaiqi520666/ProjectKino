@@ -1,7 +1,8 @@
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { useUiStore } from '@/stores/ui'
-import { apiErrorMessage, confirmScriptApi, saveStructuredEpisodeApi } from '../api'
+import { apiErrorMessage } from '@/lib/api-error'
+import { confirmScriptApi, saveStructuredEpisodeApi } from '../api'
 import type { BackendOutline, BackendScene } from '../api-types'
 import {
   cloneScenes,

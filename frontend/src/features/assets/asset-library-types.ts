@@ -1,10 +1,37 @@
 import type { UserAssetOut } from '@/features/canvas/api'
-import type { StudioAsset } from '@/features/studio/studio-assets'
+import type { StudioAsset, StudioAssetKind } from '@/features/studio/studio-assets'
 
 export type AssetMediaKind = 'image' | 'video' | 'audio' | 'text'
 export type UploadableMediaKind = 'image' | 'video' | 'audio'
 export type AssetLibrarySource = 'project' | 'personal'
 export type AssetLibraryMode = 'single' | 'multiple' | 'manage'
+
+export interface AssetLibraryProps {
+  mode: AssetLibraryMode
+  allowedKinds: readonly AssetMediaKind[]
+  projectAssets?: readonly StudioAsset[]
+  defaultSource: AssetLibrarySource
+  initialSelectedKeys: readonly string[]
+  disabledKeys: readonly string[]
+  maxByKind?: Partial<Record<AssetMediaKind, number>>
+  maxSelect?: number
+  requireHttpUrl: boolean
+  deletable: boolean
+  fullPage: boolean
+}
+
+export const ASSET_KIND_LABELS: Record<AssetMediaKind, string> = {
+  image: '图片',
+  video: '视频',
+  audio: '音频',
+  text: '文本',
+}
+
+export const PROJECT_KIND_LABELS: Record<StudioAssetKind, string> = {
+  character: '角色',
+  scene: '场景',
+  prop: '物品',
+}
 
 export interface AssetLibraryItem {
   id: string

@@ -2,19 +2,16 @@ import axios from 'axios'
 import { defineStore } from 'pinia'
 import { reactive } from 'vue'
 import { useUserAssetsStore } from '@/features/assets/user-assets-store'
-import { isJobWatchAbortedError } from '@/features/studio/api'
-import type { JobOut } from '@/features/studio/api-types'
+import { apiErrorMessage } from '@/lib/api-error'
+import { isJobWatchAbortedError, JobFailureError, watchJob, type JobOut } from '@/lib/jobs'
+import { uploadFileToOss } from '@/lib/oss'
 import {
-  apiErrorMessage,
   archiveCanvasApi,
   createCanvasApi,
   generateCanvasNodeApi,
   getCanvasDetailApi,
-  JobFailureError,
   listCanvasesApi,
   updateCanvasApi,
-  uploadFileToOss,
-  watchJob,
   type CanvasDetailOut,
   type CanvasGenerateBody,
   type CanvasGenerateReference,

@@ -6,7 +6,7 @@ import {
   Globe2, LockKeyhole, Mail, ShieldCheck, Sparkles, UserRound, Volume2,
 } from 'lucide-vue-next'
 import { UiAlert, UiButton, UiCheckbox, UiDialog, UiIconButton, UiInput, UiTabs } from '@/components'
-import { apiErrorMessage } from '@/features/studio/api'
+import { apiErrorMessage } from '@/lib/api-error'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import '@/styles/auth.css'

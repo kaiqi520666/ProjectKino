@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import EmptyState from '@/components/business/EmptyState.vue'
 import UiButton from '@/components/ui/UiButton.vue'
-import { apiErrorMessage } from '../api'
+import { apiErrorMessage } from '@/lib/api-error'
 import CanvasEditorSurface from '../components/CanvasEditorSurface.vue'
 import { useCanvasStore } from '../canvas-store'
 

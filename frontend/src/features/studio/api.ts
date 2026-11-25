@@ -1,15 +1,10 @@
-import axios from 'axios'
-
-import { extractErrorMessage } from '@/lib/format'
-import { API_BASE_URL, http, readStoredToken, unwrap } from '@/lib/http'
-import { uploadFileWithOssPolicy, type OssUploadPolicyOut } from '@/lib/oss-upload'
+import { http, unwrap } from '@/lib/http'
 
 import type { DramaSettings } from './components/drama-creation'
 import type {
   BackendScene,
   BatchAssetImageAcceptedOut,
   BatchClipVideoAcceptedOut,
-  JobOut,
   ModelCatalogOut,
   PersistedAssetOut,
   PersistedClipOut,
@@ -21,7 +16,6 @@ import type {
   ProjectMetaUpdatePayload,
   ProjectSummaryOut,
 } from './api-types'
-import { JobFailureError, isJobWatchAbortedError, watchJobStream } from './job-stream'
 import type { StudioAssetDraft, StudioAssetKind } from './studio-assets'
 
 export interface ScriptRequest {
@@ -143,35 +137,6 @@ export function deleteAssetImageHistoryApi(projectId: string, assetId: string, h
 
 export function getModelCatalog() {
   return unwrap<ModelCatalogOut>(http.get('/models'))
-}
-
-export function requestOssUploadPolicy(body: {
-  kind: 'image' | 'video' | 'audio'
-  fileName: string
-  mimeType: string
-  size: number
-}) {
-  return unwrap<OssUploadPolicyOut>(http.post('/uploads/oss-policy', body))
-}
-
-export async function uploadFileToOss(
-  file: File,
-  kind: 'image' | 'video' | 'audio' = 'image',
-): Promise<{ key: string; url: string }> {
-  const defaultExt = kind === 'image' ? 'png' : kind === 'audio' ? 'mp3' : 'mp4'
-  const defaultMime = kind === 'image' ? 'image/png' : kind === 'audio' ? 'audio/mpeg' : 'video/mp4'
-  const uploaded = await uploadFileWithOssPolicy({
-    file,
-    defaultFileName: `upload.${defaultExt}`,
-    defaultMimeType: defaultMime,
-    timeoutMs: kind === 'video' ? 180_000 : 60_000,
-    requestPolicy: (meta) =>
-      requestOssUploadPolicy({
-        kind,
-        ...meta,
-      }),
-  })
-  return { key: uploaded.key, url: uploaded.url }
 }
 
 export function startGenerateAssetImage(
@@ -361,54 +326,4 @@ export function deleteClipVideoHistoryApi(
       `/projects/${projectId}/episodes/${episodeNumber}/clips/${clipId}/history/${encodeURIComponent(historyId)}`,
     ),
   )
-}
-
-export function getJob(jobId: string, signal?: AbortSignal) {
-  return unwrap<JobOut>(http.get(`/jobs/${jobId}`, { signal }))
-}
-
-export { JobFailureError, isJobWatchAbortedError }
-
-export interface WatchJobOptions {
-  signal?: AbortSignal
-  maxPollDurationMs?: number
-}
-
-export async function watchJob(
-  jobId: string,
-  onProgress?: (job: JobOut) => void,
-  options?: WatchJobOptions,
-): Promise<JobOut> {
-  const token = readStoredToken()
-
-  return watchJobStream({
-    fetchEvents: (signal) =>
-      fetch(`${API_BASE_URL}/jobs/${jobId}/events`, {
-        headers: {
-          Accept: 'text/event-stream',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        signal,
-      }),
-    fetchJob: (signal) => getJob(jobId, signal),
-    onProgress,
-    signal: options?.signal,
-    maxPollDurationMs: options?.maxPollDurationMs,
-  })
-}
-
-export function apiErrorMessage(error: unknown): string {
-  return extractErrorMessage(error, '请求失败')
-}
-
-export function isRetryableApiError(error: unknown): boolean {
-  if (error instanceof JobFailureError) return error.retryable
-  if (axios.isAxiosError(error)) {
-    const status = error.response?.status
-    if (!status) return true
-    if (status === 402 || status === 401 || status === 403 || status === 400 || status === 422) return false
-    if (status === 408 || status === 429 || status >= 500) return true
-    return false
-  }
-  return true
 }

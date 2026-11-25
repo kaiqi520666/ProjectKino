@@ -10,7 +10,7 @@ import { clearModelCatalogCache } from './features/studio/composables/useModelCa
 import { useAnnouncementStore } from './features/announcements/announcement-store'
 import { useCanvasStore } from './features/canvas/canvas-store'
 import { useAssetExtractStore } from './features/studio/asset-extract-store'
-import { isJobWatchAbortedError } from './features/studio/job-stream'
+import { isJobWatchAbortedError } from './lib/job-stream'
 import { useScriptJobStore } from './features/studio/script-job-store'
 import { useStoryboardJobStore } from './features/studio/storyboard-job-store'
 import { useStudioStore } from './features/studio/studio-store'

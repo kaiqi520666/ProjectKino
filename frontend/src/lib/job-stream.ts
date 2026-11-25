@@ -1,4 +1,22 @@
-import type { JobOut } from './api-types.ts'
+export interface JobOut {
+  id: string
+  projectId?: string | null
+  jobType: string
+  targetId?: string | null
+  status: 'queued' | 'running' | 'polling' | 'succeeded' | 'failed' | 'review'
+  stepIndex: number
+  stepTotal: number
+  stepLabel: string
+  progress: number
+  resultPayload?: Record<string, unknown> | null
+  jobMeta?: Record<string, unknown> | null
+  errorCode?: string | null
+  errorMessage?: string | null
+  usageSummary?: Record<string, unknown> | null
+  createdAt: string
+  startedAt?: string | null
+  finishedAt?: string | null
+}
 
 export const TERMINAL_JOB_STATUSES = new Set(['succeeded', 'failed', 'canceled', 'review'])
 export const DEFAULT_MAX_POLL_DURATION_MS = 30 * 60 * 1000

@@ -1,10 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import {
-  FileText,
-  Film,
   Image as ImageIcon,
   LayoutGrid,
-  Music,
   Package,
   UserRound,
 } from 'lucide-vue-next'
@@ -12,58 +9,20 @@ import type { UiSegmentedOption } from '@/components/ui/UiSegmented.vue'
 import {
   assetDisplayName,
   assetStateLabel,
-  type StudioAsset,
   type StudioAssetKind,
 } from '@/features/studio/studio-assets'
+import { ASSET_KIND_ICONS } from './asset-library-icons'
 import {
+  ASSET_KIND_LABELS,
   buildAcceptAttribute,
+  PROJECT_KIND_LABELS,
   type AssetLibraryItem,
-  type AssetLibraryMode,
+  type AssetLibraryProps,
   type AssetLibrarySource,
   type AssetMediaKind,
   type UploadableMediaKind,
 } from './asset-library-types'
 import { useUserAssetsStore } from './user-assets-store'
-
-export interface AssetLibraryProps {
-  mode: AssetLibraryMode
-  allowedKinds: readonly AssetMediaKind[]
-  projectAssets?: readonly StudioAsset[]
-  defaultSource: AssetLibrarySource
-  initialSelectedKeys: readonly string[]
-  disabledKeys: readonly string[]
-  maxByKind?: Partial<Record<AssetMediaKind, number>>
-  maxSelect?: number
-  requireHttpUrl: boolean
-  deletable: boolean
-  fullPage: boolean
-}
-
-export const ASSET_KIND_LABELS: Record<AssetMediaKind, string> = {
-  image: '图片',
-  video: '视频',
-  audio: '音频',
-  text: '文本',
-}
-
-export const ASSET_KIND_ICONS: Record<AssetMediaKind, typeof ImageIcon> = {
-  image: ImageIcon,
-  video: Film,
-  audio: Music,
-  text: FileText,
-}
-
-export const PROJECT_KIND_LABELS: Record<StudioAssetKind, string> = {
-  character: '角色',
-  scene: '场景',
-  prop: '物品',
-}
-
-export const PROJECT_KIND_ICONS: Record<StudioAssetKind, typeof UserRound> = {
-  character: UserRound,
-  scene: ImageIcon,
-  prop: Package,
-}
 
 export function useAssetLibraryFilter(props: AssetLibraryProps) {
   const userAssets = useUserAssetsStore()
@@ -200,7 +159,7 @@ export function useAssetLibraryFilter(props: AssetLibraryProps) {
     },
   )
 
-  function resetFilters() {
+  function reset() {
     source.value = props.projectAssets !== undefined ? props.defaultSource : 'personal'
     personalKindFilter.value = 'all'
     projectKindFilter.value = 'all'
@@ -226,6 +185,6 @@ export function useAssetLibraryFilter(props: AssetLibraryProps) {
     allPersonalItems,
     allLookupItems,
     visibleItems,
-    resetFilters,
+    reset,
   }
 }

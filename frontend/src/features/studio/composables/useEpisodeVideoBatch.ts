@@ -1,9 +1,9 @@
 import { computed, onMounted, ref, watch, type ComputedRef } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
+import { apiErrorMessage } from '@/lib/api-error'
+import { getJob } from '@/lib/jobs'
 import {
-  apiErrorMessage,
-  getJob,
   getProjectDetail,
   startBatchGenerateClipVideos,
   startGenerateClipVideo,

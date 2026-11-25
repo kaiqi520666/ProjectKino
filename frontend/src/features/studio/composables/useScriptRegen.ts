@@ -1,7 +1,7 @@
 import { computed, nextTick, ref, type ComputedRef, type Ref } from 'vue'
 import { useUiStore } from '@/stores/ui'
+import { apiErrorMessage } from '@/lib/api-error'
 import {
-  apiErrorMessage,
   startAppendEpisode,
   startRegenerateStory,
   startResumeScript,
@@ -22,7 +22,8 @@ interface UseScriptRegenOptions {
   total: ComputedRef<number>
   missingEpisodeCount: ComputedRef<number>
   hasBackendScript: ComputedRef<boolean>
-  scriptJobRunning: ComputedRef<boolean>
+  submittingJob: Ref<boolean>
+  busy: ComputedRef<boolean>
   canLeave: () => boolean
   clearEditDraft: () => void
 }
@@ -34,9 +35,7 @@ export function useScriptRegen(options: UseScriptRegenOptions) {
 
   const regenMode = ref<ScriptRegenMode | null>(null)
   const regenFeedback = ref('')
-  const submittingJob = ref(false)
-
-  const busy = computed(() => options.scriptJobRunning.value || submittingJob.value)
+  const { submittingJob, busy } = options
 
   const canRegenerateStory = computed(() =>
     Boolean(

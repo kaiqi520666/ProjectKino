@@ -68,3 +68,57 @@ test('src/lib modules never import from src/features', () => {
 
   assert.deepEqual(violations, [])
 })
+
+test('shared infrastructure utilities are imported from src/lib rather than features/studio or features/canvas', () => {
+  const srcRoot = path.resolve(import.meta.dirname, '..', 'src')
+  const violations: string[] = []
+  const sharedSymbols = [
+    'apiErrorMessage',
+    'isRetryableApiError',
+    'getJob',
+    'watchJob',
+    'uploadFileToOss',
+    'JobFailureError',
+    'isJobWatchAbortedError',
+  ]
+  const importRegex = new RegExp(
+    `import\\s+\\{[^}]*\\b(?:${sharedSymbols.join('|')})\\b[^}]*\\}\\s+from\\s+['"](?:@\\/features\\/(?:studio|canvas)\\/api|\\.\\.\\/api)['"]`,
+    'u',
+  )
+
+  for (const ext of ['.ts', '.vue']) {
+    for (const file of collectFiles(srcRoot, ext)) {
+      const content = readFileSync(file, 'utf8')
+      if (importRegex.test(content)) {
+        violations.push(path.relative(srcRoot, file))
+      }
+    }
+  }
+
+  assert.deepEqual(violations, [])
+})
+
+test('AuthView and non-project modules do not import features/studio/api', () => {
+  const srcRoot = path.resolve(import.meta.dirname, '..', 'src')
+  const restrictedDirs = [
+    path.join(srcRoot, 'views'),
+    path.join(srcRoot, 'features', 'assets'),
+    path.join(srcRoot, 'features', 'canvas'),
+    path.join(srcRoot, 'features', 'account'),
+    path.join(srcRoot, 'features', 'admin'),
+  ]
+  const violations: string[] = []
+
+  for (const dir of restrictedDirs) {
+    for (const ext of ['.ts', '.vue']) {
+      for (const file of collectFiles(dir, ext)) {
+        const content = readFileSync(file, 'utf8')
+        if (/from\s+['"]@\/features\/studio\/api['"]/u.test(content)) {
+          violations.push(path.relative(srcRoot, file))
+        }
+      }
+    }
+  }
+
+  assert.deepEqual(violations, [])
+})

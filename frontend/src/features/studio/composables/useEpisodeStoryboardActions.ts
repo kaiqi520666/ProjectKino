@@ -1,8 +1,8 @@
 import { computed, nextTick, ref, watch, type ComputedRef, type Ref } from 'vue'
 import type { MediaHistoryItem } from '@/components/business/MediaHistoryDialog.vue'
 import { useUiStore } from '@/stores/ui'
+import { apiErrorMessage } from '@/lib/api-error'
 import {
-  apiErrorMessage,
   createClipApi,
   deleteClipApi,
   deleteClipVideoHistoryApi,

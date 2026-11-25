@@ -1,10 +1,7 @@
 import type { Viewport } from '@xyflow/vue'
 import { http, unwrap } from '@/lib/http'
-import type { JobOut } from '@/features/studio/api-types'
-import { apiErrorMessage, JobFailureError, uploadFileToOss, watchJob } from '@/features/studio/api'
+import type { JobOut } from '@/lib/jobs'
 import type { CanvasAsset, CanvasImageTier, PersistedCanvasGraph } from './canvas-model'
-
-export { apiErrorMessage, JobFailureError, uploadFileToOss, watchJob }
 
 export interface CanvasSummaryOut {
   id: string

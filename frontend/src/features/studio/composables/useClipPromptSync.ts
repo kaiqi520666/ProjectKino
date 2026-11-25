@@ -1,6 +1,7 @@
 import { onBeforeUnmount, watch, type ComputedRef } from 'vue'
 import { useUiStore } from '@/stores/ui'
-import { apiErrorMessage, updateClipApi } from '../api'
+import { apiErrorMessage } from '@/lib/api-error'
+import { updateClipApi } from '../api'
 import type { StudioProject } from '../studio-project'
 import type { StoryboardClip } from '../studio-storyboard'
 import { useStudioStore } from '../studio-store'

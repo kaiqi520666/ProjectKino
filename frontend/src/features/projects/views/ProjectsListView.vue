@@ -18,12 +18,12 @@ import UiPagination from '@/components/ui/UiPagination.vue'
 import WorkspacePageHeader from '@/components/workspace/WorkspacePageHeader.vue'
 import AssetLibraryDialog from '@/features/assets/AssetLibraryDialog.vue'
 import type { AssetLibraryItem } from '@/features/assets/asset-library-types'
+import { apiErrorMessage } from '@/lib/api-error'
+import { uploadFileToOss } from '@/lib/oss'
 import {
-  apiErrorMessage,
   archiveProjectApi,
   listProjects,
   updateProjectApi,
-  uploadFileToOss,
 } from '@/features/studio/api'
 import type { ProjectSummaryOut } from '@/features/studio/api-types'
 import { useArtStylesStore } from '@/features/art-styles/art-styles-store'

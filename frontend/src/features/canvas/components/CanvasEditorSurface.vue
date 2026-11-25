@@ -11,7 +11,7 @@ import type { AssetLibraryItem, AssetMediaKind } from '@/features/assets/asset-l
 import { useModelCatalog } from '@/features/studio/composables/useModelCatalog'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
-import { apiErrorMessage } from '../api'
+import { apiErrorMessage } from '@/lib/api-error'
 import { canvasNodeKinds, canvasNodeLabels, canConnectCanvasKinds, canConnectCanvasNodes, outputKind, type CanvasDocument, type CanvasGenerationSettings, type CanvasMedia, type CanvasNode, type CanvasNodeKind } from '../canvas-model'
 import { canvasNodeIcons } from '../canvas-node-icons'
 import { useCanvasStore, type CanvasJobWatchHooks } from '../canvas-store'

@@ -26,7 +26,9 @@ import type { AssetLibraryItem } from '@/features/assets/asset-library-types'
 import { useUserAssetsStore } from '@/features/assets/user-assets-store'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
-import { apiErrorMessage, suggestVariantPromptApi, uploadFileToOss } from '../api'
+import { apiErrorMessage } from '@/lib/api-error'
+import { uploadFileToOss } from '@/lib/oss'
+import { suggestVariantPromptApi } from '../api'
 import type { ModelCatalogItemOut } from '../api-types'
 import {
   assetDisplayName,

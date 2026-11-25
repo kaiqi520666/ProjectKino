@@ -1,5 +1,5 @@
 import type { Edge, Node, Viewport } from '@xyflow/vue'
-import type { JobOut } from '@/features/studio/api-types'
+import type { JobOut } from '@/lib/jobs'
 
 export const canvasNodeKinds = ['text', 'image', 'video', 'audio', 'image-generation', 'video-generation'] as const
 export type CanvasNodeKind = typeof canvasNodeKinds[number]

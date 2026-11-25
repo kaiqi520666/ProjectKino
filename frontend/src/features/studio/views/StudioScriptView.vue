@@ -33,9 +33,18 @@ const number = ref(1)
 const episodeList = ref<HTMLElement>()
 
 const status = useScriptJobStatus({ project: projectRef, episodeNumber: number })
+const submittingJob = ref(false)
+const busy = computed(() => status.scriptJobRunning.value || submittingJob.value)
 
-let canLeaveEditor = () => true
-let clearEditorDraft = () => {}
+const editor = useScriptEditor({
+  project: projectRef,
+  episodeNumber: number,
+  episode: status.episode,
+  backendEpisode: status.backendEpisode,
+  outline: status.outline,
+  scriptJobRunning: status.scriptJobRunning,
+  busy,
+})
 
 const regen = useScriptRegen({
   project: projectRef,
@@ -45,22 +54,11 @@ const regen = useScriptRegen({
   total: status.total,
   missingEpisodeCount: status.missingEpisodeCount,
   hasBackendScript: status.hasBackendScript,
-  scriptJobRunning: status.scriptJobRunning,
-  canLeave: () => canLeaveEditor(),
-  clearEditDraft: () => clearEditorDraft(),
+  submittingJob,
+  busy,
+  canLeave: editor.canLeave,
+  clearEditDraft: editor.clearEditDraft,
 })
-
-const editor = useScriptEditor({
-  project: projectRef,
-  episodeNumber: number,
-  episode: status.episode,
-  backendEpisode: status.backendEpisode,
-  outline: status.outline,
-  scriptJobRunning: status.scriptJobRunning,
-  busy: regen.busy,
-})
-canLeaveEditor = editor.canLeave
-clearEditorDraft = editor.clearEditDraft
 
 const {
   activeJob,
@@ -105,8 +103,6 @@ const {
 const {
   regenMode,
   regenFeedback,
-  submittingJob,
-  busy,
   canRegenerateStory,
   canRewriteEpisode,
   regenOpen,

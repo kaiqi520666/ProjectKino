@@ -1,15 +1,10 @@
 import { computed, onBeforeUnmount, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
-import {
-  apiErrorMessage,
-  getProjectDetail,
-  isJobWatchAbortedError,
-  startGenerateClipStoryboardGrid,
-  watchJob,
-} from '../api'
+import { apiErrorMessage } from '@/lib/api-error'
+import { isJobWatchAbortedError, JobFailureError, watchJob } from '@/lib/jobs'
+import { getProjectDetail, startGenerateClipStoryboardGrid } from '../api'
 import type { ModelCatalogItemOut } from '../api-types'
-import { JobFailureError } from '../job-stream'
 import { resolveDefaultImageModel, resolveImageTierForModel, type ImageTier } from '../model-defaults'
 import type { StudioProject } from '../studio-project'
 import type { StoryboardClip } from '../studio-storyboard'
@@ -149,6 +144,8 @@ export function useClipStoryboardGrid(options: UseClipStoryboardGridOptions) {
         void auth.refreshBalance()
         if (error instanceof JobFailureError && error.status === 'review') {
           ui.notify(error.message || '分镜宫格生成待后台核对（积分冻结中）', 'info')
+        } else if (error instanceof JobFailureError) {
+          ui.notify(error.message || '分镜宫格生成失败（已退还冻结积分）', 'error')
         } else {
           ui.notify(apiErrorMessage(error), 'error')
         }

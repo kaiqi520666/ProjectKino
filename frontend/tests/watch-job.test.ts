@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { JobOut } from '../src/features/studio/api-types.ts'
 import {
   consumeSseBuffer,
   isJobWatchAbortedError,
   JobFailureError,
   JobWatchAbortedError,
   watchJobStream,
-} from '../src/features/studio/job-stream.ts'
+  type JobOut,
+} from '../src/lib/job-stream.ts'
 
 function makeJob(overrides: Partial<JobOut>): JobOut {
   return {

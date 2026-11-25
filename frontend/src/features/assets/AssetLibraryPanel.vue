@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useTemplateRef } from 'vue'
+import { ref, useTemplateRef } from 'vue'
 import { Loader2, Plus, Search } from 'lucide-vue-next'
 import ImagePreview from '@/components/ui/ImagePreview.vue'
 import UiButton from '@/components/ui/UiButton.vue'
@@ -59,6 +59,7 @@ const emit = defineEmits<{
 
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput')
 const audioPlayer = useTemplateRef<HTMLAudioElement>('audioPlayer')
+const selectedItems = ref<AssetLibraryItem[]>([])
 
 const {
   userAssets,
@@ -79,10 +80,8 @@ const {
   allPersonalItems,
   allLookupItems,
   visibleItems,
-  resetFilters,
+  reset: resetFilters,
 } = useAssetLibraryFilter(props)
-
-let removeSelectedByIdFn: (id: string) => void = () => {}
 
 const {
   playingAudioId,
@@ -94,10 +93,12 @@ const {
   toggleAudio,
   openPreview,
   requestDelete,
-  resetMediaState,
+  reset: resetMedia,
 } = useAssetLibraryMedia({
   audioPlayer,
-  onDeleted: (id) => removeSelectedByIdFn(id),
+  onDeleted: (id) => {
+    selectedItems.value = selectedItems.value.filter((item) => item.id !== id)
+  },
 })
 
 const {
@@ -106,8 +107,7 @@ const {
   isItemDisabled,
   disabledTag,
   selectedOrder,
-  syncInitialSelection,
-  removeSelectedById,
+  reset: resetSelection,
   handleCardClick,
   triggerFilePick,
   onFileInputChange,
@@ -115,6 +115,7 @@ const {
   confirmSelection,
 } = useAssetLibrarySelection({
   props,
+  selectedItems,
   fileInput,
   source,
   personalKindFilter,
@@ -128,12 +129,11 @@ const {
   onSelect: (item) => emit('select', item),
   onConfirm: (items) => emit('confirm', items),
 })
-removeSelectedByIdFn = removeSelectedById
 
 function resetState() {
-  resetMediaState()
+  resetMedia()
   resetFilters()
-  syncInitialSelection()
+  resetSelection()
   void userAssets.ensureLoaded().catch(() => {})
 }
 

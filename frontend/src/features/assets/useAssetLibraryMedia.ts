@@ -1,5 +1,5 @@
 import { computed, onBeforeUnmount, ref, type Ref } from 'vue'
-import { apiErrorMessage } from '@/features/studio/api'
+import { apiErrorMessage } from '@/lib/api-error'
 import { useUiStore } from '@/stores/ui'
 import type { AssetLibraryItem } from './asset-library-types'
 import { useUserAssetsStore } from './user-assets-store'
@@ -83,8 +83,9 @@ export function useAssetLibraryMedia(options: UseAssetLibraryMediaOptions) {
     }, 3000)
   }
 
-  function resetMediaState() {
+  function reset() {
     stopAudio()
+    previewItem.value = null
     pendingDeleteId.value = null
   }
 
@@ -103,6 +104,6 @@ export function useAssetLibraryMedia(options: UseAssetLibraryMediaOptions) {
     toggleAudio,
     openPreview,
     requestDelete,
-    resetMediaState,
+    reset,
   }
 }
