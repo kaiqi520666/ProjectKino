@@ -1,0 +1,398 @@
+import { computed, ref, type ComputedRef } from 'vue'
+import { useAuthStore } from '@/stores/auth'
+import { useUiStore } from '@/stores/ui'
+import {
+  apiErrorMessage,
+  getJob,
+  getProjectDetail,
+  startBatchGenerateAssetImages,
+  startGenerateAssetImage,
+  updateAssetApi,
+} from '../api'
+import { useBatchJobTracker } from './useBatchJobTracker'
+import { assetDisplayName } from '../studio-assets'
+import type { StudioAsset, StudioAssetDraft } from '../studio-assets'
+import type { StudioProject } from '../studio-project'
+import { useStudioStore } from '../studio-store'
+
+export interface ImageBatchMeta {
+  modelId: string
+  tier: 'web' | '1k' | '2k' | '4k'
+  ratio?: string
+}
+
+export interface PendingVariantWave {
+  assetIds: string[]
+  modelId: string
+  tier: 'web' | '1k' | '2k' | '4k'
+  ratio?: string
+}
+
+export type AssetBatchPhase = 'single' | 'phase1-roots' | 'phase2-variants'
+
+export interface AssetJobAlertInfo {
+  status: 'failed' | 'review'
+  message: string
+  jobId?: string
+}
+
+interface UseAssetImageBatchOptions {
+  project: ComputedRef<StudioProject>
+  extractBusy: ComputedRef<boolean>
+  onAfterBatchSubmitted?: () => void
+  closeEditor?: () => void
+}
+
+export function useAssetImageBatch(options: UseAssetImageBatchOptions) {
+  const auth = useAuthStore()
+  const studio = useStudioStore()
+  const ui = useUiStore()
+
+  const batchOpen = ref(false)
+  const batchInitialIds = ref<string[]>([])
+  const batchSubmitting = ref(false)
+  const submittingAssetId = ref<string | null>(null)
+  const dismissedJobIds = ref<Set<string>>(new Set())
+  const pendingVariantWave = ref<PendingVariantWave | null>(null)
+  const batchPhase = ref<AssetBatchPhase>('single')
+
+  const activeImageJobs = computed(() =>
+    (options.project.value.activeJobs ?? []).filter(
+      (job) => job.jobType === 'asset_image' && job.jobMeta?.action !== 'clip_storyboard_grid',
+    ),
+  )
+
+  const activeImageAssetIds = computed(() => {
+    const ids = new Set<string>()
+    for (const job of activeImageJobs.value) {
+      if (job.targetId) ids.add(job.targetId)
+    }
+    for (const asset of options.project.value.assets ?? []) {
+      if (asset.imageStatus === 'generating' && asset.backendId) {
+        ids.add(asset.backendId)
+      }
+    }
+    return ids
+  })
+
+  const hasActiveImageJobs = computed(
+    () => activeImageJobs.value.length > 0 || activeImageAssetIds.value.size > 0,
+  )
+
+  const activeImageCount = computed(() => activeImageAssetIds.value.size)
+
+  const missingImageCount = computed(() =>
+    (options.project.value.assets ?? []).filter(
+      (a) =>
+        !!a.backendId
+        && !a.imageUrl
+        && !!a.prompt.trim()
+        && !activeImageAssetIds.value.has(a.backendId),
+    ).length,
+  )
+
+  function cancelPendingVariantWave() {
+    if (!pendingVariantWave.value) return
+    const count = pendingVariantWave.value.assetIds.length
+    pendingVariantWave.value = null
+    batchPhase.value = 'single'
+    ui.notify(`已取消后续 ${count} 项变体生图，仅保留当前主图任务`, 'info')
+  }
+
+  async function launchPendingVariantWave(wave: PendingVariantWave) {
+    const allAssets = options.project.value.assets ?? []
+    const byBackendId = new Map<string, StudioAsset>()
+    for (const item of allAssets) {
+      if (item.backendId) byBackendId.set(item.backendId, item)
+    }
+
+    const readyVariantIds: string[] = []
+    let skippedNoParentCount = 0
+    for (const vid of wave.assetIds) {
+      const variant = byBackendId.get(vid)
+      if (!variant?.parentAssetId) continue
+      const parent = byBackendId.get(variant.parentAssetId)
+      if (parent?.imageUrl && /^https?:\/\//i.test(parent.imageUrl.trim())) {
+        readyVariantIds.push(vid)
+      } else {
+        skippedNoParentCount += 1
+      }
+    }
+
+    if (!readyVariantIds.length) {
+      batchPhase.value = 'single'
+      ui.notify('第 1 阶段主图未成功出图，已自动跳过后续变体生图（未扣费）', 'info')
+      return
+    }
+
+    batchPhase.value = 'phase2-variants'
+    try {
+      const res = await startBatchGenerateAssetImages(options.project.value.id, {
+        assetIds: readyVariantIds,
+        modelId: wave.modelId,
+        tier: wave.tier,
+        ratio: wave.ratio,
+        useParentReference: true,
+      })
+      trackImageBatchJobs(res.jobs, {
+        modelId: wave.modelId,
+        tier: wave.tier,
+        ratio: wave.ratio,
+      })
+      const detail = await getProjectDetail(options.project.value.id)
+      studio.hydrateProjectDetail(detail)
+      void auth.refreshBalance()
+      startBatchPolling()
+
+      const skippedHint = skippedNoParentCount > 0 ? `（另有 ${skippedNoParentCount} 项因主图失败已跳过）` : ''
+      ui.notify(
+        `主图已完成，已自动以主图垫图启动第 2 阶段变体生图 ${res.acceptedCount} 张${skippedHint}`,
+        'success',
+      )
+    } catch (error) {
+      batchPhase.value = 'single'
+      ui.notify(`自动启动第 2 阶段变体生图失败：${apiErrorMessage(error)}`, 'error')
+    }
+  }
+
+  const {
+    tracker: batchTracker,
+    summary: batchSummary,
+    trackJobs: trackImageBatchJobs,
+    startPolling: startBatchPolling,
+    failedReason: failedReasonForId,
+    dismiss: rawDismissBatchBanner,
+  } = useBatchJobTracker<ImageBatchMeta>({
+    jobType: 'asset_image',
+    pollIntervalMs: 3000,
+    fallbackErrorMessage: '图片生成失败',
+    canPoll: () => !!options.project.value.persisted,
+    activeCount: activeImageCount,
+    hasActiveJobs: hasActiveImageJobs,
+    fetchProjectDetail: () => getProjectDetail(options.project.value.id),
+    fetchJob: getJob,
+    onDetail: (detail) => {
+      studio.hydrateProjectDetail(detail)
+      void auth.refreshBalance()
+    },
+    isStillRunning: (detail) =>
+      (detail.activeJobs ?? []).some(
+        (j) => j.jobType === 'asset_image' && j.jobMeta?.action !== 'clip_storyboard_grid',
+      )
+      || detail.assets.some((a) => a.imageStatus === 'generating'),
+    onBatchComplete: ({ okCount, failCount }) => {
+      if (pendingVariantWave.value) {
+        const nextWave = pendingVariantWave.value
+        pendingVariantWave.value = null
+        void launchPendingVariantWave(nextWave)
+        return
+      }
+      const phasePrefix = batchPhase.value === 'phase2-variants' ? '第 2 阶段变体' : '批量'
+      batchPhase.value = 'single'
+      ui.notify(
+        failCount > 0
+          ? `${phasePrefix}生图结束：成功 ${okCount} 张，失败 ${failCount} 张（失败已自动退还冻结积分）`
+          : `${phasePrefix}生图完成：共生成 ${okCount} 张资产图片`,
+        failCount > 0 ? 'info' : 'success',
+      )
+    },
+  })
+
+  function dismissBatchBanner() {
+    pendingVariantWave.value = null
+    batchPhase.value = 'single'
+    rawDismissBatchBanner()
+  }
+
+  function isAssetGenerating(asset: StudioAsset): boolean {
+    return !!asset.backendId && activeImageAssetIds.value.has(asset.backendId)
+  }
+
+  function assetJobAlert(asset: StudioAsset): AssetJobAlertInfo | null {
+    if (isAssetGenerating(asset)) return null
+    const transient = failedReasonForId(asset.backendId)
+    if (transient) {
+      return { status: 'failed', message: transient, jobId: asset.lastJobId }
+    }
+    if (asset.lastJobStatus === 'review' || asset.lastJobStatus === 'failed') {
+      if (asset.lastJobId && dismissedJobIds.value.has(asset.lastJobId)) return null
+      return {
+        status: asset.lastJobStatus,
+        message:
+          asset.lastJobError
+          || (asset.lastJobStatus === 'review'
+            ? '上游状态待后台核对，积分冻结中'
+            : '最近一次生图失败，请重试'),
+        jobId: asset.lastJobId,
+      }
+    }
+    return null
+  }
+
+  function dismissAssetJobAlert(jobId?: string) {
+    if (!jobId) return
+    const next = new Set(dismissedJobIds.value)
+    next.add(jobId)
+    dismissedJobIds.value = next
+  }
+
+  function openBatchDialog(presetIds: string[] = []) {
+    if (options.extractBusy.value) return
+    if (!options.project.value.persisted) {
+      ui.notify('示例项目暂不支持批量生图', 'info')
+      return
+    }
+    batchInitialIds.value = presetIds
+    batchOpen.value = true
+  }
+
+  async function submitBatchImageGeneration(payload: {
+    assetIds: string[]
+    wave2VariantIds?: string[]
+    modelId: string
+    tier: 'web' | '1k' | '2k' | '4k'
+    ratio?: string
+  }) {
+    if (batchSubmitting.value) return
+    batchSubmitting.value = true
+    try {
+      const wave2Ids = payload.wave2VariantIds ?? []
+      const res = await startBatchGenerateAssetImages(options.project.value.id, {
+        assetIds: payload.assetIds,
+        modelId: payload.modelId,
+        tier: payload.tier,
+        ratio: payload.ratio,
+        useParentReference: true,
+      })
+      batchOpen.value = false
+      options.onAfterBatchSubmitted?.()
+
+      if (wave2Ids.length > 0) {
+        pendingVariantWave.value = {
+          assetIds: wave2Ids,
+          modelId: payload.modelId,
+          tier: payload.tier,
+          ratio: payload.ratio,
+        }
+        batchPhase.value = 'phase1-roots'
+      } else {
+        pendingVariantWave.value = null
+        batchPhase.value = 'single'
+      }
+
+      trackImageBatchJobs(res.jobs, {
+        modelId: payload.modelId,
+        tier: payload.tier,
+        ratio: payload.ratio,
+      })
+
+      const detail = await getProjectDetail(options.project.value.id)
+      studio.hydrateProjectDetail(detail)
+      void auth.refreshBalance()
+      startBatchPolling()
+
+      const skipHint = res.skipped.length ? `，已自动跳过 ${res.skipped.length} 项` : ''
+      const phaseHint = wave2Ids.length > 0
+        ? `（第 1/2 阶段主图，完成后将自动垫图生成 ${wave2Ids.length} 张变体）`
+        : ''
+      ui.notify(
+        `已提交 ${res.acceptedCount} 项批量生图任务${phaseHint}（预冻结 ${Number(Number(res.totalFrozenCredits).toFixed(2))} 积分${skipHint}）`,
+        'success',
+      )
+    } catch (error) {
+      ui.notify(apiErrorMessage(error), 'error')
+    } finally {
+      batchSubmitting.value = false
+    }
+  }
+
+  function retryFailedBatchAssets() {
+    const tracker = batchTracker.value
+    if (!tracker) return
+    const ids = Object.keys(tracker.failedById)
+    if (!ids.length) return
+    void submitBatchImageGeneration({
+      assetIds: ids,
+      modelId: tracker.meta.modelId,
+      tier: tracker.meta.tier,
+      ratio: tracker.meta.ratio,
+    })
+  }
+
+  async function generateAssetImage(
+    asset: StudioAsset,
+    genOptions: {
+      modelId: string
+      tier: 'web' | '1k' | '2k' | '4k'
+      ratio?: string
+      referenceUrls?: string[]
+      draft?: StudioAssetDraft
+    },
+  ) {
+    if (!options.project.value.persisted || !asset.backendId) {
+      ui.notify('示例项目暂不支持真实 AI 生图', 'info')
+      return
+    }
+    if (submittingAssetId.value === asset.backendId || isAssetGenerating(asset)) return
+
+    const assetName = assetDisplayName({
+      name: genOptions.draft?.name.trim() || asset.name,
+      variantLabel: genOptions.draft?.variantLabel ?? asset.variantLabel,
+    })
+    const isRedraw = !!asset.imageUrl
+    const refUrls = (genOptions.referenceUrls ?? []).filter((u) => /^https?:\/\//i.test(u))
+    submittingAssetId.value = asset.backendId
+
+    try {
+      if (genOptions.draft) {
+        await updateAssetApi(options.project.value.id, asset.backendId, genOptions.draft)
+        options.closeEditor?.()
+      }
+
+      const accepted = await startGenerateAssetImage(options.project.value.id, asset.backendId, {
+        modelId: genOptions.modelId,
+        tier: genOptions.tier,
+        ratio: genOptions.ratio,
+        ...(refUrls.length ? { referenceUrls: refUrls } : {}),
+      })
+      trackImageBatchJobs([accepted.job], {
+        modelId: genOptions.modelId,
+        tier: genOptions.tier,
+        ratio: genOptions.ratio,
+      })
+
+      const detail = await getProjectDetail(options.project.value.id)
+      studio.hydrateProjectDetail(detail)
+      void auth.refreshBalance()
+      startBatchPolling()
+
+      const refHint = refUrls.length ? `（已带 ${refUrls.length} 张参考图垫图）` : ''
+      ui.notify(`已提交「${assetName}」${isRedraw ? '重绘' : '生图'}任务${refHint}，后台生成中`, 'success')
+    } catch (error) {
+      ui.notify(apiErrorMessage(error), 'error')
+    } finally {
+      if (submittingAssetId.value === asset.backendId) submittingAssetId.value = null
+    }
+  }
+
+  return {
+    batchOpen,
+    batchInitialIds,
+    batchSubmitting,
+    submittingAssetId,
+    activeImageAssetIds,
+    missingImageCount,
+    pendingVariantWave,
+    batchPhase,
+    batchSummary,
+    cancelPendingVariantWave,
+    dismissBatchBanner,
+    isAssetGenerating,
+    assetJobAlert,
+    dismissAssetJobAlert,
+    openBatchDialog,
+    submitBatchImageGeneration,
+    retryFailedBatchAssets,
+    generateAssetImage,
+  }
+}

@@ -1,528 +1,110 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, watch } from 'vue'
-import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
-import { useElapsedTicker } from '@/composables/useElapsedTicker'
+import { computed, ref, useId } from 'vue'
 import {
   AlertTriangle,
   Check,
   CircleDashed,
-  Clock,
   Loader2,
   Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
   Save,
-  Sparkles,
-  X,
 } from 'lucide-vue-next'
 import UiAlert from '@/components/ui/UiAlert.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
 import UiInput from '@/components/ui/UiInput.vue'
 import UiTextarea from '@/components/ui/UiTextarea.vue'
-import { useUiStore } from '@/stores/ui'
-import {
-  apiErrorMessage,
-  confirmScriptApi,
-  saveStructuredEpisodeApi,
-  startAppendEpisode,
-  startRegenerateStory,
-  startResumeScript,
-  startRewriteEpisode,
-} from '../api'
-import type { BackendOutlineEpisode, BackendScene } from '../api-types'
+import ScriptJobStatusBanner from '../components/ScriptJobStatusBanner.vue'
+import ScriptOutlinePreview from '../components/ScriptOutlinePreview.vue'
 import StructuredScriptEditor from '../components/StructuredScriptEditor.vue'
 import StudioEpisodeList from '../components/StudioEpisodeList.vue'
-import {
-  formatElapsedSeconds,
-  parseWritingEpisodeNumber,
-  resolveEpisodeGenerationStatus,
-  scriptJobTitle,
-  type EpisodeGenerationStatus,
-} from '../script-job-helpers'
-import { useScriptJobStore } from '../script-job-store'
-import { cloneScenes, normalizeScenes, renderStructuredScript, scenesSeconds, validateStructuredScenes } from '../script-structure'
-import { readEpisode } from '../studio-project'
-import type { StudioEpisode, StudioProject } from '../studio-project'
-import { useStudioStore } from '../studio-store'
+import { useScriptActions } from '../composables/useScriptActions'
+import type { StudioProject } from '../studio-project'
 
 const props = defineProps<{ project: StudioProject }>()
-const studio = useStudioStore()
-const scriptJobs = useScriptJobStore()
-const ui = useUiStore()
+const projectRef = computed(() => props.project)
 const editFormId = useId()
 const regenFormId = useId()
-const number = ref(1)
-const draft = ref<StudioEpisode>()
-const structuredDraft = ref<BackendScene[]>()
-const structuredSnapshot = ref('')
 const episodeList = ref<HTMLElement>()
-const regenMode = ref<'episode' | 'story' | 'append' | null>(null)
-const regenFeedback = ref('')
-const submittingJob = ref(false)
-const activeJob = computed(() => scriptJobs.getJob(props.project.id))
-const scriptJobRunning = computed(() => activeJob.value?.status === 'running')
-const scriptJobFailed = computed(() => activeJob.value?.status === 'failed')
-const busy = computed(() => scriptJobRunning.value || submittingJob.value)
-const nowTick = useElapsedTicker(scriptJobRunning)
 
-watch(
+const {
+  number,
+  draft,
+  structuredDraft,
+  regenMode,
+  regenFeedback,
+  submittingJob,
+  activeJob,
   scriptJobRunning,
-  (running) => {
-    if (running) {
-      clearEditDraft()
-    }
-  },
-  { immediate: true },
-)
-
-const outline = computed(() => props.project.scriptResult?.outline)
-const outlineEpisodesByNumber = computed(() => {
-  const map = new Map<number, BackendOutlineEpisode>()
-  for (const item of outline.value?.episodes ?? []) {
-    if (typeof item.number === 'number') {
-      map.set(item.number, item)
-    }
-  }
-  return map
+  scriptJobFailed,
+  busy,
+  outline,
+  total,
+  completedEpisodeCount,
+  plannedEpisodeCount,
+  showFullScriptCounter,
+  elapsedLabel,
+  writingEpisodeNumber,
+  episode,
+  currentOutlineEpisode,
+  episodeWarnings,
+  missingEpisodeCount,
+  episodeLabel,
+  displayEpisodeTitle,
+  isStructuredEditing,
+  structuredError,
+  estimatedSeconds,
+  dirty,
+  wordCount,
+  hasBackendScript,
+  showEpisodeStatusIcons,
+  canRegenerateStory,
+  canRewriteEpisode,
+  isCurrentEpisodeRewriting,
+  regenOpen,
+  regenTitle,
+  regenDescription,
+  regenWarning,
+  sidebarEpisodeTitle,
+  episodeStatus,
+  episodeStatusLabel,
+  clearEditDraft,
+  startEdit,
+  selectEpisode,
+  addEpisode,
+  save,
+  openRegen,
+  submitRegen,
+  resumeMissingEpisodes,
+  dismissJobError,
+} = useScriptActions({
+  project: projectRef,
+  episodeList,
 })
-
-const total = computed(() => Math.max(
-  props.project.creation.settings.episodeCount,
-  outline.value?.episodes?.length ?? 0,
-  props.project.scriptResult?.episodes.length ?? 0,
-))
-const completedEpisodeCount = computed(() => props.project.scriptResult?.episodes.length ?? 0)
-const plannedEpisodeCount = computed(() => {
-  const planned = outline.value?.episodes
-  return Array.isArray(planned) && planned.length > 0 ? planned.length : total.value
-})
-const showFullScriptCounter = computed(
-  () => activeJob.value?.jobType === 'script_generate' || activeJob.value?.jobType === 'script_regenerate',
-)
-const elapsedLabel = computed(() => {
-  if (!activeJob.value) return '00:00'
-  return formatElapsedSeconds((nowTick.value - activeJob.value.startedAt) / 1000)
-})
-const writingEpisodeNumber = computed(() => parseWritingEpisodeNumber(activeJob.value, total.value))
-
-const episode = computed(() => readEpisode(props.project, number.value))
-const backendEpisodesByNumber = computed(() => {
-  const map = new Map<number, NonNullable<StudioProject['scriptResult']>['episodes'][number]>()
-  for (const item of props.project.scriptResult?.episodes ?? []) {
-    map.set(item.number, item)
-  }
-  return map
-})
-const backendEpisode = computed(() => backendEpisodesByNumber.value.get(number.value))
-const currentOutlineEpisode = computed(() => outlineEpisodesByNumber.value.get(number.value))
-const episodeWarnings = computed(() => backendEpisode.value?.warnings ?? [])
-const missingEpisodeCount = computed(() => {
-  if (!props.project.persisted || !outline.value) return 0
-  return Math.max(0, plannedEpisodeCount.value - completedEpisodeCount.value)
-})
-const episodeLabel = computed(() => `第 ${number.value} 集`)
-const displayEpisodeTitle = computed(() => {
-  if (episode.value.title && episode.value.title !== episodeLabel.value) return episode.value.title
-  const plannedTitle = currentOutlineEpisode.value?.title?.trim()
-  if (plannedTitle && plannedTitle !== episodeLabel.value) return plannedTitle
-  return ''
-})
-const isStructuredEditing = computed(() => !!draft.value && !!structuredDraft.value)
-const structuredError = computed(() => {
-  if (!structuredDraft.value) return null
-  return validateStructuredScenes(normalizeScenes(structuredDraft.value))
-})
-const estimatedSeconds = computed(() => {
-  if (structuredDraft.value) return scenesSeconds(normalizeScenes(structuredDraft.value))
-  if (backendEpisode.value) return backendEpisode.value.seconds
-  return null
-})
-const previewScript = computed(() => {
-  if (structuredDraft.value) {
-    return renderStructuredScript(normalizeScenes(structuredDraft.value), outline.value)
-  }
-  return draft.value?.script ?? episode.value.script
-})
-const dirty = computed(() => {
-  if (!draft.value) return false
-  if (structuredDraft.value) {
-    return draft.value.title !== episode.value.title || JSON.stringify(structuredDraft.value) !== structuredSnapshot.value
-  }
-  return draft.value.title !== episode.value.title || draft.value.script !== episode.value.script
-})
-const wordCount = computed(() => [...previewScript.value].filter(char => !/\s/u.test(char)).length)
-
-const hasBackendScript = computed(() => !!props.project.scriptResult)
-const showEpisodeStatusIcons = computed(
-  () => Boolean(props.project.persisted || hasBackendScript.value || scriptJobRunning.value),
-)
-const canRegenerateStory = computed(
-  () => Boolean(props.project.persisted && (props.project.scriptResult || props.project.sourceText?.trim())),
-)
-const canRewriteEpisode = computed(() => {
-  const outlineEpisodes = outline.value?.episodes
-  if (!Array.isArray(outlineEpisodes)) return false
-  return outlineEpisodes.some((item) => item.number === number.value)
-})
-const hasDownstreamAssets = computed(() => !!props.project.assets?.length)
-const hasEpisodeStoryboard = computed(() => !!props.project.storyboards?.[number.value])
-const hasAnyStoryboard = computed(() => !!props.project.storyboards && Object.keys(props.project.storyboards).length > 0)
-
-const outlineCharacters = computed(() => {
-  const ids = currentOutlineEpisode.value?.characterIds ?? []
-  const byId = new Map((outline.value?.characters ?? []).map((item) => [item.id, item]))
-  return ids.map((id) => ({
-    id,
-    name: byId.get(id)?.name || id,
-    role: byId.get(id)?.role || '',
-  }))
-})
-const outlineScenes = computed(() => {
-  const ids = currentOutlineEpisode.value?.sceneIds ?? []
-  const byId = new Map((outline.value?.scenes ?? []).map((item) => [item.id, item]))
-  return ids.map((id) => {
-    const item = byId.get(id)
-    return {
-      id,
-      name: item?.name || id,
-      meta: item ? `${item.kind} · ${item.time}` : '',
-    }
-  })
-})
-const outlineProps = computed(() => {
-  const ids = currentOutlineEpisode.value?.propIds ?? []
-  const byId = new Map((outline.value?.props ?? []).map((item) => [item.id, item]))
-  return ids.map((id) => ({
-    id,
-    name: byId.get(id)?.name || id,
-    role: byId.get(id)?.role || '',
-  }))
-})
-
-const isCurrentEpisodeRewriting = computed(
-  () => scriptJobRunning.value
-    && activeJob.value?.jobType === 'episode_rewrite'
-    && writingEpisodeNumber.value === number.value,
-)
-
-const regenOpen = computed({
-  get: () => regenMode.value !== null,
-  set: (open: boolean) => {
-    if (!open && !submittingJob.value) {
-      regenMode.value = null
-      regenFeedback.value = ''
-    }
-  },
-})
-
-const regenTitle = computed(() => {
-  if (regenMode.value === 'story') return hasBackendScript.value ? '重生成全剧剧本' : '生成全剧剧本'
-  if (regenMode.value === 'append') return `新增第 ${total.value + 1} 集`
-  return `重写第 ${number.value} 集`
-})
-const regenDescription = computed(() => {
-  if (regenMode.value === 'story') {
-    return hasBackendScript.value
-      ? '将重新规划全剧分集大纲与人物场景编号，并重写所有集数；生成过程在页内实时推进，不阻挡浏览。'
-      : '将根据项目原稿重新规划分集大纲并逐集撰写正文，完成后自动同步到页面。'
-  }
-  if (regenMode.value === 'append') return `沿用当前全剧大纲与人物场景编号，承接第 ${total.value} 集结尾续写新的一集。`
-  return '沿用当前全剧大纲与人物场景编号，仅重写当前这一集剧本。'
-})
-const regenWarning = computed(() => {
-  if (regenMode.value === 'story') {
-    if (hasDownstreamAssets.value || hasAnyStoryboard.value) {
-      return '重生成全剧会重新分配角色、场景与道具编号，将清空本项目已生成的资产与分镜。'
-    }
-    return ''
-  }
-  if (regenMode.value === 'append') {
-    if (hasDownstreamAssets.value) {
-      return '若新的一集引入了新角色、场景或道具，续写完成后建议到资产页重新识别补充。'
-    }
-    return ''
-  }
-  if (regenMode.value === 'episode') {
-    if (hasEpisodeStoryboard.value) {
-      return `重写第 ${number.value} 集后，本集已生成的分镜将被清空，其余集数不受影响。`
-    }
-    if (hasDownstreamAssets.value) {
-      return '角色与场景编号保持不变；重写完成后如出场人物有变动，建议到资产页核对。'
-    }
-  }
-  return ''
-})
-
-function sidebarEpisodeTitle(index: number): string {
-  const saved = props.project.episodes[index]
-  if (saved?.title?.trim()) return saved.title
-  const planned = outlineEpisodesByNumber.value.get(index)?.title?.trim()
-  if (planned) return planned
-  return readEpisode(props.project, index).title
-}
-
-function episodeStatus(index: number): EpisodeGenerationStatus {
-  const ep = backendEpisodesByNumber.value.get(index)
-  const localScript = props.project.episodes[index]?.script?.trim() ?? ''
-  return resolveEpisodeGenerationStatus({
-    episodeNumber: index,
-    writingEpisodeNumber: writingEpisodeNumber.value,
-    hasWrittenScript: Boolean(ep?.script?.trim() || localScript),
-    warningCount: ep?.warnings?.length ?? 0,
-  })
-}
-
-function episodeStatusLabel(status: EpisodeGenerationStatus): string {
-  switch (status) {
-    case 'writing':
-      return '正在撰写中'
-    case 'warning':
-      return '已完成，有质量门提醒'
-    case 'completed':
-      return '已完成'
-    case 'pending':
-    default:
-      return '等待撰写'
-  }
-}
-
-function canLeave() {
-  if (!dirty.value) return true
-  ui.notify('请先保存或取消当前编辑', 'info')
-  return false
-}
-
-function clearEditDraft() {
-  draft.value = undefined
-  structuredDraft.value = undefined
-  structuredSnapshot.value = ''
-}
-
-function startEdit() {
-  if (busy.value) return
-  if (props.project.persisted && !episode.value.script.trim()) return
-  draft.value = { ...episode.value }
-  if (backendEpisode.value?.scenes.length) {
-    const cloned = cloneScenes(backendEpisode.value.scenes)
-    structuredDraft.value = cloned
-    structuredSnapshot.value = JSON.stringify(cloned)
-  } else {
-    structuredDraft.value = undefined
-    structuredSnapshot.value = ''
-  }
-}
-
-function selectEpisode(value: number) {
-  if (value === number.value || !canLeave()) return
-  clearEditDraft()
-  number.value = value
-}
-
-async function addEpisode() {
-  if (!canLeave() || busy.value) return
-  if (hasBackendScript.value) {
-    openRegen('append')
-    return
-  }
-  if (props.project.persisted) return
-  const added = studio.appendEpisode(props.project.id)
-  if (added === undefined) return
-  clearEditDraft()
-  number.value = added
-  await nextTick()
-  const list = episodeList.value
-  if (list) list.scrollTop = list.scrollHeight
-}
-
-async function save() {
-  if (!draft.value || busy.value) return
-  if (structuredDraft.value) {
-    if (structuredError.value) {
-      ui.notify(structuredError.value, 'info')
-      return
-    }
-    const cleanTitle = draft.value.title.trim()
-    const cleanScenes = normalizeScenes(structuredDraft.value)
-    if (props.project.persisted) {
-      try {
-        await saveStructuredEpisodeApi(props.project.id, draft.value.number, cleanTitle, cleanScenes)
-      } catch (error) {
-        ui.notify(apiErrorMessage(error), 'error')
-        return
-      }
-    }
-    if (studio.saveStructuredEpisode(props.project.id, draft.value.number, cleanTitle, cleanScenes)) {
-      clearEditDraft()
-      ui.notify('本集剧本已保存并同步结构化数据', 'success')
-    }
-    return
-  }
-  if (studio.saveEpisode(props.project.id, draft.value)) clearEditDraft()
-}
-
-function openRegen(mode: 'episode' | 'story' | 'append') {
-  if (!canLeave() || busy.value) return
-  regenFeedback.value = ''
-  regenMode.value = mode
-}
-
-async function submitRegen() {
-  const mode = regenMode.value
-  if (!mode || busy.value) return
-  if (mode === 'story' ? !canRegenerateStory.value : !props.project.scriptResult) return
-
-  const feedback = regenFeedback.value.trim()
-  regenMode.value = null
-  submittingJob.value = true
-
-  try {
-    if (mode === 'episode') {
-      const targetNumber = number.value
-      const accepted = await startRewriteEpisode(props.project.id, targetNumber, feedback)
-      clearEditDraft()
-      regenFeedback.value = ''
-      scriptJobs.trackScriptJob(props.project.id, accepted.job, { targetEpisodeNumber: targetNumber })
-      ui.notify(`已提交第 ${targetNumber} 集重写任务，正在后台生成`, 'info')
-      return
-    }
-
-    if (mode === 'append') {
-      const nextNumber = total.value + 1
-      const accepted = await startAppendEpisode(props.project.id, feedback)
-      clearEditDraft()
-      regenFeedback.value = ''
-      scriptJobs.trackScriptJob(props.project.id, accepted.job, {
-        onCompleted: async (detail) => {
-          const latest = detail.episodes[detail.episodes.length - 1]?.number ?? nextNumber
-          number.value = latest
-          await nextTick()
-          const list = episodeList.value
-          if (list) list.scrollTop = list.scrollHeight
-        },
-      })
-      ui.notify(`已提交第 ${nextNumber} 集续写任务，完成后将自动切换`, 'info')
-      return
-    }
-
-    const accepted = await startRegenerateStory(props.project.id, feedback)
-    clearEditDraft()
-    regenFeedback.value = ''
-    number.value = 1
-    scriptJobs.trackScriptJob(props.project.id, accepted.job)
-    ui.notify('已开始生成全剧剧本，每写完一集将实时呈现', 'info')
-  } catch (error) {
-    ui.notify(apiErrorMessage(error), 'error')
-  } finally {
-    submittingJob.value = false
-  }
-}
-
-async function resumeMissingEpisodes() {
-  if (busy.value || missingEpisodeCount.value <= 0) return
-  const missing = missingEpisodeCount.value
-  submittingJob.value = true
-  try {
-    const accepted = await startResumeScript(props.project.id)
-    clearEditDraft()
-    scriptJobs.trackScriptJob(props.project.id, accepted.job)
-    ui.notify(`已开始续写剩余 ${missing} 集剧本，每写完一集将实时呈现`, 'info')
-  } catch (error) {
-    ui.notify(apiErrorMessage(error), 'error')
-  } finally {
-    submittingJob.value = false
-  }
-}
-
-onBeforeRouteLeave((to) => {
-  if (!canLeave()) return false
-  if (to.params.projectId === props.project.id) {
-    if (scriptJobRunning.value) {
-      ui.notify('剧本正在后台生成中，请等本轮完成后再进入下一步', 'info')
-      return false
-    }
-    studio.confirmScript(props.project.id)
-    if (props.project.persisted) {
-      void confirmScriptApi(props.project.id).catch(() => {})
-    }
-  }
-})
-onBeforeRouteUpdate(canLeave)
 </script>
 
 <template>
   <section class="studio-script" aria-label="剧本确认">
-    <div v-if="scriptJobRunning && activeJob" class="script-live-bar" role="status" aria-live="polite">
-      <div class="script-live-bar-main">
-        <div class="script-live-bar-left">
-          <Loader2 class="script-live-spinner" :size="15" aria-hidden="true" />
-          <strong class="script-live-title">{{ scriptJobTitle(activeJob.jobType, activeJob.targetEpisodeNumber) }}</strong>
-          <span class="script-live-sep" aria-hidden="true">·</span>
-          <span class="script-live-step">{{ activeJob.stepLabel }}</span>
-        </div>
-        <div class="script-live-bar-right">
-          <span v-if="showFullScriptCounter" class="script-live-pill">
-            已完成 {{ completedEpisodeCount }}/{{ plannedEpisodeCount }} 集
-          </span>
-          <span class="script-live-pct">{{ activeJob.progress }}%</span>
-          <span class="script-live-timer">
-            <Clock :size="13" aria-hidden="true" />
-            {{ elapsedLabel }}
-          </span>
-        </div>
-      </div>
-      <div class="script-live-track" aria-hidden="true">
-        <div class="script-live-fill" :style="{ width: `${Math.max(4, Math.min(100, activeJob.progress))}%` }" />
-      </div>
-    </div>
-
-    <div v-else-if="scriptJobFailed && activeJob" class="script-live-error" role="alert">
-      <div class="script-live-error-body">
-        <AlertTriangle class="script-live-error-icon" :size="16" aria-hidden="true" />
-        <div class="script-live-error-text">
-          <strong>剧本生成任务中断</strong>
-          <span>{{ activeJob.errorMessage || '后台生成未能完成，请重试。' }}</span>
-        </div>
-      </div>
-      <div class="script-live-error-actions">
-        <UiButton
-          v-if="missingEpisodeCount > 0"
-          variant="primary"
-          size="sm"
-          :disabled="busy"
-          @click="resumeMissingEpisodes"
-        >
-          <template #leading><RefreshCw :size="14" aria-hidden="true" /></template>继续生成剩余 {{ missingEpisodeCount }} 集
-        </UiButton>
-        <UiButton
-          v-else-if="activeJob.jobType === 'episode_rewrite' && canRewriteEpisode"
-          variant="outline"
-          size="sm"
-          :disabled="busy"
-          @click="openRegen('episode')"
-        >
-          <template #leading><RefreshCw :size="14" aria-hidden="true" /></template>重新重写本集
-        </UiButton>
-        <UiButton
-          v-else-if="canRegenerateStory"
-          variant="outline"
-          size="sm"
-          :disabled="busy"
-          @click="openRegen('story')"
-        >
-          <template #leading><RotateCcw :size="14" aria-hidden="true" /></template>{{ hasBackendScript ? '重生成全剧' : '生成全剧剧本' }}
-        </UiButton>
-        <button
-          type="button"
-          class="script-live-dismiss"
-          aria-label="关闭失败提示"
-          @click="scriptJobs.dismiss(project.id)"
-        >
-          <X :size="15" aria-hidden="true" />
-        </button>
-      </div>
-    </div>
+    <ScriptJobStatusBanner
+      :running="scriptJobRunning"
+      :failed="scriptJobFailed"
+      :busy="busy"
+      :job="activeJob ?? null"
+      :show-full-script-counter="showFullScriptCounter"
+      :completed-episode-count="completedEpisodeCount"
+      :planned-episode-count="plannedEpisodeCount"
+      :elapsed-label="elapsedLabel"
+      :missing-episode-count="missingEpisodeCount"
+      :can-rewrite-episode="canRewriteEpisode"
+      :can-regenerate-story="canRegenerateStory"
+      :has-backend-script="hasBackendScript"
+      @resume-missing="resumeMissingEpisodes"
+      @retry-rewrite="openRegen('episode')"
+      @retry-story="openRegen('story')"
+      @dismiss="dismissJobError"
+    />
 
     <div class="script-editor">
       <aside class="script-episodes">
@@ -711,92 +293,17 @@ onBeforeRouteUpdate(canLeave)
         <div v-else class="script-reading">
           <p v-if="episode.script" class="script-prose">{{ episode.script }}</p>
 
-          <article v-else-if="currentOutlineEpisode" class="script-outline-preview">
-            <div class="script-outline-status">
-              <span
-                class="script-outline-badge"
-                :class="{ 'is-writing': writingEpisodeNumber === number }"
-              >
-                <Loader2 v-if="writingEpisodeNumber === number" class="script-live-spinner" :size="13" aria-hidden="true" />
-                <Clock v-else-if="scriptJobRunning" :size="13" aria-hidden="true" />
-                <Sparkles v-else :size="13" aria-hidden="true" />
-                <template v-if="writingEpisodeNumber === number">
-                  正在撰写第 {{ number }} 集正文，完成后自动展示
-                </template>
-                <template v-else-if="scriptJobRunning">
-                  排队撰写中 · 先预览本集分集大纲
-                </template>
-                <template v-else>
-                  本集正文尚未生成 · 分集大纲预览
-                </template>
-              </span>
-              <UiButton
-                v-if="!scriptJobRunning && missingEpisodeCount > 0"
-                variant="outline"
-                size="sm"
-                :disabled="busy"
-                @click="resumeMissingEpisodes"
-              >
-                <template #leading><RefreshCw :size="13" aria-hidden="true" /></template>继续生成剩余 {{ missingEpisodeCount }} 集
-              </UiButton>
-            </div>
-
-            <div v-if="currentOutlineEpisode.summary" class="script-outline-section">
-              <h3>本集梗概</h3>
-              <p>{{ currentOutlineEpisode.summary }}</p>
-            </div>
-
-            <div
-              v-if="currentOutlineEpisode.hook || currentOutlineEpisode.suspense || currentOutlineEpisode.ending"
-              class="script-outline-grid"
-            >
-              <div v-if="currentOutlineEpisode.hook" class="script-outline-card">
-                <h3>开场钩子</h3>
-                <p>{{ currentOutlineEpisode.hook }}</p>
-              </div>
-              <div v-if="currentOutlineEpisode.suspense" class="script-outline-card">
-                <h3>中段悬念</h3>
-                <p>{{ currentOutlineEpisode.suspense }}</p>
-              </div>
-              <div v-if="currentOutlineEpisode.ending" class="script-outline-card">
-                <h3>结尾钩子</h3>
-                <p>{{ currentOutlineEpisode.ending }}</p>
-              </div>
-            </div>
-
-            <div
-              v-if="outlineCharacters.length || outlineScenes.length || outlineProps.length"
-              class="script-outline-tags"
-            >
-              <div v-if="outlineCharacters.length" class="script-outline-tag-group">
-                <h4>出场角色</h4>
-                <ul>
-                  <li v-for="item in outlineCharacters" :key="item.id" :title="item.role || item.id">
-                    <span>{{ item.name }}</span>
-                    <small>{{ item.id }}</small>
-                  </li>
-                </ul>
-              </div>
-              <div v-if="outlineScenes.length" class="script-outline-tag-group">
-                <h4>涉及场景</h4>
-                <ul>
-                  <li v-for="item in outlineScenes" :key="item.id" :title="item.meta || item.id">
-                    <span>{{ item.name }}</span>
-                    <small v-if="item.meta">{{ item.meta }}</small>
-                  </li>
-                </ul>
-              </div>
-              <div v-if="outlineProps.length" class="script-outline-tag-group">
-                <h4>关键道具</h4>
-                <ul>
-                  <li v-for="item in outlineProps" :key="item.id" :title="item.role || item.id">
-                    <span>{{ item.name }}</span>
-                    <small>{{ item.id }}</small>
-                  </li>
-                </ul>
-              </div>
-            </div>
-          </article>
+          <ScriptOutlinePreview
+            v-else-if="currentOutlineEpisode"
+            :episode-number="number"
+            :outline-episode="currentOutlineEpisode"
+            :outline="outline"
+            :writing-episode-number="writingEpisodeNumber"
+            :script-job-running="scriptJobRunning"
+            :missing-episode-count="missingEpisodeCount"
+            :busy="busy"
+            @resume-missing="resumeMissingEpisodes"
+          />
 
           <div v-else-if="scriptJobRunning && activeJob" class="script-planning-skeleton">
             <div class="script-skeleton-lines" aria-hidden="true">
@@ -843,54 +350,6 @@ onBeforeRouteUpdate(canLeave)
 
 <style scoped>
 .studio-script { display: flex; flex: 1; flex-direction: column; gap: 12px; min-height: 0; padding-top: 12px; }
-.script-live-bar {
-  position: relative;
-  flex-shrink: 0;
-  overflow: hidden;
-  border: 1px solid rgb(240 184 75 / 26%);
-  border-radius: 8px;
-  background: linear-gradient(90deg, rgb(240 184 75 / 9%), rgb(255 255 255 / 2.5%) 55%, rgb(255 255 255 / 2%));
-}
-.script-live-bar-main {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-  padding: 10px 14px;
-}
-.script-live-bar-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 260px; }
-.script-live-title { flex-shrink: 0; color: var(--color-gold-soft); font-size: 13px; font-weight: 600; }
-.script-live-sep { flex-shrink: 0; color: var(--color-muted); }
-.script-live-step { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text); font-size: 13px; }
-.script-live-bar-right { display: flex; flex-shrink: 0; align-items: center; gap: 10px; font-size: 12px; font-variant-numeric: tabular-nums; }
-.script-live-pill { padding: 2px 8px; border: 1px solid rgb(240 184 75 / 28%); border-radius: 999px; background: rgb(240 184 75 / 12%); color: var(--color-gold-soft); font-weight: 500; }
-.script-live-pct { color: var(--color-text); font-weight: 600; }
-.script-live-timer { display: inline-flex; align-items: center; gap: 4px; color: var(--color-muted); }
-.script-live-track { height: 2px; background: rgb(255 255 255 / 7%); }
-.script-live-fill { height: 100%; background: linear-gradient(90deg, var(--color-gold), #ffe09a); transition: width .35s ease; }
-.script-live-spinner { flex-shrink: 0; color: var(--color-gold-soft); animation: script-spin 1.1s linear infinite; }
-.script-live-error {
-  display: flex;
-  flex-shrink: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 14px;
-  padding: 10px 14px;
-  border: 1px solid rgb(239 68 68 / 34%);
-  border-radius: 8px;
-  background: rgb(239 68 68 / 9%);
-}
-.script-live-error-body { display: flex; align-items: flex-start; gap: 10px; min-width: 0; flex: 1 1 260px; }
-.script-live-error-icon { flex-shrink: 0; margin-top: 2px; color: #f87171; }
-.script-live-error-text { display: grid; gap: 2px; min-width: 0; }
-.script-live-error-text strong { color: #fecaca; font-size: 13px; font-weight: 600; }
-.script-live-error-text span { color: var(--color-text); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
-.script-live-error-actions { display: flex; flex-shrink: 0; align-items: center; gap: 8px; }
-.script-live-dismiss { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--color-muted); transition: background .15s, color .15s; }
-.script-live-dismiss:hover { background: rgb(255 255 255 / 8%); color: var(--color-text); }
-
 .script-editor { display: grid; flex: 1; min-height: 0; overflow: hidden; grid-template-columns: minmax(180px, 236px) minmax(0, 1fr); align-items: stretch; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--color-surface); }
 .script-episodes { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; border-right: 1px solid var(--border-subtle); padding: 16px 12px; background: rgb(255 255 255 / 1.5%); }
 .script-episodes-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 16%) transparent; }
@@ -937,61 +396,6 @@ onBeforeRouteUpdate(canLeave)
 .script-reading { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 16%) transparent; }
 .script-reading p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .script-prose { line-height: 1.9; }
-
-.script-outline-preview { display: grid; gap: 16px; max-width: 820px; }
-.script-outline-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
-.script-outline-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 11px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 999px;
-  background: rgb(255 255 255 / 3%);
-  color: var(--color-muted);
-  font-size: 12px;
-}
-.script-outline-badge.is-writing {
-  border-color: rgb(240 184 75 / 32%);
-  background: rgb(240 184 75 / 10%);
-  color: var(--color-gold-soft);
-}
-.script-outline-section {
-  display: grid;
-  gap: 6px;
-  padding: 14px 16px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 8px;
-  background: rgb(255 255 255 / 2%);
-}
-.script-outline-section h3, .script-outline-card h3 { margin: 0; color: var(--color-gold-soft); font-size: 12px; font-weight: 600; letter-spacing: .02em; }
-.script-outline-section p, .script-outline-card p { color: var(--color-text); font-size: 14px; line-height: 1.75; }
-.script-outline-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
-.script-outline-card {
-  display: grid;
-  align-content: start;
-  gap: 6px;
-  padding: 12px 14px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 8px;
-  background: rgb(255 255 255 / 1.8%);
-}
-.script-outline-tags { display: grid; gap: 12px; padding-top: 4px; }
-.script-outline-tag-group { display: grid; gap: 6px; }
-.script-outline-tag-group h4 { margin: 0; color: var(--color-muted); font-size: 12px; font-weight: 500; }
-.script-outline-tag-group ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.script-outline-tag-group li {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 999px;
-  background: rgb(255 255 255 / 2.5%);
-  color: var(--color-text);
-  font-size: 12px;
-}
-.script-outline-tag-group li small { color: var(--color-muted); font-size: 11px; }
 
 .script-planning-skeleton {
   display: grid;

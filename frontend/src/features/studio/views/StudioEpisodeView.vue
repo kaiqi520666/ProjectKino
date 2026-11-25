@@ -1,53 +1,29 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useElapsedTicker } from '@/composables/useElapsedTicker'
 import { Clapperboard, Sparkles } from 'lucide-vue-next'
 import EmptyState from '@/components/business/EmptyState.vue'
 import MediaHistoryDialog from '@/components/business/MediaHistoryDialog.vue'
-import type { MediaHistoryItem } from '@/components/business/MediaHistoryDialog.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import VideoPreview from '@/components/ui/VideoPreview.vue'
 import AssetLibraryDialog from '@/features/assets/AssetLibraryDialog.vue'
-import { useAuthStore } from '@/stores/auth'
-import { useUiStore } from '@/stores/ui'
-import {
-  apiErrorMessage,
-  createClipApi,
-  deleteClipApi,
-  deleteClipVideoHistoryApi,
-  getJob,
-  getProjectDetail,
-  reorderClipsApi,
-  selectClipVideoHistoryApi,
-  startBatchGenerateClipVideos,
-  startComposeEpisode,
-  startGenerateClipVideo,
-  startGenerateNewClip,
-  startGenerateStoryboard,
-  startRegenerateClipStoryboard,
-} from '../api'
 import { defaultSegmentDuration } from '../components/drama-creation'
 import EpisodeActionDialogs from '../components/EpisodeActionDialogs.vue'
 import EpisodeAssetsSidebar from '../components/EpisodeAssetsSidebar.vue'
-import EpisodeClipPromptPanel, { type ClipJobAlertInfo } from '../components/EpisodeClipPromptPanel.vue'
+import EpisodeClipPromptPanel from '../components/EpisodeClipPromptPanel.vue'
 import EpisodeClipReferences from '../components/EpisodeClipReferences.vue'
 import EpisodeClipStrip from '../components/EpisodeClipStrip.vue'
 import EpisodeJobBanners from '../components/EpisodeJobBanners.vue'
 import EpisodeToolbar from '../components/EpisodeToolbar.vue'
 import StudioBatchVideoDialog from '../components/StudioBatchVideoDialog.vue'
-import { useBatchJobTracker } from '../composables/useBatchJobTracker'
 import { useClipPromptSync } from '../composables/useClipPromptSync'
 import { useClipReferences } from '../composables/useClipReferences'
 import { useClipStoryboardGrid } from '../composables/useClipStoryboardGrid'
 import { useEpisodeLibraryActions } from '../composables/useEpisodeLibraryActions'
+import { useEpisodeStoryboardActions } from '../composables/useEpisodeStoryboardActions'
+import { useEpisodeVideoBatch } from '../composables/useEpisodeVideoBatch'
 import { useModelCatalog } from '../composables/useModelCatalog'
-import {
-  isClipDurationExceededByModel,
-  modelMaxDuration,
-  modelMinDuration,
-  resolveDefaultVideoModel,
-} from '../model-defaults'
 import { computeStoryboardLocks, formatElapsedSeconds } from '../storyboard-job-helpers'
 import { useStoryboardJobStore } from '../storyboard-job-store'
 import {
@@ -59,23 +35,11 @@ import {
   type StudioProject,
 } from '../studio-project'
 import type { StoryboardClip } from '../studio-storyboard'
-import { useStudioStore } from '../studio-store'
-
-interface VideoBatchMeta {
-  episodeNumber: number
-  modelId: string
-  resolution: '480p' | '720p' | '1080p'
-  ratio?: string
-  durationSeconds?: number
-}
 
 const props = defineProps<{ project: StudioProject }>()
 const route = useRoute()
 const router = useRouter()
-const auth = useAuthStore()
-const studio = useStudioStore()
 const storyboardJobs = useStoryboardJobStore()
-const ui = useUiStore()
 const { imageModels, videoModels, ensureLoaded: ensureModelCatalog } = useModelCatalog()
 
 const projectRef = computed(() => props.project)
@@ -104,14 +68,10 @@ const missingVideoCount = computed(() => clips.value.filter(({ videoUrl, backend
 const episodeNavItems = computed(() => buildEpisodeNavItems(props.project))
 const neighborEpisodes = computed(() => resolveNeighborEpisodes(number.value, totalEpisodes.value))
 
-const deleteOpen = ref(false)
 const pickerOpen = ref(false)
-const batchOpen = ref(false)
-const batchInitialIds = ref<string[]>([])
-const batchSubmitting = ref(false)
-const submittingClipId = ref<string | null>(null)
 const selectMode = ref(false)
 const checkedClipIds = ref<string[]>([])
+const submittingAction = ref(false)
 const reorderingClips = ref(false)
 const previewClip = ref<{ id: number; src: string; poster?: string; title?: string } | null>(null)
 const previewOpen = computed({
@@ -121,185 +81,9 @@ const previewOpen = computed({
   },
 })
 const refAudioEl = useTemplateRef<HTMLAudioElement>('refAudioEl')
-const submittingAction = ref(false)
-const clipToDelete = ref<number>()
-const selectedVideoModelId = ref('')
-const selectedResolution = ref<'480p' | '720p' | '1080p'>('720p')
-const selectedRatio = ref(props.project.creation.settings.ratio || '16:9')
-const selectedDuration = ref(10)
-const clipHistoryOpen = ref(false)
-const clipHistorySelecting = ref(false)
-const clipHistoryDeletingId = ref<string | null>(null)
-const dismissedClipJobIds = ref<Set<string>>(new Set())
-const regenOpen = ref(false)
-const regenScope = ref<'clip' | 'episode'>('clip')
-const regenRefreshRefs = ref(true)
-const regenFeedback = ref('')
-const addClipOpen = ref(false)
-const addClipFeedback = ref('')
-const addClipPosition = ref<'after' | 'end'>('after')
-const addClipDuration = ref(10)
-const addClipBusy = ref(false)
-let deleteTrigger: HTMLButtonElement | undefined
 const clipStrip = useTemplateRef<InstanceType<typeof EpisodeClipStrip>>('clipStrip')
 
-const videoModelNames = computed<Record<string, string>>(() => {
-  const map: Record<string, string> = {}
-  for (const model of videoModels.value) map[model.id] = model.displayName
-  return map
-})
-
-const currentVideoModel = computed(
-  () => videoModels.value.find((m) => m.id === selectedVideoModelId.value) ?? videoModels.value[0] ?? null,
-)
-
-function syncDefaultVideoModel(force = false) {
-  if (!videoModels.value.length) return
-  const currentValid =
-    !force
-    && selectedVideoModelId.value
-    && videoModels.value.some((m) => m.id === selectedVideoModelId.value)
-  if (currentValid) return
-  const projectCap = props.project.creation.settings.maxSegmentDuration ?? defaultSegmentDuration
-  const preferred = props.project.creation.settings.videoModelId
-  const resolved = resolveDefaultVideoModel(videoModels.value, projectCap, preferred)
-  if (resolved) selectedVideoModelId.value = resolved.id
-}
-
-onMounted(async () => {
-  await ensureModelCatalog()
-  syncDefaultVideoModel()
-})
-
-watch(
-  () => [
-    props.project.id,
-    props.project.creation.settings.videoModelId,
-    props.project.creation.settings.maxSegmentDuration,
-  ] as const,
-  () => {
-    syncDefaultVideoModel(true)
-  },
-)
-
-const episodeClipBackendIds = computed(
-  () => new Set(clips.value.map((c) => c.backendId).filter((id): id is string => Boolean(id))),
-)
-
-const activeVideoJobsByClipId = computed(() => {
-  const map = new Map<string, { id: string; status: string; progress: number; stepLabel: string }>()
-  for (const job of props.project.activeJobs ?? []) {
-    if (job.jobType === 'clip_video' && job.targetId && episodeClipBackendIds.value.has(job.targetId)) {
-      map.set(job.targetId, {
-        id: job.id,
-        status: job.status,
-        progress: job.progress,
-        stepLabel: job.stepLabel,
-      })
-    }
-  }
-  return map
-})
-
-const activeClipIds = computed(() => {
-  const ids = new Set<string>(activeVideoJobsByClipId.value.keys())
-  for (const item of clips.value) {
-    if (item.videoStatus === 'generating' && item.backendId) {
-      ids.add(item.backendId)
-    }
-  }
-  return ids
-})
-
-const hasActiveVideoJobs = computed(() => activeClipIds.value.size > 0)
-const activeClipCount = computed(() => activeClipIds.value.size)
-
-const {
-  tracker: batchTracker,
-  summary: batchSummary,
-  trackJobs: trackVideoBatchJobs,
-  startPolling: startBatchPolling,
-  failedReason: failedReasonForClipId,
-  dismiss: dismissBatchBanner,
-} = useBatchJobTracker<VideoBatchMeta>({
-  jobType: 'clip_video',
-  pollIntervalMs: 5000,
-  fallbackErrorMessage: '视频生成失败',
-  canPoll: () => Boolean(props.project.persisted),
-  activeCount: activeClipCount,
-  hasActiveJobs: hasActiveVideoJobs,
-  isInScope: (meta) => meta.episodeNumber === number.value,
-  fetchProjectDetail: () => getProjectDetail(props.project.id),
-  fetchJob: getJob,
-  onDetail: (detail) => {
-    studio.hydrateProjectDetail(detail)
-    void auth.refreshBalance()
-  },
-  isStillRunning: (detail) => {
-    const epClips = detail.storyboards[String(number.value)] ?? []
-    const epClipIds = new Set(epClips.map((c) => c.id))
-    return (
-      (detail.activeJobs ?? []).some(
-        (j) => j.jobType === 'clip_video' && j.targetId && epClipIds.has(j.targetId),
-      ) || epClips.some((c) => c.videoStatus === 'generating')
-    )
-  },
-  onBatchComplete: ({ okCount, failCount }) => {
-    ui.notify(
-      failCount > 0
-        ? `第 ${number.value} 集批量生视频结束：成功 ${okCount} 段，失败 ${failCount} 段（失败已自动退还积分）`
-        : `第 ${number.value} 集批量生视频完成：共生成 ${okCount} 段视频`,
-      failCount > 0 ? 'info' : 'success',
-    )
-  },
-})
-
-function isClipGenerating(item?: StoryboardClip) {
-  return Boolean(item?.backendId && activeClipIds.value.has(item.backendId))
-}
-
-function clipJobProgress(item: StoryboardClip): string {
-  if (!item.backendId) return '生成中'
-  const job = activeVideoJobsByClipId.value.get(item.backendId)
-  if (!job || job.status === 'queued') return '排队中'
-  if (job.progress > 0) return `${job.progress}%`
-  return '生成中'
-}
-
-function clipJobAlert(item?: StoryboardClip): ClipJobAlertInfo | null {
-  if (!item || isClipGenerating(item)) return null
-  const transient = failedReasonForClipId(item.backendId)
-  if (transient) {
-    return { status: 'failed', message: transient, jobId: item.lastJobId }
-  }
-  if (item.lastJobStatus === 'review' || item.lastJobStatus === 'failed') {
-    if (item.lastJobId && dismissedClipJobIds.value.has(item.lastJobId)) return null
-    return {
-      status: item.lastJobStatus,
-      message:
-        item.lastJobError
-        || (item.lastJobStatus === 'review'
-          ? '上游状态待后台核对，积分冻结中'
-          : '最近一次生视频失败，请重试'),
-      jobId: item.lastJobId,
-    }
-  }
-  return null
-}
-
-function dismissClipJobAlert(jobId?: string) {
-  if (!jobId) return
-  const next = new Set(dismissedClipJobIds.value)
-  next.add(jobId)
-  dismissedClipJobIds.value = next
-}
-
-function clipFailedReason(item: StoryboardClip): string {
-  return clipJobAlert(item)?.message ?? ''
-}
-
 const episodeJob = computed(() => storyboardJobs.getEpisodeJob(props.project.id, number.value))
-
 const locks = computed(() =>
   computeStoryboardLocks({
     episodeNumber: number.value,
@@ -309,10 +93,55 @@ const locks = computed(() =>
     reordering: reorderingClips.value,
   }),
 )
-
 const checkedSet = computed(() => new Set(checkedClipIds.value))
 
-// Placeholder ref updated after grid composable binds; avoids circular init between prompt sync and grid lock.
+let flushPromptSaveFn: () => Promise<void> = async () => {}
+let isCurrentClipLockedFn: () => boolean = () => false
+
+const {
+  batchOpen,
+  batchInitialIds,
+  batchSubmitting,
+  submittingClipId,
+  selectedVideoModelId,
+  selectedResolution,
+  selectedRatio,
+  selectedDuration,
+  videoModelNames,
+  currentVideoModel,
+  activeClipIds,
+  hasActiveVideoJobs,
+  batchSummary,
+  dismissBatchBanner,
+  isClipGenerating,
+  clipJobProgress,
+  clipJobAlert,
+  dismissClipJobAlert,
+  clipFailedReason,
+  estimatedVideoQuote,
+  durationMismatch,
+  recommendedLongVideoModel,
+  switchToLongVideoModel,
+  openBatchDialog,
+  submitBatchClipVideos,
+  retryFailedBatchClips,
+  generateClipVideo,
+} = useEpisodeVideoBatch({
+  project: projectRef,
+  episodeNumber: number,
+  clips,
+  clip,
+  videoModels,
+  ensureModelCatalog,
+  isEpisodeActionsLocked: () => locks.value.episodeActionsLocked,
+  isCurrentClipLocked: () => isCurrentClipLockedFn(),
+  flushPromptSave: () => flushPromptSaveFn(),
+  onAfterBatchSubmitted: () => {
+    selectMode.value = false
+    checkedClipIds.value = []
+  },
+})
+
 const gridGeneratingRef = computed(() => grid.isCurrentClipGridGenerating.value)
 
 const currentClipLocked = computed(() =>
@@ -323,6 +152,7 @@ const currentClipLocked = computed(() =>
     || locks.value.isClipLocked(clip.value?.backendId),
   ),
 )
+isCurrentClipLockedFn = () => currentClipLocked.value
 
 const { flushPromptSave, updatePrompt, commitClipDuration } = useClipPromptSync({
   project: projectRef,
@@ -331,6 +161,7 @@ const { flushPromptSave, updatePrompt, commitClipDuration } = useClipPromptSync(
   currentClipLocked,
   isClipGenerating,
 })
+flushPromptSaveFn = flushPromptSave
 
 const {
   assetGroups,
@@ -385,6 +216,63 @@ const {
   checkedSet,
 })
 
+const canCompose = computed(
+  () =>
+    clips.value.length > 0
+    && readyCount.value === clips.value.length
+    && !locks.value.episodeActionsLocked
+    && !hasActiveVideoJobs.value,
+)
+
+const {
+  deleteOpen,
+  clipToDelete,
+  clipHistoryOpen,
+  clipHistorySelecting,
+  clipHistoryDeletingId,
+  regenOpen,
+  regenScope,
+  regenRefreshRefs,
+  regenFeedback,
+  addClipOpen,
+  addClipFeedback,
+  addClipPosition,
+  addClipDuration,
+  addClipBusy,
+  addClipMaxDuration,
+  addClipDurationPresets,
+  resetEpisodeDialogs,
+  handleSelectClipHistory,
+  handleDeleteClipHistory,
+  moveClipOrder,
+  openRegenDialog,
+  generateFromScript,
+  submitRegenDialog,
+  composeEpisode,
+  addClip,
+  createBlankClipFromDialog,
+  submitAiAddClip,
+  confirmClipDeletion,
+  deleteClip,
+} = useEpisodeStoryboardActions({
+  project: projectRef,
+  episodeNumber: number,
+  cap,
+  clips,
+  clip,
+  selectedId,
+  selectedDuration,
+  submittingAction,
+  reorderingClips,
+  locks,
+  hasActiveVideoJobs,
+  canCompose,
+  isClipGenerating,
+  flushPromptSave,
+  scrollToEnd: () => clipStrip.value?.scrollToEnd(),
+  focusSelectedOrAdd: () => clipStrip.value?.focusSelectedOrAdd(),
+})
+
 const episodeJobTitle = computed(() => {
   const action = episodeJob.value?.action
   if (action === 'compose') return `正在合成第 ${number.value} 集完整视频`
@@ -394,88 +282,18 @@ const episodeJobTitle = computed(() => {
 })
 
 const nowMs = useElapsedTicker(() => episodeJob.value?.status === 'running')
-
 const elapsedLabel = computed(() =>
   episodeJob.value?.status === 'running'
     ? formatElapsedSeconds(Math.floor((nowMs.value - episodeJob.value.startedAt) / 1000))
     : '',
 )
 
-const canCompose = computed(
-  () =>
-    clips.value.length > 0
-    && readyCount.value === clips.value.length
-    && !locks.value.episodeActionsLocked
-    && !hasActiveVideoJobs.value,
-)
-
-const estimatedVideoQuote = computed(() => {
-  const dur = selectedDuration.value || clip.value?.durationSeconds || 10
-  const model = currentVideoModel.value
-  const price = model?.videoPrices.find((p) => p.ruleKey === selectedResolution.value)
-    ?? model?.videoPrices.find((p) => p.ruleKey === 'default')
-  if (!price) return null
-  const unitPrice = Number(price.creditPrice)
-  if (!Number.isFinite(unitPrice)) return null
-  const unitVal = Number(unitPrice.toFixed(2))
-  const totalVal = Number((price.unit === 'second' ? unitPrice * dur : unitPrice).toFixed(2))
-  const hint = price.unit === 'second'
-    ? `按秒计费：${unitVal} 积分/秒 × ${dur}s = ${totalVal} 积分`
-    : `按条计费：${totalVal} 积分/条`
-  return {
-    amount: String(totalVal),
-    unitHint: price.unit === 'second' ? `${unitVal}/秒` : '',
-    hint,
-  }
-})
-
-const durationMismatch = computed(() =>
-  isClipDurationExceededByModel(clip.value?.durationSeconds, currentVideoModel.value),
-)
-
-const recommendedLongVideoModel = computed(() => {
-  const targetDur = clip.value?.durationSeconds ?? 30
-  const candidate = resolveDefaultVideoModel(
-    videoModels.value,
-    30,
-    props.project.creation.settings.videoModelId,
-  )
-  if (!candidate || modelMaxDuration(candidate) < targetDur) return null
-  return candidate
-})
-
-function switchToLongVideoModel() {
-  if (!recommendedLongVideoModel.value) return
-  selectedVideoModelId.value = recommendedLongVideoModel.value.id
-}
-
-watch(
-  () => [clip.value?.id, clip.value?.durationSeconds, currentVideoModel.value?.id] as const,
-  ([, dur]) => {
-    if (!dur) return
-    const minD = modelMinDuration(currentVideoModel.value)
-    const maxD = modelMaxDuration(currentVideoModel.value)
-    selectedDuration.value = dur > maxD ? dur : Math.max(dur, minD)
-  },
-  { immediate: true },
-)
-
-watch(
-  () => props.project.creation.settings.ratio,
-  (ratio) => {
-    if (ratio) selectedRatio.value = ratio
-  },
-)
-
 watch(number, () => {
   selectedId.value = undefined
-  deleteOpen.value = false
   pickerOpen.value = false
   batchOpen.value = false
-  regenOpen.value = false
-  addClipOpen.value = false
   grid.gridDialogOpen.value = false
-  clipHistoryOpen.value = false
+  resetEpisodeDialogs()
   selectMode.value = false
   checkedClipIds.value = []
   previewClip.value = null
@@ -547,107 +365,6 @@ function openRefVideoPreview(url: string, previewTitle: string) {
   previewClip.value = { id: 0, src: url, title: previewTitle }
 }
 
-watch(deleteOpen, (open) => {
-  if (open) return
-  const trigger = deleteTrigger
-  deleteTrigger = undefined
-  requestAnimationFrame(() => {
-    if (trigger?.isConnected) {
-      trigger.focus({ preventScroll: true })
-    } else {
-      clipStrip.value?.focusSelectedOrAdd()
-    }
-  })
-})
-
-async function handleSelectClipHistory(item: MediaHistoryItem) {
-  const target = clip.value
-  if (!target?.backendId || clipHistorySelecting.value) return
-  clipHistorySelecting.value = true
-  try {
-    const updated = await selectClipVideoHistoryApi(props.project.id, number.value, target.backendId, item.id)
-    studio.applyPersistedClip(props.project.id, number.value, updated)
-    clipHistoryOpen.value = false
-    ui.notify(`已将片段 ${target.id} 切换为所选历史视频`, 'success')
-  } catch (error) {
-    ui.notify(apiErrorMessage(error), 'error')
-  } finally {
-    clipHistorySelecting.value = false
-  }
-}
-
-async function handleDeleteClipHistory(item: MediaHistoryItem) {
-  const target = clip.value
-  if (!target?.backendId || clipHistoryDeletingId.value) return
-  clipHistoryDeletingId.value = item.id
-  try {
-    const updated = await deleteClipVideoHistoryApi(props.project.id, number.value, target.backendId, item.id)
-    studio.applyPersistedClip(props.project.id, number.value, updated)
-    ui.notify('已移除该条历史记录', 'info')
-  } catch (error) {
-    ui.notify(apiErrorMessage(error), 'error')
-  } finally {
-    clipHistoryDeletingId.value = null
-  }
-}
-
-async function moveClipOrder(fromIndex: number, toIndex: number) {
-  if (
-    locks.value.structureLocked
-    || reorderingClips.value
-    || fromIndex < 0
-    || toIndex < 0
-    || fromIndex >= clips.value.length
-    || toIndex >= clips.value.length
-    || fromIndex === toIndex
-  ) {
-    return
-  }
-
-  if (!props.project.persisted) {
-    if (studio.reorderClips(props.project.id, number.value, fromIndex, toIndex)) {
-      selectedId.value = toIndex + 1
-    }
-    return
-  }
-
-  const ordered = [...clips.value]
-  const [moved] = ordered.splice(fromIndex, 1)
-  if (!moved) return
-  ordered.splice(toIndex, 0, moved)
-  const clipIds = ordered.map((item) => item.backendId).filter((id): id is string => Boolean(id))
-  if (clipIds.length !== ordered.length) return
-
-  reorderingClips.value = true
-  try {
-    await flushPromptSave()
-    await reorderClipsApi(props.project.id, number.value, clipIds)
-    const detail = await getProjectDetail(props.project.id)
-    studio.hydrateProjectDetail(detail)
-    selectedId.value = toIndex + 1
-  } catch (error) {
-    ui.notify(apiErrorMessage(error), 'error')
-  } finally {
-    reorderingClips.value = false
-  }
-}
-
-async function openBatchDialog(presetIds: string[] = []) {
-  if (locks.value.episodeActionsLocked) return
-  if (!props.project.persisted) {
-    ui.notify('示例项目暂不支持批量生视频', 'info')
-    return
-  }
-  try {
-    await flushPromptSave()
-  } catch (error) {
-    ui.notify(apiErrorMessage(error), 'error')
-    return
-  }
-  batchInitialIds.value = presetIds
-  batchOpen.value = true
-}
-
 function toggleSelectMode() {
   selectMode.value = !selectMode.value
   if (!selectMode.value) checkedClipIds.value = []
@@ -666,386 +383,6 @@ function toggleClipCheck(item: StoryboardClip) {
 function openBatchFromSelection() {
   if (!checkedClipIds.value.length) return
   void openBatchDialog([...checkedClipIds.value])
-}
-
-async function submitBatchClipVideos(payload: {
-  clipIds: string[]
-  modelId: string
-  resolution: '480p' | '720p' | '1080p'
-  ratio?: string
-  durationSeconds?: number
-}) {
-  if (batchSubmitting.value) return
-  batchSubmitting.value = true
-  try {
-    await flushPromptSave()
-    const res = await startBatchGenerateClipVideos(props.project.id, number.value, payload)
-    batchOpen.value = false
-    selectMode.value = false
-    checkedClipIds.value = []
-
-    trackVideoBatchJobs(res.jobs, {
-      episodeNumber: number.value,
-      modelId: payload.modelId,
-      resolution: payload.resolution,
-      ratio: payload.ratio,
-      durationSeconds: payload.durationSeconds,
-    })
-
-    const detail = await getProjectDetail(props.project.id)
-    studio.hydrateProjectDetail(detail)
-    void auth.refreshBalance()
-    startBatchPolling()
-
-    const skipHint = res.skipped.length ? `，已跳过 ${res.skipped.length} 段` : ''
-    ui.notify(
-      `已提交 ${res.acceptedCount} 段批量生视频（共 ${res.totalDurationSeconds}s，预冻结 ${Number(Number(res.totalFrozenCredits).toFixed(2))} 积分${skipHint}），后台并发渲染中`,
-      'success',
-    )
-  } catch (error) {
-    ui.notify(apiErrorMessage(error), 'error')
-  } finally {
-    batchSubmitting.value = false
-  }
-}
-
-function retryFailedBatchClips() {
-  const tracker = batchTracker.value
-  if (!tracker) return
-  const ids = Object.keys(tracker.failedById)
-  if (!ids.length) return
-  void submitBatchClipVideos({
-    clipIds: ids,
-    modelId: tracker.meta.modelId,
-    resolution: tracker.meta.resolution,
-    ratio: tracker.meta.ratio,
-    durationSeconds: tracker.meta.durationSeconds,
-  })
-}
-
-const addClipMaxDuration = computed(() => Math.max(4, Math.min(30, cap.value)))
-const addClipDurationPresets = computed(() =>
-  addClipMaxDuration.value >= 30 ? [5, 10, 15, 20, 25, 30] : [5, 8, 10, 12, 15],
-)
-
-async function openRegenDialog() {
-  if (submittingAction.value || locks.value.episodeActionsLocked || hasActiveVideoJobs.value) return
-  if (!props.project.scriptResult) {
-    ui.notify('当前项目尚未生成结构化剧本，请先返回剧本页生成剧本', 'info')
-    return
-  }
-  if (!props.project.assetResult) {
-    ui.notify('请先在资产生成页生成资产', 'info')
-    return
-  }
-  try {
-    await flushPromptSave()
-  } catch (error) {
-    ui.notify(apiErrorMessage(error), 'error')
-    return
-  }
-  regenScope.value = clip.value?.backendId ? 'clip' : 'episode'
-  regenRefreshRefs.value = true
-  regenFeedback.value = ''
-  regenOpen.value = true
-}
-
-async function generateFromScript(feedback = '') {
-  const { scriptResult, assetResult } = props.project
-  if (!scriptResult) {
-    ui.notify('当前项目尚未生成结构化剧本，请先返回剧本页生成剧本', 'info')
-    return
-  }
-  if (!assetResult) {
-    ui.notify('请先在资产生成页生成资产', 'info')
-    return
-  }
-  if (submittingAction.value || locks.value.episodeActionsLocked) return
-
-  const episodeNumber = number.value
-  const cleanFeedback = feedback.trim()
-  submittingAction.value = true
-  try {
-    await flushPromptSave()
-    const accepted = await startGenerateStoryboard(
-      props.project.id,
-      episodeNumber,
-      cleanFeedback ? { feedback: cleanFeedback } : undefined,
-    )
-    storyboardJobs.trackStoryboardJob(props.project.id, accepted.job, {
-      episodeNumber,
-      onCompleted: () => {
-        if (number.value === episodeNumber) {
-          selectedId.value = undefined
-        }
-      },
-    })
-    ui.notify(`第 ${episodeNumber} 集分镜已在后台开始拆解，首批片段落库后将实时呈现`, 'info')
-  } catch (error) {
-    ui.notify(apiErrorMessage(error), 'error')
-  } finally {
-    submittingAction.value = false
-  }
-}
-
-async function submitRegenDialog() {
-  if (submittingAction.value || locks.value.episodeActionsLocked) return
-  const feedback = regenFeedback.value.trim()
-  if (regenScope.value === 'episode') {
-    regenOpen.value = false
-    await generateFromScript(feedback)
-    return
-  }
-  const activeClip = clip.value
-  if (!activeClip?.backendId) {
-    regenOpen.value = false
-    await generateFromScript(feedback)
-    return
-  }
-  const episodeNumber = number.value
-  const clipBackendId = activeClip.backendId
-  const clipNumber = activeClip.id
-  const refreshReferences = regenRefreshRefs.value
-  regenOpen.value = false
-
-  submittingAction.value = true
-  try {
-    await flushPromptSave()
-    const accepted = await startRegenerateClipStoryboard(props.project.id, clipBackendId, {
-      feedback,
-      refreshReferences,
-    })
-    storyboardJobs.trackStoryboardJob(props.project.id, accepted.job, {
-      episodeNumber,
-      onCompleted: () => {
-        if (number.value === episodeNumber) {
-          selectedId.value = clipNumber
-        }
-      },
-    })
-    ui.notify(`片段 ${clipNumber} 分镜正在后台重生成，可继续浏览其他片段或分集`, 'info')
-  } catch (error) {
-    ui.notify(apiErrorMessage(error), 'error')
-  } finally {
-    submittingAction.value = false
-  }
-}
-
-async function generateClipVideo() {
-  const activeClip = clip.value
-  if (!activeClip || !props.project.persisted || !activeClip.backendId) {
-    ui.notify('示例项目暂不支持真实视频生成', 'info')
-    return
-  }
-  if (
-    locks.value.episodeActionsLocked
-    || currentClipLocked.value
-    || !activeClip.prompt.trim()
-    || submittingClipId.value === activeClip.backendId
-    || isClipGenerating(activeClip)
-  ) {
-    return
-  }
-
-  if (durationMismatch.value.exceeded) {
-    ui.notify(
-      `当前片段 ${activeClip.durationSeconds} 秒超出所选模型上限 ${durationMismatch.value.maxDuration} 秒，请先切换支持 30 秒的模型或调短片段时长`,
-      'error',
-    )
-    return
-  }
-  const clipIndex = activeClip.id
-  const backendClipId = activeClip.backendId
-  const isRedraw = Boolean(activeClip.videoUrl)
-  const modelId = currentVideoModel.value?.id
-  if (!modelId) {
-    ui.notify('视频模型目录尚未加载完成，请稍后重试', 'error')
-    void ensureModelCatalog()
-    return
-  }
-  const resolution = selectedResolution.value
-  const ratio = selectedRatio.value
-  const durationSeconds = selectedDuration.value
-  submittingClipId.value = backendClipId
-
-  try {
-    await flushPromptSave()
-    const accepted = await startGenerateClipVideo(props.project.id, backendClipId, {
-      modelId,
-      resolution,
-      ratio,
-      durationSeconds,
-    })
-    trackVideoBatchJobs([accepted.job], {
-      episodeNumber: number.value,
-      modelId,
-      resolution,
-      ratio,
-      durationSeconds,
-    })
-
-    const detail = await getProjectDetail(props.project.id)
-    studio.hydrateProjectDetail(detail)
-    void auth.refreshBalance()
-    startBatchPolling()
-
-    ui.notify(`已提交片段 ${clipIndex} ${isRedraw ? '重新生成' : '视频生成'}任务，后台渲染中`, 'success')
-  } catch (error) {
-    ui.notify(apiErrorMessage(error), 'error')
-  } finally {
-    if (submittingClipId.value === backendClipId) submittingClipId.value = null
-  }
-}
-
-async function composeEpisode() {
-  if (!props.project.persisted || !canCompose.value || submittingAction.value) return
-  const epNum = number.value
-  submittingAction.value = true
-  try {
-    await flushPromptSave()
-    const accepted = await startComposeEpisode(props.project.id, epNum)
-    storyboardJobs.trackStoryboardJob(props.project.id, accepted.job, {
-      episodeNumber: epNum,
-    })
-    ui.notify(`第 ${epNum} 集视频已在后台开始合成（免费 0 积分），完成后自动更新成片入口`, 'info')
-  } catch (error) {
-    ui.notify(apiErrorMessage(error), 'error')
-  } finally {
-    submittingAction.value = false
-  }
-}
-
-async function addClip() {
-  if (locks.value.structureLocked) return
-  if (!props.project.persisted) {
-    const id = studio.appendClip(props.project.id, number.value)
-    if (id === undefined) return
-    selectedId.value = id
-    await nextTick()
-    clipStrip.value?.scrollToEnd()
-    return
-  }
-  try {
-    await flushPromptSave()
-  } catch (error) {
-    ui.notify(apiErrorMessage(error), 'error')
-    return
-  }
-  addClipFeedback.value = ''
-  addClipPosition.value = clip.value?.backendId ? 'after' : 'end'
-  addClipDuration.value = Math.min(addClipMaxDuration.value, Math.max(4, selectedDuration.value || 10))
-  addClipOpen.value = true
-}
-
-function clampAddClipDuration(raw: number): number {
-  const parsed = Number.isFinite(raw) ? Math.round(raw) : 10
-  return Math.min(addClipMaxDuration.value, Math.max(4, parsed))
-}
-
-async function createBlankClipFromDialog() {
-  if (addClipBusy.value || locks.value.structureLocked) return
-  addClipBusy.value = true
-  const durationSeconds = clampAddClipDuration(addClipDuration.value)
-  const insertAfterClipId =
-    addClipPosition.value === 'after' && clip.value?.backendId ? clip.value.backendId : undefined
-  try {
-    const created = await createClipApi(
-      props.project.id,
-      number.value,
-      durationSeconds,
-      '',
-      insertAfterClipId,
-    )
-    addClipOpen.value = false
-    const detail = await getProjectDetail(props.project.id)
-    studio.hydrateProjectDetail(detail)
-    selectedId.value = created.clipIndex
-    if (!insertAfterClipId) {
-      await nextTick()
-      clipStrip.value?.scrollToEnd()
-    }
-    ui.notify(`已新增空白片段 ${created.clipIndex}`, 'success')
-  } catch (error) {
-    ui.notify(apiErrorMessage(error), 'error')
-  } finally {
-    addClipBusy.value = false
-  }
-}
-
-async function submitAiAddClip() {
-  if (submittingAction.value || locks.value.episodeActionsLocked || addClipBusy.value) return
-  if (!props.project.assetResult) {
-    ui.notify('请先在资产生成页生成资产后再使用 AI 新增片段', 'info')
-    return
-  }
-  const episodeNumber = number.value
-  const durationSeconds = clampAddClipDuration(addClipDuration.value)
-  const feedback = addClipFeedback.value.trim()
-  const insertAfterClipId =
-    addClipPosition.value === 'after' && clip.value?.backendId ? clip.value.backendId : undefined
-  addClipOpen.value = false
-
-  submittingAction.value = true
-  try {
-    await flushPromptSave()
-    const accepted = await startGenerateNewClip(props.project.id, episodeNumber, {
-      durationSeconds,
-      feedback,
-      insertAfterClipId,
-    })
-    storyboardJobs.trackStoryboardJob(props.project.id, accepted.job, {
-      episodeNumber,
-      onCompleted: async (_detail, finalJob) => {
-        if (number.value !== episodeNumber) return
-        const createdIndex = Number(finalJob.resultPayload?.clipIndex)
-        if (Number.isInteger(createdIndex) && createdIndex >= 1) {
-          selectedId.value = createdIndex
-        }
-        if (!insertAfterClipId) {
-          await nextTick()
-          clipStrip.value?.scrollToEnd()
-        }
-      },
-    })
-    ui.notify(`第 ${episodeNumber} 集新片段正在后台生成，完成后将自动插入`, 'info')
-  } catch (error) {
-    ui.notify(apiErrorMessage(error), 'error')
-  } finally {
-    submittingAction.value = false
-  }
-}
-
-function confirmClipDeletion(id: number, event: MouseEvent) {
-  const target = clips.value.find((item) => item.id === id)
-  if (locks.value.structureLocked || isClipGenerating(target)) return
-  clipToDelete.value = id
-  deleteTrigger = event.currentTarget as HTMLButtonElement
-  deleteOpen.value = true
-}
-
-async function deleteClip() {
-  if (locks.value.structureLocked) return
-  const id = clipToDelete.value
-  if (id === undefined) return
-  const index = clips.value.findIndex((item) => item.id === id)
-  const target = clips.value[index]
-  const wasSelected = clip.value?.id === id
-
-  if (props.project.persisted && target?.backendId) {
-    try {
-      await deleteClipApi(props.project.id, target.backendId)
-      const detail = await getProjectDetail(props.project.id)
-      studio.hydrateProjectDetail(detail)
-      if (wasSelected) {
-        selectedId.value = (clips.value[index] ?? clips.value[index - 1])?.id
-      }
-    } catch (error) {
-      ui.notify(apiErrorMessage(error), 'error')
-    }
-  } else if (studio.removeClip(props.project.id, number.value, id) && wasSelected) {
-    selectedId.value = (clips.value[index] ?? clips.value[index - 1])?.id
-  }
-  deleteOpen.value = false
 }
 </script>
 
