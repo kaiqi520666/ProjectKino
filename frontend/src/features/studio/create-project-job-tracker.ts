@@ -141,15 +141,20 @@ export function createProjectJobTracker<TSnapshot extends TrackedJobBaseSnapshot
   function track(params: TrackProjectJobParams<TSnapshot>): void {
     const { key, projectId, job, initialSnapshot, onCompleted, onProgress, onSucceeded, onFinally } = params
 
-    if (onCompleted) {
-      const list = completionHandlers.get(job.id) ?? []
-      list.push(onCompleted)
-      completionHandlers.set(job.id, list)
-    }
-
     const existing = jobsByKey.value[key]
     if (activeControllers.has(job.id) && existing?.jobId === job.id) {
+      if (onCompleted) {
+        const list = completionHandlers.get(job.id) ?? []
+        if (!list.includes(onCompleted)) {
+          list.push(onCompleted)
+          completionHandlers.set(job.id, list)
+        }
+      }
       return
+    }
+
+    if (onCompleted) {
+      completionHandlers.set(job.id, [onCompleted])
     }
 
     const controller = new AbortController()
@@ -213,13 +218,13 @@ export function createProjectJobTracker<TSnapshot extends TrackedJobBaseSnapshot
         const message = apiErrorMessage(error)
         const current = jobsByKey.value[key]
         if (!current || current.jobId === job.id) {
+          const failedSnapshot: TSnapshot = Object.assign({}, current ?? initialSnapshot, {
+            status: 'failed' as const,
+            errorMessage: message,
+          })
           jobsByKey.value = {
             ...jobsByKey.value,
-            [key]: {
-              ...(current ?? initialSnapshot),
-              status: 'failed',
-              errorMessage: message,
-            } as TSnapshot,
+            [key]: failedSnapshot,
           }
         }
         ui.notify(message, 'error')

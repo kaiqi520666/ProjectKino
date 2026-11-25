@@ -20,26 +20,52 @@ import ScriptJobStatusBanner from '../components/ScriptJobStatusBanner.vue'
 import ScriptOutlinePreview from '../components/ScriptOutlinePreview.vue'
 import StructuredScriptEditor from '../components/StructuredScriptEditor.vue'
 import StudioEpisodeList from '../components/StudioEpisodeList.vue'
-import { useScriptActions } from '../composables/useScriptActions'
+import { useScriptEditor } from '../composables/useScriptEditor'
+import { useScriptJobStatus } from '../composables/useScriptJobStatus'
+import { useScriptRegen } from '../composables/useScriptRegen'
 import type { StudioProject } from '../studio-project'
 
 const props = defineProps<{ project: StudioProject }>()
 const projectRef = computed(() => props.project)
 const editFormId = useId()
 const regenFormId = useId()
+const number = ref(1)
 const episodeList = ref<HTMLElement>()
 
+const status = useScriptJobStatus({ project: projectRef, episodeNumber: number })
+
+let canLeaveEditor = () => true
+let clearEditorDraft = () => {}
+
+const regen = useScriptRegen({
+  project: projectRef,
+  episodeNumber: number,
+  episodeList,
+  outline: status.outline,
+  total: status.total,
+  missingEpisodeCount: status.missingEpisodeCount,
+  hasBackendScript: status.hasBackendScript,
+  scriptJobRunning: status.scriptJobRunning,
+  canLeave: () => canLeaveEditor(),
+  clearEditDraft: () => clearEditorDraft(),
+})
+
+const editor = useScriptEditor({
+  project: projectRef,
+  episodeNumber: number,
+  episode: status.episode,
+  backendEpisode: status.backendEpisode,
+  outline: status.outline,
+  scriptJobRunning: status.scriptJobRunning,
+  busy: regen.busy,
+})
+canLeaveEditor = editor.canLeave
+clearEditorDraft = editor.clearEditDraft
+
 const {
-  number,
-  draft,
-  structuredDraft,
-  regenMode,
-  regenFeedback,
-  submittingJob,
   activeJob,
   scriptJobRunning,
   scriptJobFailed,
-  busy,
   outline,
   total,
   completedEpisodeCount,
@@ -53,36 +79,45 @@ const {
   missingEpisodeCount,
   episodeLabel,
   displayEpisodeTitle,
+  hasBackendScript,
+  showEpisodeStatusIcons,
+  isCurrentEpisodeRewriting,
+  sidebarEpisodeTitle,
+  episodeStatus,
+  episodeStatusLabel,
+  dismissJobError,
+} = status
+
+const {
+  draft,
+  structuredDraft,
   isStructuredEditing,
   structuredError,
   estimatedSeconds,
   dirty,
   wordCount,
-  hasBackendScript,
-  showEpisodeStatusIcons,
+  clearEditDraft,
+  startEdit,
+  selectEpisode,
+  save,
+} = editor
+
+const {
+  regenMode,
+  regenFeedback,
+  submittingJob,
+  busy,
   canRegenerateStory,
   canRewriteEpisode,
-  isCurrentEpisodeRewriting,
   regenOpen,
   regenTitle,
   regenDescription,
   regenWarning,
-  sidebarEpisodeTitle,
-  episodeStatus,
-  episodeStatusLabel,
-  clearEditDraft,
-  startEdit,
-  selectEpisode,
-  addEpisode,
-  save,
   openRegen,
+  addEpisode,
   submitRegen,
   resumeMissingEpisodes,
-  dismissJobError,
-} = useScriptActions({
-  project: projectRef,
-  episodeList,
-})
+} = regen
 </script>
 
 <template>

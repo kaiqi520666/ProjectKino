@@ -1,18 +1,23 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { renderSanitizedMarkdown } from '@/lib/markdown'
+import { renderSanitizedMarkdown, renderSanitizedMarkdownSync } from '@/lib/markdown'
 
 const props = defineProps<{
   content: string
 }>()
 
-const renderedHtml = ref('')
+const renderedHtml = ref(renderSanitizedMarkdownSync(props.content ?? '') ?? '')
 let renderSeq = 0
 
 watch(
   () => props.content,
   async (val) => {
     const seq = ++renderSeq
+    const syncHtml = renderSanitizedMarkdownSync(val ?? '')
+    if (syncHtml !== null) {
+      renderedHtml.value = syncHtml
+      return
+    }
     const html = await renderSanitizedMarkdown(val ?? '')
     if (seq === renderSeq) {
       renderedHtml.value = html

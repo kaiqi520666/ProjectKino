@@ -271,7 +271,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="admin-section admin-page-shell">
+  <section class="admin-section">
     <WorkspacePageHeader title="轮播图">
       <template #icon><GalleryHorizontal :size="19" :stroke-width="1.7" /></template>
       <template #actions>

@@ -16,12 +16,14 @@ const NON_RETRYABLE_CODES = new Set([
 export class JobFailureError extends Error {
   code?: string
   retryable: boolean
+  status?: JobOut['status']
 
-  constructor(message: string, code?: string, retryable = true) {
+  constructor(message: string, code?: string, retryable = true, status?: JobOut['status']) {
     super(message)
     this.name = 'JobFailureError'
     this.code = code
     this.retryable = retryable
+    this.status = status
   }
 }
 
@@ -70,7 +72,12 @@ function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
 export function finalizeJob(job: JobOut): JobOut {
   if (job.status === 'succeeded') return job
   const retryable = !job.errorCode || !NON_RETRYABLE_CODES.has(job.errorCode)
-  throw new JobFailureError(job.errorMessage || '生成任务失败，请稍后重试', job.errorCode ?? undefined, retryable)
+  throw new JobFailureError(
+    job.errorMessage || '生成任务失败，请稍后重试',
+    job.errorCode ?? undefined,
+    retryable,
+    job.status,
+  )
 }
 
 /**

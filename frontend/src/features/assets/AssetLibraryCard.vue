@@ -11,7 +11,7 @@ import {
   Trash2,
 } from 'lucide-vue-next'
 import type { AssetLibraryItem } from './asset-library-types'
-import { PROJECT_KIND_ICONS } from './useAssetLibrary'
+import { PROJECT_KIND_ICONS } from './useAssetLibraryFilter'
 
 defineProps<{
   item: AssetLibraryItem

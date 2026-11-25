@@ -371,7 +371,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="admin-section admin-page-shell">
+  <section class="admin-section">
     <WorkspacePageHeader title="兑换码">
       <template #icon><Ticket :size="19" :stroke-width="1.7" /></template>
       <template #actions>

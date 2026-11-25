@@ -14,7 +14,9 @@ import type {
   AssetMediaKind,
 } from './asset-library-types'
 import AssetLibraryCard from './AssetLibraryCard.vue'
-import { useAssetLibrary } from './useAssetLibrary'
+import { useAssetLibraryFilter } from './useAssetLibraryFilter'
+import { useAssetLibraryMedia } from './useAssetLibraryMedia'
+import { useAssetLibrarySelection } from './useAssetLibrarySelection'
 
 const props = withDefaults(
   defineProps<{
@@ -62,44 +64,78 @@ const {
   userAssets,
   hasProjectSource,
   source,
+  personalKindFilter,
+  keyword,
+  allowedKindSet,
+  uploadableKinds,
+  acceptAttr,
+  uploadTypeCaption,
   sourceOptions,
   sourceModel,
   projectKindOptions,
   projectKindModel,
   personalKindOptions,
   personalKindModel,
-  keyword,
-  dragOver,
-  deletingId,
-  pendingDeleteId,
+  allPersonalItems,
+  allLookupItems,
+  visibleItems,
+  resetFilters,
+} = useAssetLibraryFilter(props)
+
+let removeSelectedByIdFn: (id: string) => void = () => {}
+
+const {
   playingAudioId,
   previewItem,
   previewOpen,
-  uploadableKinds,
-  acceptAttr,
-  uploadTypeCaption,
-  visibleItems,
+  deletingId,
+  pendingDeleteId,
+  stopAudio,
+  toggleAudio,
+  openPreview,
+  requestDelete,
+  resetMediaState,
+} = useAssetLibraryMedia({
+  audioPlayer,
+  onDeleted: (id) => removeSelectedByIdFn(id),
+})
+
+const {
+  dragOver,
   selectedSummaryText,
   isItemDisabled,
   disabledTag,
   selectedOrder,
-  stopAudio,
-  resetState,
-  toggleAudio,
-  openPreview,
+  syncInitialSelection,
+  removeSelectedById,
   handleCardClick,
-  requestDelete,
   triggerFilePick,
   onFileInputChange,
   onDropFiles,
   confirmSelection,
-} = useAssetLibrary({
+} = useAssetLibrarySelection({
   props,
   fileInput,
-  audioPlayer,
+  source,
+  personalKindFilter,
+  allowedKindSet,
+  uploadableKinds,
+  allPersonalItems,
+  allLookupItems,
+  stopAudio,
+  toggleAudio,
+  openPreview,
   onSelect: (item) => emit('select', item),
   onConfirm: (items) => emit('confirm', items),
 })
+removeSelectedByIdFn = removeSelectedById
+
+function resetState() {
+  resetMediaState()
+  resetFilters()
+  syncInitialSelection()
+  void userAssets.ensureLoaded().catch(() => {})
+}
 
 defineExpose({ resetState, stopAudio })
 </script>

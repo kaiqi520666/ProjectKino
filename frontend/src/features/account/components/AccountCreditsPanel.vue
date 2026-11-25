@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import {
   ArrowDownLeft,
   ArrowLeftRight,
@@ -16,6 +16,7 @@ import {
 } from 'lucide-vue-next'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiDateRangePicker from '@/components/ui/UiDateRangePicker.vue'
+import { createDateRangePreset, type DateRangeValue } from '@/components/ui/date-range'
 import UiInput from '@/components/ui/UiInput.vue'
 import UiSegmented, { type UiSegmentedOption } from '@/components/ui/UiSegmented.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
@@ -26,32 +27,19 @@ import type {
   CreditLedgerOperation,
   EnrichedCreditLedgerItem,
 } from '../credits-api'
-import { useAccountCredits, type CreditViewMode } from '../useAccountCredits'
+import { useAccountCreditsRecords, type CreditViewMode } from '../useAccountCreditsRecords'
+import { useAccountCreditsSummary } from '../useAccountCreditsSummary'
 import AccountCreditsOverview from './AccountCreditsOverview.vue'
 import AccountCreditsTables from './AccountCreditsTables.vue'
 import CreditDetailDialog, { type CreditDetailPayload } from './CreditDetailDialog.vue'
 import RedeemCodeDialog from './RedeemCodeDialog.vue'
 
+const dateRange = ref<DateRangeValue>(createDateRangePreset('today'))
+
 const {
-  viewMode,
-  dateRange,
-  keyword,
-  billCategory,
-  billStatus,
-  ledgerOperation,
+  summaryLoading,
   summary,
   frozenExpanded,
-  billsLoading,
-  bills,
-  billsTotal,
-  billsPage,
-  billsPageSize,
-  ledgersLoading,
-  ledgers,
-  ledgersTotal,
-  ledgersPage,
-  ledgersPageSize,
-  exporting,
   activeBalance,
   activeFrozen,
   activeMultiplier,
@@ -61,25 +49,51 @@ const {
   breakdownSegments,
   hasPeriodSpend,
   periodLabel,
+  loadSummary,
+} = useAccountCreditsSummary(dateRange)
+
+const {
+  viewMode,
+  keyword,
+  billCategory,
+  billStatus,
+  ledgerOperation,
+  exporting,
+  billsState,
+  ledgersState,
   hasActiveFilters,
-  isRefreshing,
+  recordsLoading,
   loadBills,
   loadLedgers,
-  refreshAll,
+  loadActiveRecords,
   selectViewMode,
   selectCategory,
-  handleDateRangeChange,
-  resetFilters,
+  clearFilterFields,
   exportCsv,
-} = useAccountCredits()
+} = useAccountCreditsRecords(dateRange)
 
 const detailOpen = ref(false)
 const activeDetail = ref<CreditDetailPayload | null>(null)
 const redeemOpen = ref(false)
 
+const isRefreshing = computed(() => summaryLoading.value || recordsLoading.value)
+
+async function refreshAll(resetPage = false) {
+  await Promise.all([loadSummary(), loadActiveRecords(resetPage)])
+}
+
+function handleDateRangeChange() {
+  void refreshAll(true)
+}
+
+function resetFilters() {
+  clearFilterFields()
+  void refreshAll(true)
+}
+
 const viewModeOptions = computed<UiSegmentedOption[]>(() => [
-  { value: 'bills', label: '消费账单', icon: ReceiptText, count: viewMode.value === 'bills' ? billsTotal.value : undefined },
-  { value: 'ledgers', label: '资金流水', icon: ArrowLeftRight, count: viewMode.value === 'ledgers' ? ledgersTotal.value : undefined },
+  { value: 'bills', label: '消费账单', icon: ReceiptText, count: viewMode.value === 'bills' ? billsState.total : undefined },
+  { value: 'ledgers', label: '资金流水', icon: ArrowLeftRight, count: viewMode.value === 'ledgers' ? ledgersState.total : undefined },
 ])
 
 const viewModeModel = computed({
@@ -144,6 +158,10 @@ function openLedgerDetail(item: EnrichedCreditLedgerItem) {
   activeDetail.value = { kind: 'ledger', item }
   detailOpen.value = true
 }
+
+onMounted(() => {
+  void refreshAll(true)
+})
 </script>
 
 <template>
@@ -221,17 +239,17 @@ function openLedgerDetail(item: EnrichedCreditLedgerItem) {
     </div>
 
     <AccountCreditsTables
-      v-model:bills-page="billsPage"
-      v-model:bills-page-size="billsPageSize"
-      v-model:ledgers-page="ledgersPage"
-      v-model:ledgers-page-size="ledgersPageSize"
+      v-model:bills-page="billsState.page"
+      v-model:bills-page-size="billsState.pageSize"
+      v-model:ledgers-page="ledgersState.page"
+      v-model:ledgers-page-size="ledgersState.pageSize"
       :view-mode="viewMode"
-      :bills="bills"
-      :bills-loading="billsLoading"
-      :bills-total="billsTotal"
-      :ledgers="ledgers"
-      :ledgers-loading="ledgersLoading"
-      :ledgers-total="ledgersTotal"
+      :bills="billsState.items"
+      :bills-loading="billsState.loading"
+      :bills-total="billsState.total"
+      :ledgers="ledgersState.items"
+      :ledgers-loading="ledgersState.loading"
+      :ledgers-total="ledgersState.total"
       @bills-change="loadBills()"
       @ledgers-change="loadLedgers()"
       @open-bill-detail="openBillDetail"

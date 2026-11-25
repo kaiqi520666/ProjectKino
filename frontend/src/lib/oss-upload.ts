@@ -1,6 +1,6 @@
 import axios from 'axios'
 
-import { convertImageFileToWebp } from '../features/art-styles/webp-compress.ts'
+import { convertImageFileToWebp } from './image-compress.ts'
 
 export type WebpCompressOptions = NonNullable<Parameters<typeof convertImageFileToWebp>[1]>
 

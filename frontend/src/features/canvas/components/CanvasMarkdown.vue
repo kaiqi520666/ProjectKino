@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { renderSanitizedMarkdown } from '@/lib/markdown'
+import { renderSanitizedMarkdown, renderSanitizedMarkdownSync } from '@/lib/markdown'
 
 const CANVAS_MD_TAGS = [
   'p', 'br', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
@@ -8,19 +8,25 @@ const CANVAS_MD_TAGS = [
   'ul', 'ol', 'li', 'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td',
 ]
 const CANVAS_MD_ATTR = ['start']
+const CANVAS_MD_OPTIONS = {
+  allowedTags: CANVAS_MD_TAGS,
+  allowedAttr: CANVAS_MD_ATTR,
+}
 
 const props = defineProps<{ value: string; variant?: 'preview' | 'node' }>()
-const html = ref('')
+const html = ref(renderSanitizedMarkdownSync(props.value ?? '', CANVAS_MD_OPTIONS) ?? '')
 let renderSeq = 0
 
 watch(
   () => props.value,
   async (val) => {
     const seq = ++renderSeq
-    const next = await renderSanitizedMarkdown(val ?? '', {
-      allowedTags: CANVAS_MD_TAGS,
-      allowedAttr: CANVAS_MD_ATTR,
-    })
+    const syncNext = renderSanitizedMarkdownSync(val ?? '', CANVAS_MD_OPTIONS)
+    if (syncNext !== null) {
+      html.value = syncNext
+      return
+    }
+    const next = await renderSanitizedMarkdown(val ?? '', CANVAS_MD_OPTIONS)
     if (seq === renderSeq) {
       html.value = next
     }

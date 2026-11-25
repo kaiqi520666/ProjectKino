@@ -107,9 +107,27 @@ test('watchJobStream classifies non-retryable vs retryable job failures accurate
       }),
     (err: unknown) =>
       err instanceof JobFailureError
+      && err.status === 'failed'
       && err.code === 'insufficient_credits'
       && err.retryable === false
       && err.message === '积分不足',
+  )
+
+  const reviewJob = makeJob({
+    status: 'review',
+    errorMessage: '上游状态待核对',
+  })
+
+  await assert.rejects(
+    () =>
+      watchJobStream({
+        fetchEvents: async () => makeSseResponse([`data: ${JSON.stringify(reviewJob)}\n\n`]),
+        fetchJob: async () => reviewJob,
+      }),
+    (err: unknown) =>
+      err instanceof JobFailureError
+      && err.status === 'review'
+      && err.message === '上游状态待核对',
   )
 
   const transient = makeJob({

@@ -8,8 +8,8 @@ import {
 } from './api'
 
 const DEFAULT_ENTRY_IMAGES: WorkspaceEntryImages = {
-  studio: '/images/workspace/entry-studio.jpg',
-  canvas: '/images/workspace/entry-canvas.jpg',
+  studio: '/images/workspace/entry-studio.webp',
+  canvas: '/images/workspace/entry-canvas.webp',
 }
 
 export const useBannersStore = defineStore('promo-banners', () => {

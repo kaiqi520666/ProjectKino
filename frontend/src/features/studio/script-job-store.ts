@@ -45,7 +45,7 @@ export const useScriptJobStore = defineStore('script-jobs', () => {
       projectId,
       job,
       initialSnapshot,
-      onCompleted: options.onCompleted ? (detail) => options.onCompleted?.(detail) : undefined,
+      onCompleted: options.onCompleted,
       onProgress: (current, updated) => {
         const nextLabel = updated.stepLabel || current.stepLabel
         const shouldRefresh = shouldRefreshDetailOnProgress(lastLabel, nextLabel)

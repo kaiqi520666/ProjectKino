@@ -30,7 +30,7 @@ import {
   formatRateSpecTags,
   LEDGER_OP_LABELS_ACCOUNT,
 } from '../credits-helpers'
-import type { CreditViewMode } from '../useAccountCredits'
+import type { CreditViewMode } from '../useAccountCreditsRecords'
 
 defineProps<{
   viewMode: CreditViewMode

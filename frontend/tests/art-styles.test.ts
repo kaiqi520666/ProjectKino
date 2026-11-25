@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import {
   computeFitDimensions,
   replaceFileExtWithWebp,
-} from '../src/features/art-styles/webp-compress.ts'
+} from '../src/lib/image-compress.ts'
 
 test('computeFitDimensions scales oversized images proportionally and preserves small ones', () => {
   assert.deepEqual(computeFitDimensions(1920, 1080, 960, 540), { width: 960, height: 540 })

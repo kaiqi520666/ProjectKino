@@ -1,8 +1,15 @@
-import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
-import { apiErrorMessage, getProjectDetail, startGenerateClipStoryboardGrid, watchJob } from '../api'
+import {
+  apiErrorMessage,
+  getProjectDetail,
+  isJobWatchAbortedError,
+  startGenerateClipStoryboardGrid,
+  watchJob,
+} from '../api'
 import type { ModelCatalogItemOut } from '../api-types'
+import { JobFailureError } from '../job-stream'
 import { resolveDefaultImageModel, resolveImageTierForModel, type ImageTier } from '../model-defaults'
 import type { StudioProject } from '../studio-project'
 import type { StoryboardClip } from '../studio-storyboard'
@@ -35,7 +42,14 @@ export function useClipStoryboardGrid(options: UseClipStoryboardGridOptions) {
   const gridRatio = ref<string>(options.project.value.creation.settings.ratio || '16:9')
   const submittingGridClipId = ref<string | null>(null)
   const liveGridStateByClipId = ref<Record<string, { jobId: string; label: string }>>({})
-  const watchedGridJobIds = new Set<string>()
+  const activeGridControllers = new Map<string, AbortController>()
+
+  onBeforeUnmount(() => {
+    for (const controller of activeGridControllers.values()) {
+      controller.abort()
+    }
+    activeGridControllers.clear()
+  })
 
   const activeGridJobsByClipId = computed(() => {
     const map = new Map<string, { id: string; status: string; progress: number; stepLabel: string }>()
@@ -105,39 +119,44 @@ export function useClipStoryboardGrid(options: UseClipStoryboardGridOptions) {
     targetClipNo: number | null,
     initialLabel = '规划宫格中…',
   ) {
-    if (watchedGridJobIds.has(jobId)) return
-    watchedGridJobIds.add(jobId)
+    if (activeGridControllers.has(jobId)) return
+    const controller = new AbortController()
+    activeGridControllers.set(jobId, controller)
     setLiveGridLabel(targetClipId, jobId, initialLabel)
 
-    void watchJob(jobId, (liveJob) => {
-      const label =
-        liveJob.progress > 0 ? `宫格 ${liveJob.progress}%` : (liveJob.stepLabel || '生成宫格中…')
-      setLiveGridLabel(targetClipId, jobId, label)
-    })
-      .then(async (finalJob) => {
+    void watchJob(
+      jobId,
+      (liveJob) => {
+        const label =
+          liveJob.progress > 0 ? `宫格 ${liveJob.progress}%` : (liveJob.stepLabel || '生成宫格中…')
+        setLiveGridLabel(targetClipId, jobId, label)
+      },
+      { signal: controller.signal },
+    )
+      .then(async () => {
         const prefix = targetClipNo ? `片段 ${targetClipNo} ` : ''
-        if (finalJob.status === 'succeeded') {
-          try {
-            const detail = await getProjectDetail(options.project.value.id)
-            studio.hydrateProjectDetail(detail)
-          } catch {
-            // Ignore transient refresh errors; next load will sync.
-          }
-          void auth.refreshBalance()
-          ui.notify(`${prefix}分镜宫格图已生成并自动挂载`, 'success')
-        } else if (finalJob.status === 'review') {
-          void auth.refreshBalance()
-          ui.notify(finalJob.errorMessage || '分镜宫格生成待后台核对（积分冻结中）', 'info')
+        try {
+          const detail = await getProjectDetail(options.project.value.id)
+          studio.hydrateProjectDetail(detail)
+        } catch {
+          // Ignore transient refresh errors; next load will sync.
+        }
+        void auth.refreshBalance()
+        ui.notify(`${prefix}分镜宫格图已生成并自动挂载`, 'success')
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted || isJobWatchAbortedError(error)) return
+        void auth.refreshBalance()
+        if (error instanceof JobFailureError && error.status === 'review') {
+          ui.notify(error.message || '分镜宫格生成待后台核对（积分冻结中）', 'info')
         } else {
-          void auth.refreshBalance()
-          ui.notify(finalJob.errorMessage || '分镜宫格生成失败（已退还冻结积分）', 'error')
+          ui.notify(apiErrorMessage(error), 'error')
         }
       })
-      .catch((error) => {
-        ui.notify(apiErrorMessage(error), 'error')
-      })
       .finally(() => {
-        watchedGridJobIds.delete(jobId)
+        if (activeGridControllers.get(jobId) === controller) {
+          activeGridControllers.delete(jobId)
+        }
         clearLiveGridState(targetClipId, jobId)
       })
   }
