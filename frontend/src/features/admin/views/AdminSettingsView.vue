@@ -1,27 +1,36 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
-import { CheckCircle2, Cloud, RefreshCw, Save, Settings2, UserPlus, XCircle } from 'lucide-vue-next'
+import { onMounted, ref, useTemplateRef } from 'vue'
+import { Cloud, Headphones, RefreshCw, Save, Settings, Trash2, Upload, UserPlus } from 'lucide-vue-next'
+import UiBadge from '@/components/ui/UiBadge.vue'
+import UiButton from '@/components/ui/UiButton.vue'
 import WorkspacePageHeader from '@/components/workspace/WorkspacePageHeader.vue'
 import {
   getAdminSettings,
+  updateAdminCustomerServiceSettings,
   updateAdminOssSettings,
   updateAdminRegistrationSettings,
+  uploadCustomerServiceQrToOss,
 } from '@/features/admin/api'
 import { extractErrorMessage } from '@/features/admin/format'
+import { useSiteStore } from '@/stores/site'
 import { useUiStore } from '@/stores/ui'
 
 const ui = useUiStore()
+const siteStore = useSiteStore()
 
 const loading = ref(false)
 const ossSaving = ref(false)
 const regSaving = ref(false)
+const csUploading = ref(false)
+const csSaving = ref(false)
+const qrFileInput = useTemplateRef<HTMLInputElement>('qrFileInput')
 
-const ossMeta = reactive({
+const ossMeta = ref({
   hasCredentials: false,
   configured: false,
 })
 
-const ossForm = reactive({
+const ossForm = ref({
   endpoint: '',
   bucket: '',
   publicBaseUrl: '',
@@ -31,27 +40,43 @@ const ossForm = reactive({
   accessKeySecret: '',
 })
 
-const regForm = reactive({
+const regForm = ref({
   initialCredits: '0',
   defaultUsageMultiplier: '1.00',
+})
+
+const csForm = ref({
+  qrImageKey: '',
+  qrImageUrl: '',
+  configured: false,
 })
 
 async function loadSettings() {
   loading.value = true
   try {
     const res = await getAdminSettings()
-    ossForm.endpoint = res.oss.endpoint
-    ossForm.bucket = res.oss.bucket
-    ossForm.publicBaseUrl = res.oss.publicBaseUrl
-    ossForm.prefix = res.oss.prefix || 'framedrama'
-    ossForm.timeoutSeconds = res.oss.timeoutSeconds || 30
-    ossForm.accessKeyId = ''
-    ossForm.accessKeySecret = ''
-    ossMeta.hasCredentials = res.oss.hasCredentials
-    ossMeta.configured = res.oss.configured
-
-    regForm.initialCredits = res.registration.initialCredits
-    regForm.defaultUsageMultiplier = res.registration.defaultUsageMultiplier
+    ossForm.value = {
+      endpoint: res.oss.endpoint,
+      bucket: res.oss.bucket,
+      publicBaseUrl: res.oss.publicBaseUrl,
+      prefix: res.oss.prefix || 'framedrama',
+      timeoutSeconds: res.oss.timeoutSeconds || 30,
+      accessKeyId: '',
+      accessKeySecret: '',
+    }
+    ossMeta.value = {
+      hasCredentials: res.oss.hasCredentials,
+      configured: res.oss.configured,
+    }
+    regForm.value = {
+      initialCredits: res.registration.initialCredits,
+      defaultUsageMultiplier: res.registration.defaultUsageMultiplier,
+    }
+    csForm.value = {
+      qrImageKey: res.customerService.qrImageKey,
+      qrImageUrl: res.customerService.qrImageUrl,
+      configured: res.customerService.configured,
+    }
   } catch (err) {
     ui.notify(extractErrorMessage(err, '加载系统设置失败'), 'error')
   } finally {
@@ -60,25 +85,27 @@ async function loadSettings() {
 }
 
 async function saveOss() {
-  if (!ossForm.endpoint.trim() || !ossForm.bucket.trim()) {
+  if (!ossForm.value.endpoint.trim() || !ossForm.value.bucket.trim()) {
     ui.notify('请填写 OSS Endpoint 和 Bucket 名称', 'error')
     return
   }
   ossSaving.value = true
   try {
     const res = await updateAdminOssSettings({
-      endpoint: ossForm.endpoint.trim(),
-      bucket: ossForm.bucket.trim(),
-      publicBaseUrl: ossForm.publicBaseUrl.trim(),
-      prefix: ossForm.prefix.trim() || 'framedrama',
-      timeoutSeconds: Number(ossForm.timeoutSeconds) || 30,
-      accessKeyId: ossForm.accessKeyId.trim() || undefined,
-      accessKeySecret: ossForm.accessKeySecret.trim() || undefined,
+      endpoint: ossForm.value.endpoint.trim(),
+      bucket: ossForm.value.bucket.trim(),
+      publicBaseUrl: ossForm.value.publicBaseUrl.trim(),
+      prefix: ossForm.value.prefix.trim() || 'framedrama',
+      timeoutSeconds: Number(ossForm.value.timeoutSeconds) || 30,
+      accessKeyId: ossForm.value.accessKeyId.trim() || undefined,
+      accessKeySecret: ossForm.value.accessKeySecret.trim() || undefined,
     })
-    ossMeta.hasCredentials = res.hasCredentials
-    ossMeta.configured = res.configured
-    ossForm.accessKeyId = ''
-    ossForm.accessKeySecret = ''
+    ossMeta.value = {
+      hasCredentials: res.hasCredentials,
+      configured: res.configured,
+    }
+    ossForm.value.accessKeyId = ''
+    ossForm.value.accessKeySecret = ''
     ui.notify('阿里云 OSS 配置已保存', 'success')
   } catch (err) {
     ui.notify(extractErrorMessage(err, '保存 OSS 配置失败'), 'error')
@@ -88,8 +115,8 @@ async function saveOss() {
 }
 
 async function saveRegistration() {
-  const credits = Number(regForm.initialCredits)
-  const mult = Number(regForm.defaultUsageMultiplier)
+  const credits = Number(regForm.value.initialCredits)
+  const mult = Number(regForm.value.defaultUsageMultiplier)
   if (!Number.isFinite(credits) || credits < 0) {
     ui.notify('注册赠送积分必须大于等于 0', 'error')
     return
@@ -101,16 +128,78 @@ async function saveRegistration() {
   regSaving.value = true
   try {
     const res = await updateAdminRegistrationSettings({
-      initialCredits: String(regForm.initialCredits).trim(),
-      defaultUsageMultiplier: String(regForm.defaultUsageMultiplier).trim(),
+      initialCredits: String(regForm.value.initialCredits).trim(),
+      defaultUsageMultiplier: String(regForm.value.defaultUsageMultiplier).trim(),
     })
-    regForm.initialCredits = res.initialCredits
-    regForm.defaultUsageMultiplier = res.defaultUsageMultiplier
+    regForm.value = {
+      initialCredits: res.initialCredits,
+      defaultUsageMultiplier: res.defaultUsageMultiplier,
+    }
     ui.notify('新用户注册策略已保存', 'success')
   } catch (err) {
     ui.notify(extractErrorMessage(err, '保存注册策略失败'), 'error')
   } finally {
     regSaving.value = false
+  }
+}
+
+function triggerQrPick() {
+  qrFileInput.value?.click()
+}
+
+async function handleQrFileChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const raw = input.files?.[0]
+  input.value = ''
+  if (!raw) return
+  if (!raw.type.startsWith('image/')) {
+    ui.notify('请选择图片文件', 'error')
+    return
+  }
+  if (raw.size > 10 * 1024 * 1024) {
+    ui.notify('二维码原图不能超过 10 MB', 'error')
+    return
+  }
+  csUploading.value = true
+  try {
+    const uploaded = await uploadCustomerServiceQrToOss(raw)
+    const saved = await updateAdminCustomerServiceSettings({
+      qrImageKey: uploaded.key,
+      qrImageUrl: uploaded.url,
+    })
+    csForm.value = {
+      qrImageKey: saved.qrImageKey,
+      qrImageUrl: saved.qrImageUrl,
+      configured: saved.configured,
+    }
+    siteStore.setCustomerServiceQrUrl(saved.qrImageUrl || null)
+    ui.notify('客服二维码已上传并生效', 'success')
+  } catch (err) {
+    ui.notify(extractErrorMessage(err, '上传客服二维码失败'), 'error')
+  } finally {
+    csUploading.value = false
+  }
+}
+
+async function clearCustomerServiceQr() {
+  if (!csForm.value.configured || csSaving.value) return
+  csSaving.value = true
+  try {
+    const saved = await updateAdminCustomerServiceSettings({
+      qrImageKey: '',
+      qrImageUrl: '',
+    })
+    csForm.value = {
+      qrImageKey: saved.qrImageKey,
+      qrImageUrl: saved.qrImageUrl,
+      configured: saved.configured,
+    }
+    siteStore.setCustomerServiceQrUrl(null)
+    ui.notify('已移除客服二维码', 'success')
+  } catch (err) {
+    ui.notify(extractErrorMessage(err, '移除客服二维码失败'), 'error')
+  } finally {
+    csSaving.value = false
   }
 }
 
@@ -120,32 +209,32 @@ onMounted(loadSettings)
 <template>
   <section class="admin-section">
     <WorkspacePageHeader eyebrow="管理后台" title="系统与 OSS">
-      <template #icon><Settings2 :size="19" :stroke-width="1.7" /></template>
+      <template #icon><Settings :size="19" :stroke-width="1.7" /></template>
       <template #actions>
-        <button type="button" class="ui-button ui-button--secondary ui-button--sm" :disabled="loading" @click="loadSettings">
-          <RefreshCw :size="14" :class="{ 'ui-spin': loading }" />
-          <span>刷新</span>
-        </button>
+        <UiButton variant="secondary" size="sm" :disabled="loading" @click="loadSettings">
+          <template #leading><RefreshCw :size="14" :class="{ 'ui-spin': loading }" /></template>
+          刷新
+        </UiButton>
       </template>
     </WorkspacePageHeader>
 
-    <div class="admin-settings-grid">
-      <!-- 阿里云 OSS 配置 -->
+    <div v-if="loading && !ossForm.endpoint && !ossForm.bucket" class="admin-loading">正在加载系统配置...</div>
+
+    <div v-else class="admin-settings-grid">
+      <!-- OSS 配置 -->
       <form class="admin-card admin-form-stack" @submit.prevent="saveOss">
         <div class="admin-card-head" style="margin-bottom: 4px;">
           <div style="display: flex; align-items: center; gap: 8px;">
             <Cloud :size="17" />
             <h3>阿里云 OSS 对象存储</h3>
           </div>
-          <span class="admin-badge" :class="ossMeta.configured ? 'admin-badge--success' : 'admin-badge--danger'">
-            <CheckCircle2 v-if="ossMeta.configured" :size="13" />
-            <XCircle v-else :size="13" />
-            {{ ossMeta.configured ? '已配置' : '未配置' }}
-          </span>
+          <UiBadge :tone="ossMeta.configured ? 'success' : 'danger'">
+            {{ ossMeta.configured ? '已生效' : '未配置' }}
+          </UiBadge>
         </div>
 
         <div class="ui-field">
-          <label class="ui-label">Endpoint <span class="ui-required">*</span></label>
+          <label class="ui-label">OSS Endpoint <span class="ui-required">*</span></label>
           <input
             v-model="ossForm.endpoint"
             class="ui-input admin-mono"
@@ -203,54 +292,132 @@ onMounted(loadSettings)
         </div>
 
         <div style="display: flex; justify-content: flex-end; margin-top: 6px;">
-          <button type="submit" class="ui-button ui-button--primary ui-button--sm" :disabled="ossSaving">
-            <Save :size="14" />
-            <span>{{ ossSaving ? '保存中...' : '保存 OSS 配置' }}</span>
-          </button>
+          <UiButton type="submit" variant="primary" size="sm" :loading="ossSaving">
+            <template #leading><Save :size="14" /></template>
+            {{ ossSaving ? '保存中...' : '保存 OSS 配置' }}
+          </UiButton>
         </div>
       </form>
 
-      <!-- 注册策略配置 -->
-      <form class="admin-card admin-form-stack" @submit.prevent="saveRegistration">
-        <div class="admin-card-head" style="margin-bottom: 4px;">
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <UserPlus :size="17" />
-            <h3>新用户注册策略</h3>
+      <div class="admin-settings-col">
+        <!-- 注册策略配置 -->
+        <form class="admin-card admin-form-stack" @submit.prevent="saveRegistration">
+          <div class="admin-card-head" style="margin-bottom: 4px;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <UserPlus :size="17" />
+              <h3>新用户注册策略</h3>
+            </div>
+            <UiBadge tone="gold">即时生效</UiBadge>
           </div>
-          <span class="admin-badge admin-badge--gold">即时生效</span>
-        </div>
 
-        <div class="ui-field">
-          <label class="ui-label">注册赠送积分</label>
+          <div class="ui-field">
+            <label class="ui-label">注册赠送积分</label>
+            <input
+              v-model="regForm.initialCredits"
+              class="ui-input admin-mono"
+              type="number"
+              step="1"
+              min="0"
+              max="1000000"
+            />
+          </div>
+
+          <div class="ui-field">
+            <label class="ui-label">默认计费倍率</label>
+            <input
+              v-model="regForm.defaultUsageMultiplier"
+              class="ui-input admin-mono"
+              type="number"
+              step="0.05"
+              min="0.01"
+              max="100"
+            />
+          </div>
+
+          <div style="display: flex; justify-content: flex-end; margin-top: 6px;">
+            <UiButton type="submit" variant="primary" size="sm" :loading="regSaving">
+              <template #leading><Save :size="14" /></template>
+              {{ regSaving ? '保存中...' : '保存注册策略' }}
+            </UiButton>
+          </div>
+        </form>
+
+        <!-- 联系客服二维码 -->
+        <div class="admin-card admin-form-stack">
+          <div class="admin-card-head" style="margin-bottom: 4px;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <Headphones :size="17" />
+              <h3>联系客服二维码</h3>
+            </div>
+            <UiBadge :tone="csForm.configured ? 'success' : 'neutral'">
+              {{ csForm.configured ? '已展示' : '未配置' }}
+            </UiBadge>
+          </div>
+
           <input
-            v-model="regForm.initialCredits"
-            class="ui-input admin-mono"
-            type="number"
-            step="1"
-            min="0"
-            max="1000000"
+            ref="qrFileInput"
+            type="file"
+            accept="image/*"
+            style="display: none;"
+            @change="handleQrFileChange"
           />
-        </div>
 
-        <div class="ui-field">
-          <label class="ui-label">默认计费倍率</label>
-          <input
-            v-model="regForm.defaultUsageMultiplier"
-            class="ui-input admin-mono"
-            type="number"
-            step="0.05"
-            min="0.01"
-            max="100"
-          />
-        </div>
+          <div v-if="csForm.qrImageUrl" class="cs-admin-preview">
+            <img :src="csForm.qrImageUrl" alt="客服二维码预览" />
+          </div>
 
-        <div style="display: flex; justify-content: flex-end; margin-top: 6px;">
-          <button type="submit" class="ui-button ui-button--primary ui-button--sm" :disabled="regSaving">
-            <Save :size="14" />
-            <span>{{ regSaving ? '保存中...' : '保存注册策略' }}</span>
-          </button>
+          <div class="admin-actions" style="justify-content: flex-end;">
+            <UiButton
+              v-if="csForm.configured"
+              variant="danger"
+              size="sm"
+              :loading="csSaving"
+              :disabled="csUploading"
+              @click="clearCustomerServiceQr"
+            >
+              <template #leading><Trash2 :size="14" /></template>
+              移除
+            </UiButton>
+            <UiButton
+              variant="primary"
+              size="sm"
+              :loading="csUploading"
+              :disabled="csSaving"
+              @click="triggerQrPick"
+            >
+              <template #leading><Upload :size="14" /></template>
+              {{ csForm.configured ? '替换二维码' : '上传二维码' }}
+            </UiButton>
+          </div>
         </div>
-      </form>
+      </div>
     </div>
   </section>
 </template>
+
+<style scoped>
+.admin-settings-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cs-admin-preview {
+  display: flex;
+  justify-content: center;
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: rgb(255 255 255 / 2.5%);
+}
+
+.cs-admin-preview img {
+  display: block;
+  width: 180px;
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  background: #fff;
+  object-fit: contain;
+}
+</style>

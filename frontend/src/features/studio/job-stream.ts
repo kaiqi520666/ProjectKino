@@ -1,6 +1,7 @@
-import type { JobOut } from './api-types'
+import type { JobOut } from './api-types.ts'
 
 export const TERMINAL_JOB_STATUSES = new Set(['succeeded', 'failed', 'canceled', 'review'])
+export const DEFAULT_MAX_POLL_DURATION_MS = 30 * 60 * 1000
 
 const NON_RETRYABLE_CODES = new Set([
   'insufficient_credits',
@@ -22,6 +23,48 @@ export class JobFailureError extends Error {
     this.code = code
     this.retryable = retryable
   }
+}
+
+export class JobWatchAbortedError extends Error {
+  constructor(message = '任务监听已取消') {
+    super(message)
+    this.name = 'JobWatchAbortedError'
+  }
+}
+
+export function isJobWatchAbortedError(error: unknown): boolean {
+  if (error instanceof JobWatchAbortedError) return true
+  if (error instanceof DOMException && error.name === 'AbortError') return true
+  if (error && typeof error === 'object') {
+    const candidate = error as { name?: unknown; code?: unknown }
+    if (candidate.name === 'AbortError' || candidate.name === 'CanceledError' || candidate.code === 'ERR_CANCELED') {
+      return true
+    }
+  }
+  return false
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new JobWatchAbortedError()
+  }
+}
+
+function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(new JobWatchAbortedError())
+  }
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(new JobWatchAbortedError())
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
 }
 
 export function finalizeJob(job: JobOut): JobOut {
@@ -60,62 +103,104 @@ export function consumeSseBuffer(buffer: string): { events: JobOut[]; rest: stri
 }
 
 export interface WatchJobStreamOptions {
-  fetchEvents: () => Promise<Response>
-  fetchJob: () => Promise<JobOut>
+  fetchEvents: (signal?: AbortSignal) => Promise<Response>
+  fetchJob: (signal?: AbortSignal) => Promise<JobOut>
   onProgress?: (job: JobOut) => void
   pollIntervalMs?: number
+  maxPollDurationMs?: number
+  signal?: AbortSignal
 }
 
 export async function watchJobStream(options: WatchJobStreamOptions): Promise<JobOut> {
-  const { fetchEvents, fetchJob, onProgress, pollIntervalMs = 2000 } = options
+  const {
+    fetchEvents,
+    fetchJob,
+    onProgress,
+    pollIntervalMs = 2000,
+    maxPollDurationMs = DEFAULT_MAX_POLL_DURATION_MS,
+    signal,
+  } = options
+
+  throwIfAborted(signal)
 
   try {
-    const response = await fetchEvents()
+    const response = await fetchEvents(signal)
+    throwIfAborted(signal)
     if (response.ok && response.body) {
       const reader = response.body.getReader()
+      const onAbort = () => {
+        void reader.cancel().catch(() => {})
+      }
+      signal?.addEventListener('abort', onAbort, { once: true })
       const decoder = new TextDecoder()
       let buffer = ''
       let latest: JobOut | undefined
 
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        buffer += decoder.decode(value, { stream: true })
-        const parsed = consumeSseBuffer(buffer)
-        buffer = parsed.rest
-        for (const job of parsed.events) {
-          latest = job
-          onProgress?.(job)
-          if (TERMINAL_JOB_STATUSES.has(job.status)) {
-            await reader.cancel().catch(() => {})
-            return finalizeJob(job)
+      try {
+        while (true) {
+          throwIfAborted(signal)
+          const { done, value } = await reader.read()
+          throwIfAborted(signal)
+          if (done) break
+          buffer += decoder.decode(value, { stream: true })
+          const parsed = consumeSseBuffer(buffer)
+          buffer = parsed.rest
+          for (const job of parsed.events) {
+            latest = job
+            onProgress?.(job)
+            if (TERMINAL_JOB_STATUSES.has(job.status)) {
+              await reader.cancel().catch(() => {})
+              return finalizeJob(job)
+            }
           }
         }
-      }
-      if (buffer.trim()) {
-        const tail = consumeSseBuffer(`${buffer}\n\n`)
-        for (const job of tail.events) {
-          latest = job
-          onProgress?.(job)
-          if (TERMINAL_JOB_STATUSES.has(job.status)) {
-            return finalizeJob(job)
+        if (buffer.trim()) {
+          const tail = consumeSseBuffer(`${buffer}\n\n`)
+          for (const job of tail.events) {
+            latest = job
+            onProgress?.(job)
+            if (TERMINAL_JOB_STATUSES.has(job.status)) {
+              return finalizeJob(job)
+            }
           }
         }
-      }
-      if (latest && TERMINAL_JOB_STATUSES.has(latest.status)) {
-        return finalizeJob(latest)
+        if (latest && TERMINAL_JOB_STATUSES.has(latest.status)) {
+          return finalizeJob(latest)
+        }
+      } finally {
+        signal?.removeEventListener('abort', onAbort)
       }
     }
-  } catch {
+  } catch (error) {
+    if (signal?.aborted || isJobWatchAbortedError(error)) {
+      throw new JobWatchAbortedError()
+    }
+    if (error instanceof JobFailureError) {
+      throw error
+    }
     // Fall back to polling if SSE stream is interrupted.
   }
 
+  const pollStartedAt = Date.now()
   while (true) {
-    const job = await fetchJob()
+    throwIfAborted(signal)
+    let job: JobOut
+    try {
+      job = await fetchJob(signal)
+    } catch (error) {
+      if (signal?.aborted || isJobWatchAbortedError(error)) {
+        throw new JobWatchAbortedError()
+      }
+      throw error
+    }
+    throwIfAborted(signal)
     onProgress?.(job)
     if (TERMINAL_JOB_STATUSES.has(job.status)) {
       return finalizeJob(job)
     }
-    await new Promise((resolve) => setTimeout(resolve, pollIntervalMs))
+    if (Date.now() - pollStartedAt >= maxPollDurationMs) {
+      throw new JobFailureError('任务等待超时，请刷新查看最新状态', 'poll_timeout', true)
+    }
+    await sleepWithSignal(pollIntervalMs, signal)
   }
 }

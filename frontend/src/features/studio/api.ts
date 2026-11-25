@@ -1,6 +1,8 @@
 import axios from 'axios'
 
-import { http, readStoredToken, unwrap } from '@/lib/http'
+import { extractErrorMessage } from '@/lib/format'
+import { API_BASE_URL, http, readStoredToken, unwrap } from '@/lib/http'
+import { uploadFileWithOssPolicy, type OssUploadPolicyOut } from '@/lib/oss-upload'
 
 import type { DramaSettings } from './components/drama-creation'
 import type {
@@ -9,7 +11,6 @@ import type {
   BatchClipVideoAcceptedOut,
   JobOut,
   ModelCatalogOut,
-  OssUploadPolicyOut,
   PersistedAssetOut,
   PersistedClipOut,
   PersistedClipReference,
@@ -20,6 +21,7 @@ import type {
   ProjectMetaUpdatePayload,
   ProjectSummaryOut,
 } from './api-types'
+import { JobFailureError, isJobWatchAbortedError, watchJobStream } from './job-stream'
 import type { StudioAssetDraft, StudioAssetKind } from './studio-assets'
 
 export interface ScriptRequest {
@@ -158,22 +160,18 @@ export async function uploadFileToOss(
 ): Promise<{ key: string; url: string }> {
   const defaultExt = kind === 'image' ? 'png' : kind === 'audio' ? 'mp3' : 'mp4'
   const defaultMime = kind === 'image' ? 'image/png' : kind === 'audio' ? 'audio/mpeg' : 'video/mp4'
-  const policy = await requestOssUploadPolicy({
-    kind,
-    fileName: file.name || `upload.${defaultExt}`,
-    mimeType: file.type || defaultMime,
-    size: file.size,
+  const uploaded = await uploadFileWithOssPolicy({
+    file,
+    defaultFileName: `upload.${defaultExt}`,
+    defaultMimeType: defaultMime,
+    timeoutMs: kind === 'video' ? 180_000 : 60_000,
+    requestPolicy: (meta) =>
+      requestOssUploadPolicy({
+        kind,
+        ...meta,
+      }),
   })
-  const form = new FormData()
-  for (const [k, v] of Object.entries(policy.fields)) {
-    form.append(k, v)
-  }
-  form.append('file', file)
-  const response = await fetch(policy.host, { method: 'POST', body: form })
-  if (!response.ok) {
-    throw new Error(`阿里云 OSS 直传失败（HTTP ${response.status}）`)
-  }
-  return { key: policy.key, url: policy.url }
+  return { key: uploaded.key, url: uploaded.url }
 }
 
 export function startGenerateAssetImage(
@@ -365,44 +363,42 @@ export function deleteClipVideoHistoryApi(
   )
 }
 
-export function getJob(jobId: string) {
-  return unwrap<JobOut>(http.get(`/jobs/${jobId}`))
+export function getJob(jobId: string, signal?: AbortSignal) {
+  return unwrap<JobOut>(http.get(`/jobs/${jobId}`, { signal }))
 }
 
-import { JobFailureError, watchJobStream } from './job-stream'
+export { JobFailureError, isJobWatchAbortedError }
 
-export { JobFailureError }
+export interface WatchJobOptions {
+  signal?: AbortSignal
+  maxPollDurationMs?: number
+}
 
 export async function watchJob(
   jobId: string,
   onProgress?: (job: JobOut) => void,
+  options?: WatchJobOptions,
 ): Promise<JobOut> {
-  const baseUrl = (import.meta.env?.VITE_API_BASE_URL || '/api/v1').replace(/\/$/u, '')
   const token = readStoredToken()
 
   return watchJobStream({
-    fetchEvents: () =>
-      fetch(`${baseUrl}/jobs/${jobId}/events`, {
+    fetchEvents: (signal) =>
+      fetch(`${API_BASE_URL}/jobs/${jobId}/events`, {
         headers: {
           Accept: 'text/event-stream',
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
+        signal,
       }),
-    fetchJob: () => getJob(jobId),
+    fetchJob: (signal) => getJob(jobId, signal),
     onProgress,
+    signal: options?.signal,
+    maxPollDurationMs: options?.maxPollDurationMs,
   })
 }
 
 export function apiErrorMessage(error: unknown): string {
-  if (error instanceof JobFailureError) return error.message
-  if (axios.isAxiosError(error)) {
-    const data = error.response?.data as { message?: unknown; detail?: unknown } | undefined
-    if (typeof data?.message === 'string' && data.message.trim()) return data.message
-    if (typeof data?.detail === 'string' && data.detail.trim()) return data.detail
-    if (error.code === 'ECONNABORTED') return '请求超时，请稍后重试'
-    if (!error.response) return '无法连接后端服务，请确认正式后端与 Worker 已启动'
-  }
-  return error instanceof Error ? error.message : '请求失败'
+  return extractErrorMessage(error, '请求失败')
 }
 
 export function isRetryableApiError(error: unknown): boolean {

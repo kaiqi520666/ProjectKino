@@ -1,3 +1,4 @@
+import { LEDGER_OP_LABELS } from '../../domain/labels.ts'
 import { formatCredits, formatDateTime, formatSignedCredits, formatTokenUsage } from '../../lib/format.ts'
 import type {
   CreditBillCategory,
@@ -21,15 +22,7 @@ export const BILL_STATUS_LABELS: Record<CreditBillStatus, string> = {
   credited: '已入账',
 }
 
-export const LEDGER_OP_LABELS_ACCOUNT: Record<string, string> = {
-  grant: '积分赠送',
-  redeem: '兑换码',
-  adjust: '账户调账',
-  freeze: '任务预扣',
-  settle: '消费结算',
-  release: '失败退还',
-  llm_consume: '文本扣费',
-}
+export const LEDGER_OP_LABELS_ACCOUNT: Record<string, string> = LEDGER_OP_LABELS
 
 export interface BreakdownSegment {
   key: 'text' | 'image' | 'video'

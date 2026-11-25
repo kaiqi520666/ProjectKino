@@ -156,8 +156,11 @@ test('resolveNeighborEpisodes and buildEpisodeNavItems reflect episode statuses'
 
   setActivePinia(createPinia())
   const store = useStudioStore()
-  const id = store.createProject({
+  const hydrated = store.hydrateProjectDetail({
+    id: 'proj-nav-1',
+    name: '测试短剧',
     mode: 'story',
+    sourceText: '故事梗概',
     settings: {
       name: '测试短剧',
       ratio: '16:9',
@@ -167,9 +170,15 @@ test('resolveNeighborEpisodes and buildEpisodeNavItems reflect episode statuses'
       maxSegmentDuration: 15,
       backgroundMusic: true,
     },
-    story: '故事梗概',
+    scriptConfirmed: true,
+    episodes: [],
+    assets: [],
+    storyboards: {},
+    activeJobs: [],
+    createdAt: '2026-11-25T00:00:00Z',
+    updatedAt: '2026-11-25T00:00:00Z',
   })
-  const project = store.getProject(id)!
+  const project = store.getProject(hydrated.id)!
   project.episodes[1] = {
     number: 1,
     title: '开端',
@@ -201,8 +210,11 @@ test('resolveNeighborEpisodes and buildEpisodeNavItems reflect episode statuses'
 test('applyProjectMeta updates settings and cover in store', () => {
   setActivePinia(createPinia())
   const store = useStudioStore()
-  const id = store.createProject({
+  const id = store.hydrateProjectDetail({
+    id: 'proj-meta-1',
+    name: '旧名称',
     mode: 'story',
+    sourceText: '故事梗概',
     settings: {
       name: '旧名称',
       ratio: '16:9',
@@ -212,8 +224,14 @@ test('applyProjectMeta updates settings and cover in store', () => {
       maxSegmentDuration: 15,
       backgroundMusic: true,
     },
-    story: '故事梗概',
-  })
+    scriptConfirmed: false,
+    episodes: [],
+    assets: [],
+    storyboards: {},
+    activeJobs: [],
+    createdAt: '2026-11-25T00:00:00Z',
+    updatedAt: '2026-11-25T00:00:00Z',
+  }).id
 
   const ok = store.applyProjectMeta(id, {
     id,

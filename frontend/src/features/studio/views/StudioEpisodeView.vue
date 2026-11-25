@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useElapsedTicker } from '@/composables/useElapsedTicker'
 import { Clapperboard, Sparkles } from 'lucide-vue-next'
 import EmptyState from '@/components/business/EmptyState.vue'
 import MediaHistoryDialog from '@/components/business/MediaHistoryDialog.vue'
@@ -392,25 +393,7 @@ const episodeJobTitle = computed(() => {
   return `正在拆解第 ${number.value} 集分镜`
 })
 
-const nowMs = ref(Date.now())
-let elapsedTimer: ReturnType<typeof setInterval> | null = null
-
-watch(
-  () => episodeJob.value?.status === 'running',
-  (running) => {
-    if (elapsedTimer) {
-      clearInterval(elapsedTimer)
-      elapsedTimer = null
-    }
-    if (running) {
-      nowMs.value = Date.now()
-      elapsedTimer = setInterval(() => {
-        nowMs.value = Date.now()
-      }, 1000)
-    }
-  },
-  { immediate: true },
-)
+const nowMs = useElapsedTicker(() => episodeJob.value?.status === 'running')
 
 const elapsedLabel = computed(() =>
   episodeJob.value?.status === 'running'
@@ -551,10 +534,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleEpisodeKeydown)
-  if (elapsedTimer) {
-    clearInterval(elapsedTimer)
-    elapsedTimer = null
-  }
 })
 
 function openClipPreview(item: { id: number; videoUrl?: string; previewUrl?: string }) {
@@ -752,7 +731,7 @@ const addClipDurationPresets = computed(() =>
 async function openRegenDialog() {
   if (submittingAction.value || locks.value.episodeActionsLocked || hasActiveVideoJobs.value) return
   if (!props.project.scriptResult) {
-    studio.generateExampleStoryboard(props.project.id, number.value)
+    ui.notify('当前项目尚未生成结构化剧本，请先返回剧本页生成剧本', 'info')
     return
   }
   if (!props.project.assetResult) {
@@ -774,7 +753,7 @@ async function openRegenDialog() {
 async function generateFromScript(feedback = '') {
   const { scriptResult, assetResult } = props.project
   if (!scriptResult) {
-    studio.generateExampleStoryboard(props.project.id, number.value)
+    ui.notify('当前项目尚未生成结构化剧本，请先返回剧本页生成剧本', 'info')
     return
   }
   if (!assetResult) {

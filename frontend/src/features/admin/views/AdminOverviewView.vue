@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
 import {
   Activity,
   AlertTriangle,
@@ -17,6 +16,7 @@ import {
   XCircle,
 } from 'lucide-vue-next'
 import UiBadge, { type UiBadgeTone } from '@/components/ui/UiBadge.vue'
+import UiButton from '@/components/ui/UiButton.vue'
 import UiDataTable, { type DataTableColumn } from '@/components/ui/UiDataTable.vue'
 import WorkspacePageHeader from '@/components/workspace/WorkspacePageHeader.vue'
 import {
@@ -91,10 +91,10 @@ onMounted(loadOverview)
     <WorkspacePageHeader eyebrow="管理后台" title="概览">
       <template #icon><LayoutDashboard :size="19" :stroke-width="1.7" /></template>
       <template #actions>
-        <button type="button" class="ui-button ui-button--secondary ui-button--sm" :disabled="loading" @click="loadOverview">
-          <RefreshCw :size="14" :class="{ 'ui-spin': loading }" />
-          <span>刷新</span>
-        </button>
+        <UiButton variant="secondary" size="sm" :disabled="loading" @click="loadOverview">
+          <template #leading><RefreshCw :size="14" :class="{ 'ui-spin': loading }" /></template>
+          刷新
+        </UiButton>
       </template>
     </WorkspacePageHeader>
 
@@ -103,9 +103,9 @@ onMounted(loadOverview)
         <AlertTriangle :size="18" />
         <strong>待核对任务 {{ overview.reviewJobs }} 条</strong>
       </div>
-      <RouterLink :to="{ path: '/admin/jobs', query: { status: 'review' } }" class="ui-button ui-button--danger ui-button--sm">
+      <UiButton :to="{ path: '/admin/jobs', query: { status: 'review' } }" variant="danger" size="sm">
         前往处理
-      </RouterLink>
+      </UiButton>
     </div>
 
     <div v-if="loading && !overview" class="admin-loading">正在加载概览数据...</div>

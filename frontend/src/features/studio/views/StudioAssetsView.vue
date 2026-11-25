@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { useElapsedTicker } from '@/composables/useElapsedTicker'
 import {
   AlertCircle,
   Bookmark,
@@ -94,24 +95,15 @@ const historySelecting = ref(false)
 const historyDeletingId = ref<string | null>(null)
 const dismissedJobIds = ref<Set<string>>(new Set())
 const activeVariantByRoot = ref<Record<string, string>>({})
-const nowTick = ref(Date.now())
-let elapsedTimer: ReturnType<typeof setInterval> | null = null
-
 const activeExtractJob = computed(() => assetExtractJobs.getJob(props.project.id))
 const extractRunning = computed(() => activeExtractJob.value?.status === 'running')
 const extractFailed = computed(() => activeExtractJob.value?.status === 'failed')
 const extractBusy = computed(() => extractRunning.value || submittingExtract.value)
+const nowTick = useElapsedTicker(extractRunning)
 const extractElapsedLabel = computed(() => {
   if (!activeExtractJob.value) return '00:00'
   return formatElapsedSeconds((nowTick.value - activeExtractJob.value.startedAt) / 1000)
 })
-
-function stopElapsedTimer() {
-  if (elapsedTimer !== null) {
-    clearInterval(elapsedTimer)
-    elapsedTimer = null
-  }
-}
 
 watch(
   extractRunning,
@@ -120,20 +112,10 @@ watch(
       selectMode.value = false
       checkedAssetIds.value = []
       editor.value?.close()
-      nowTick.value = Date.now()
-      if (elapsedTimer === null) {
-        elapsedTimer = setInterval(() => {
-          nowTick.value = Date.now()
-        }, 1000)
-      }
-    } else {
-      stopElapsedTimer()
     }
   },
   { immediate: true },
 )
-
-onBeforeUnmount(stopElapsedTimer)
 
 function rootKeyOf(asset: StudioAsset): string {
   return asset.backendId || asset.id
@@ -614,7 +596,7 @@ function retryFailedBatchAssets() {
 
 function handleRecognizeClick() {
   if (!props.project.scriptResult) {
-    studio.loadExampleAssets(props.project.id)
+    ui.notify('当前项目尚未生成结构化剧本，请先返回剧本页生成剧本', 'info')
     return
   }
   if (!hasExistingAssets.value) {
@@ -631,7 +613,7 @@ function handleRecognizeClick() {
 async function generateFromScript(mode: 'full' | 'incremental' = 'full') {
   const scriptResult = props.project.scriptResult
   if (!scriptResult) {
-    studio.loadExampleAssets(props.project.id)
+    ui.notify('当前项目尚未生成结构化剧本，请先返回剧本页生成剧本', 'info')
     return
   }
   if (extractBusy.value) return

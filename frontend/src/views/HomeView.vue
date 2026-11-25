@@ -79,7 +79,7 @@ function moveWork(direction: number) {
           <p class="home-hero-description">从一段灵感，到一个鲜活的世界。<br />让人物、场景与分镜，承载你的每一次表达。</p>
           <div class="home-hero-actions">
             <UiButton variant="primary" size="lg" @click="openAccount()">开始创作<template #trailing><ArrowUpRight :size="18" aria-hidden="true" /></template></UiButton>
-            <RouterLink to="/#works" class="ui-button ui-button--secondary ui-button--lg">探索作品<ArrowDown :size="16" aria-hidden="true" /></RouterLink>
+            <UiButton to="/#works" variant="secondary" size="lg">探索作品<template #trailing><ArrowDown :size="16" aria-hidden="true" /></template></UiButton>
           </div>
           <div class="home-hero-disciplines"><span><BookOpenText :size="15" aria-hidden="true" />故事构思</span><span><Image :size="15" aria-hidden="true" />视觉创作</span><span><Clapperboard :size="15" aria-hidden="true" />分镜表达</span></div>
         </div>

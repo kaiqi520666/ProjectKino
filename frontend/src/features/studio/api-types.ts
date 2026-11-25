@@ -411,10 +411,4 @@ export interface ModelCatalogOut {
   video: ModelCatalogItemOut[]
 }
 
-export interface OssUploadPolicyOut {
-  host: string
-  key: string
-  url: string
-  fields: Record<string, string>
-  expiresAt: string
-}
+export type { OssUploadPolicyOut } from '../../lib/oss-upload.ts'

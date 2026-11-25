@@ -37,7 +37,7 @@ import {
 import UiInput from '@/components/ui/UiInput.vue'
 import UiSegmented, { type UiSegmentedOption } from '@/components/ui/UiSegmented.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
-import { JOB_STATUS_LABELS, JOB_TYPE_LABELS } from '@/features/admin/format'
+import { JOB_STATUS_LABELS, JOB_TYPE_LABELS } from '@/domain/labels'
 import {
   extractErrorMessage,
   formatCredits,

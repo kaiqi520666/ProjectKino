@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { inject, onMounted, reactive, ref } from 'vue'
 import { FolderArchive, RefreshCw, RotateCcw, Search, Trash2 } from 'lucide-vue-next'
+import UiButton from '@/components/ui/UiButton.vue'
 import UiDataTable, { type DataTableColumn } from '@/components/ui/UiDataTable.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
 import WorkspacePageHeader from '@/components/workspace/WorkspacePageHeader.vue'
@@ -114,10 +115,10 @@ onMounted(() => loadProjects(true))
     <WorkspacePageHeader eyebrow="管理后台" title="项目与清理" :badge="total">
       <template #icon><FolderArchive :size="19" :stroke-width="1.7" /></template>
       <template #actions>
-        <button type="button" class="ui-button ui-button--secondary ui-button--sm" :disabled="loading" @click="loadProjects()">
-          <RefreshCw :size="14" :class="{ 'ui-spin': loading }" />
-          <span>刷新</span>
-        </button>
+        <UiButton variant="secondary" size="sm" :disabled="loading" @click="loadProjects()">
+          <template #leading><RefreshCw :size="14" :class="{ 'ui-spin': loading }" /></template>
+          刷新
+        </UiButton>
       </template>
     </WorkspacePageHeader>
 
@@ -155,7 +156,7 @@ onMounted(() => loadProjects(true))
           <Search :size="14" class="ui-input-icon" />
           <input v-model="filters.q" class="ui-input ui-input--sm" type="search" placeholder="搜索项目名或所属邮箱..." />
         </div>
-        <button type="submit" class="ui-button ui-button--primary ui-button--sm">查询</button>
+        <UiButton type="submit" variant="primary" size="sm">查询</UiButton>
       </div>
     </form>
 
@@ -204,25 +205,25 @@ onMounted(() => loadProjects(true))
       </template>
       <template #cell-actions="{ row }">
         <div v-if="row.status === 'archived'" class="admin-actions">
-          <button
-            type="button"
-            class="ui-button ui-button--secondary ui-button--xs"
-            :disabled="restoringId === row.id"
+          <UiButton
+            variant="secondary"
+            size="xs"
+            :loading="restoringId === row.id"
             @click="handleRestore(row)"
           >
-            <RotateCcw :size="12" />
-            <span>{{ restoringId === row.id ? '恢复中...' : '恢复项目' }}</span>
-          </button>
-          <button
-            type="button"
-            class="ui-button ui-button--danger ui-button--xs"
+            <template #leading><RotateCcw :size="12" /></template>
+            {{ restoringId === row.id ? '恢复中...' : '恢复项目' }}
+          </UiButton>
+          <UiButton
+            variant="danger"
+            size="xs"
             :disabled="row.activeJobCount > 0"
             :title="row.activeJobCount > 0 ? '项目仍有运行中任务，暂不可清理' : '彻底删除项目与 OSS 文件'"
             @click="openPurge(row)"
           >
-            <Trash2 :size="12" />
-            <span>彻底清理</span>
-          </button>
+            <template #leading><Trash2 :size="12" /></template>
+            彻底清理
+          </UiButton>
         </div>
         <span v-else class="admin-cell-sub">正常使用中</span>
       </template>
@@ -237,10 +238,10 @@ onMounted(() => loadProjects(true))
         不可撤销：将删除项目记录与 OSS 文件，保留积分流水和任务审计记录。
       </p>
       <template #footer>
-        <button type="button" class="ui-button ui-button--secondary" @click="purgeDialogOpen = false">取消</button>
-        <button type="button" class="ui-button ui-button--danger" :disabled="purgeSubmitting" @click="confirmPurge">
+        <UiButton variant="secondary" @click="purgeDialogOpen = false">取消</UiButton>
+        <UiButton variant="danger" :loading="purgeSubmitting" @click="confirmPurge">
           {{ purgeSubmitting ? '清理中...' : '确认彻底清理' }}
-        </button>
+        </UiButton>
       </template>
     </UiDialog>
   </section>

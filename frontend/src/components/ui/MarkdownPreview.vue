@@ -1,32 +1,25 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import DOMPurify from 'dompurify'
-import { marked } from 'marked'
+import { ref, watch } from 'vue'
+import { renderSanitizedMarkdown } from '@/lib/markdown'
 
 const props = defineProps<{
   content: string
 }>()
 
-let hookRegistered = false
-if (!hookRegistered && typeof window !== 'undefined') {
-  hookRegistered = true
-  DOMPurify.addHook('afterSanitizeAttributes', (node) => {
-    if (node.tagName === 'A') {
-      const href = node.getAttribute('href') ?? ''
-      if (href.startsWith('http://') || href.startsWith('https://')) {
-        node.setAttribute('target', '_blank')
-        node.setAttribute('rel', 'noopener noreferrer')
-      }
-    }
-  })
-}
+const renderedHtml = ref('')
+let renderSeq = 0
 
-const renderedHtml = computed(() => {
-  const raw = (props.content ?? '').trim()
-  if (!raw) return ''
-  const html = marked.parse(raw, { async: false, gfm: true, breaks: true })
-  return DOMPurify.sanitize(typeof html === 'string' ? html : '')
-})
+watch(
+  () => props.content,
+  async (val) => {
+    const seq = ++renderSeq
+    const html = await renderSanitizedMarkdown(val ?? '')
+    if (seq === renderSeq) {
+      renderedHtml.value = html
+    }
+  },
+  { immediate: true },
+)
 </script>
 
 <template>

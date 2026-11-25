@@ -26,8 +26,10 @@ export interface ApiEnvelope<T> {
   data: T
 }
 
+export const API_BASE_URL = (import.meta.env?.VITE_API_BASE_URL || '/api/v1').replace(/\/$/u, '')
+
 export const http = axios.create({
-  baseURL: import.meta.env?.VITE_API_BASE_URL || '/api/v1',
+  baseURL: API_BASE_URL,
   timeout: 30_000,
   headers: { Accept: 'application/json' },
 })

@@ -13,10 +13,14 @@ from sqlalchemy import case, desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
+from app.api.v1.uploads import OssUploadPolicyOut
 from app.core.errors import AppError
 from app.core.schemas import ApiResponse, CamelModel
 from app.db.session import get_session
 from app.modules.admin.schemas import (
+    AdminCustomerServiceSettingsOut,
+    AdminCustomerServiceSettingsUpdate,
+    AdminCustomerServiceUploadPolicyRequest,
     AdminImagePriceInOut,
     AdminJobItemOut,
     AdminJobListOut,
@@ -87,8 +91,12 @@ from app.modules.credits.service import (
 from app.modules.jobs.models import Job
 from app.modules.settings.service import (
     DEFAULT_OSS_SETTINGS,
+    SYSTEM_CUSTOMER_SERVICE_CATEGORY,
+    get_customer_service_config,
     get_registration_policy,
     get_setting,
+    resolve_customer_service_qr_url,
+    set_customer_service_config,
     set_redeem_purchase_url,
     upsert_setting,
 )
@@ -99,7 +107,7 @@ from app.modules.storage.media import (
     format_exception_detail,
     probe_video_duration,
 )
-from app.modules.storage.oss import load_storage
+from app.modules.storage.oss import load_storage, try_load_storage
 from app.modules.studio.models import Episode, Project, ProjectAsset, StoryboardClip
 from app.modules.studio.service import append_asset_image_history, append_clip_video_history
 
@@ -1503,13 +1511,12 @@ async def admin_get_settings(
         or raw_oss.get("publicDomain")
         or ""
     ).strip()
-    oss_ok = True
-    try:
-        await load_storage(session)
-    except AppError:
-        oss_ok = False
+    storage = await try_load_storage(session)
+    oss_ok = storage is not None
 
     initial_credits, default_multiplier = await get_registration_policy(session)
+    cs_key, cs_url = await get_customer_service_config(session)
+    resolved_cs_url = resolve_customer_service_qr_url(cs_key, cs_url, storage)
     return ApiResponse(
         data=AdminSettingsOut(
             oss=AdminOssSettingsOut(
@@ -1526,6 +1533,11 @@ async def admin_get_settings(
             registration=AdminRegistrationSettingsOut(
                 initial_credits=initial_credits,
                 default_usage_multiplier=default_multiplier,
+            ),
+            customer_service=AdminCustomerServiceSettingsOut(
+                qr_image_key=cs_key,
+                qr_image_url=resolved_cs_url,
+                configured=bool(resolved_cs_url),
             ),
         )
     )
@@ -1590,6 +1602,63 @@ async def update_registration_settings(
         data=AdminRegistrationSettingsOut(
             initial_credits=body.initial_credits,
             default_usage_multiplier=body.default_usage_multiplier,
+        )
+    )
+
+
+@router.post(
+    "/settings/customer-service/upload-policy",
+    response_model=ApiResponse[OssUploadPolicyOut],
+)
+async def admin_customer_service_upload_policy(
+    body: AdminCustomerServiceUploadPolicyRequest,
+    _admin: User = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> ApiResponse[OssUploadPolicyOut]:
+    if not body.mime_type.lower().startswith("image/"):
+        raise AppError(400, "invalid_mime_type", "客服二维码仅支持图片格式")
+    storage = await load_storage(session)
+    policy = storage.system_upload_policy(
+        category=SYSTEM_CUSTOMER_SERVICE_CATEGORY,
+        file_name=body.file_name,
+        mime_type=body.mime_type,
+        size=body.size,
+        slug="qr",
+    )
+    return ApiResponse(data=OssUploadPolicyOut.model_validate(policy))
+
+
+@router.put(
+    "/settings/customer-service",
+    response_model=ApiResponse[AdminCustomerServiceSettingsOut],
+)
+async def update_customer_service_settings(
+    body: AdminCustomerServiceSettingsUpdate,
+    _admin: User = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> ApiResponse[AdminCustomerServiceSettingsOut]:
+    qr_key, qr_url, old_key = await set_customer_service_config(
+        session,
+        qr_image_key=body.qr_image_key,
+        qr_image_url=body.qr_image_url,
+    )
+    await session.commit()
+
+    storage = await try_load_storage(session)
+    if old_key and storage is not None:
+        required_prefix = f"{storage.config.prefix}/system/{SYSTEM_CUSTOMER_SERVICE_CATEGORY}/"
+        if old_key.startswith(required_prefix):
+            try:
+                storage.delete_objects([old_key], required_prefix=required_prefix)
+            except Exception:
+                logger.warning("customer_service_oss_cleanup_failed", key=old_key)
+
+    resolved_url = resolve_customer_service_qr_url(qr_key, qr_url, storage)
+    return ApiResponse(
+        data=AdminCustomerServiceSettingsOut(
+            qr_image_key=qr_key,
+            qr_image_url=resolved_url,
+            configured=bool(resolved_url),
         )
     )
 

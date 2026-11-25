@@ -1,4 +1,4 @@
-import type { AxiosError } from 'axios'
+import axios from 'axios'
 
 export function formatDateTime(iso?: string | null): string {
   if (!iso) return '-'
@@ -11,6 +11,13 @@ export function formatDateTime(iso?: string | null): string {
   const mm = String(date.getMinutes()).padStart(2, '0')
   const ss = String(date.getSeconds()).padStart(2, '0')
   return `${y}-${m}-${d} ${hh}:${mm}:${ss}`
+}
+
+export function formatElapsedSeconds(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds))
+  const minutes = Math.floor(safe / 60)
+  const seconds = safe % 60
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
 }
 
 export function formatCredits(value?: string | number | null): string {
@@ -58,13 +65,20 @@ export function formatTokenUsage(
 }
 
 export function extractErrorMessage(err: unknown, fallback = '操作失败，请稍后重试'): string {
-  const axiosErr = err as AxiosError<{ message?: string; detail?: string }>
-  const apiMessage = axiosErr?.response?.data?.message || axiosErr?.response?.data?.detail
-  if (typeof apiMessage === 'string' && apiMessage.trim()) {
-    return apiMessage
+  if (axios.isAxiosError(err)) {
+    const data = err.response?.data as { message?: unknown; detail?: unknown } | undefined
+    if (typeof data?.message === 'string' && data.message.trim()) return data.message.trim()
+    if (typeof data?.detail === 'string' && data.detail.trim()) return data.detail.trim()
+    if (err.code === 'ECONNABORTED') return '请求超时，请稍后重试'
+    if (!err.response) return '网络连接异常，请稍后重试'
   }
-  if (err instanceof Error && err.message) {
-    return err.message
+  if (err && typeof err === 'object' && 'response' in err) {
+    const data = (err as { response?: { data?: { message?: unknown; detail?: unknown } } }).response?.data
+    if (typeof data?.message === 'string' && data.message.trim()) return data.message.trim()
+    if (typeof data?.detail === 'string' && data.detail.trim()) return data.detail.trim()
+  }
+  if (err instanceof Error && err.message.trim()) {
+    return err.message.trim()
   }
   return fallback
 }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { Plus, Trash2 } from 'lucide-vue-next'
+import UiButton from '@/components/ui/UiButton.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
 import {
@@ -89,6 +90,12 @@ const currentCategoryPresets = computed(() => {
   return VIDEO_CATEGORY_PRESETS
 })
 
+type ImagePriceFormRow = AdminImagePrice & { uid: number }
+let imagePriceUidSeq = 1
+function createImagePriceRow(row: AdminImagePrice): ImagePriceFormRow {
+  return { ...row, uid: imagePriceUidSeq++ }
+}
+
 const form = reactive({
   id: '',
   providerKey: 'cc',
@@ -118,7 +125,7 @@ const form = reactive({
   imageSeries: '' as '' | 'flare' | 'sunburst',
   imageQuality: 'high',
   imageRatios: [...ALL_IMAGE_RATIOS] as string[],
-  imagePrices: [] as AdminImagePrice[],
+  imagePrices: [] as ImagePriceFormRow[],
 })
 
 function primaryVideoPrice(m: AdminModelItem) {
@@ -159,10 +166,10 @@ function initForm() {
     form.imageQuality = 'high'
     form.imageRatios = [...ALL_IMAGE_RATIOS]
     form.imagePrices = [
-      { tier: 'web', creditPrice: '2' },
-      { tier: '1k', creditPrice: '3.5' },
-      { tier: '2k', creditPrice: '6' },
-      { tier: '4k', creditPrice: '10' },
+      createImagePriceRow({ tier: 'web', creditPrice: '2' }),
+      createImagePriceRow({ tier: '1k', creditPrice: '3.5' }),
+      createImagePriceRow({ tier: '2k', creditPrice: '6' }),
+      createImagePriceRow({ tier: '4k', creditPrice: '10' }),
     ]
     return
   }
@@ -209,7 +216,7 @@ function initForm() {
   form.imageRatios = Array.isArray(caps.ratios) && caps.ratios.length
     ? caps.ratios.map(String)
     : [...ALL_IMAGE_RATIOS]
-  form.imagePrices = m.imagePrices.map((x) => ({ ...x }))
+  form.imagePrices = m.imagePrices.map((x) => createImagePriceRow(x))
 }
 
 watch(
@@ -262,7 +269,7 @@ function addImagePriceRow() {
     ui.notify('所有分辨率档位均已添加', 'info')
     return
   }
-  form.imagePrices.push({ tier: next, creditPrice: '0' })
+  form.imagePrices.push(createImagePriceRow({ tier: next, creditPrice: '0' }))
 }
 
 function removeImagePriceRow(index: number) {
@@ -654,12 +661,12 @@ async function submit() {
 
         <div class="admin-card-head" style="margin: 4px 0 0;">
           <span class="ui-label">图片档位单价 · 积分 / 张</span>
-          <button type="button" class="ui-button ui-button--secondary ui-button--sm" @click="addImagePriceRow">
-            <Plus :size="13" />
-            <span>新增档位</span>
-          </button>
+          <UiButton variant="secondary" size="sm" @click="addImagePriceRow">
+            <template #leading><Plus :size="13" /></template>
+            新增档位
+          </UiButton>
         </div>
-        <div v-for="(row, idx) in form.imagePrices" :key="idx" class="admin-price-row">
+        <div v-for="(row, idx) in form.imagePrices" :key="row.uid" class="admin-price-row">
           <UiSelect v-model="row.tier" :options="tierOptions" />
           <input v-model="row.creditPrice" class="ui-input admin-mono" type="number" step="0.01" min="0" placeholder="积分/张" />
           <span class="admin-cell-sub">积分 / 张</span>
@@ -691,10 +698,10 @@ async function submit() {
     </div>
 
     <template #footer>
-      <button type="button" class="ui-button ui-button--secondary" @click="open = false">取消</button>
-      <button type="button" class="ui-button ui-button--primary" :disabled="submitting" @click="submit">
+      <UiButton variant="secondary" @click="open = false">取消</UiButton>
+      <UiButton variant="primary" :loading="submitting" @click="submit">
         {{ submitting ? '保存中...' : '保存' }}
-      </button>
+      </UiButton>
     </template>
   </UiDialog>
 </template>

@@ -79,14 +79,16 @@ const nextTooltip = computed(() => {
 <template>
   <header class="episode-toolbar">
     <div class="episode-heading">
-      <RouterLink
-        class="episode-back ui-button ui-button--outline ui-button--sm"
+      <UiButton
+        class="episode-back"
+        variant="outline"
+        size="sm"
         :to="{ name: 'studio-storyboard', params: { projectId } }"
         aria-label="返回分镜列表"
         title="返回分镜列表"
       >
-        <ArrowLeft :size="14" aria-hidden="true" />
-      </RouterLink>
+        <template #leading><ArrowLeft :size="14" aria-hidden="true" /></template>
+      </UiButton>
       <span class="episode-heading-divider" aria-hidden="true"></span>
       <h1 id="episode-workbench-title" :title="title">
         <span class="episode-project-name">{{ projectName }}</span>
@@ -158,20 +160,22 @@ const nextTooltip = computed(() => {
       <template v-if="episode.composedVideoUrl">
         <VideoPreview :src="episode.composedVideoUrl" :title="`${episodeIndex} 完整成片`" autoplay>
           <template #trigger>
-            <button type="button" class="ui-button ui-button--outline ui-button--sm">
-              <Play :size="14" aria-hidden="true" />观看成片<template v-if="episode.composedDuration"> ({{ Math.round(episode.composedDuration) }}s)</template>
-            </button>
+            <UiButton variant="outline" size="sm">
+              <template #leading><Play :size="14" aria-hidden="true" /></template>
+              观看成片<template v-if="episode.composedDuration"> ({{ Math.round(episode.composedDuration) }}s)</template>
+            </UiButton>
           </template>
         </VideoPreview>
-        <a
-          class="ui-button ui-button--outline ui-button--sm"
+        <UiButton
+          variant="outline"
+          size="sm"
           :href="episode.composedVideoUrl"
           :download="`${projectName}-第${episode.number}集.mp4`"
           target="_blank"
-          rel="noopener"
         >
-          <Download :size="14" aria-hidden="true" />下载成片
-        </a>
+          <template #leading><Download :size="14" aria-hidden="true" /></template>
+          下载成片
+        </UiButton>
         <UiButton
           v-if="persisted && isCollectableMediaUrl(episode.composedVideoUrl)"
           class="episode-bookmark-btn"

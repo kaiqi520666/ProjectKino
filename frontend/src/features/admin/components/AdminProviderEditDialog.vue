@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { reactive, ref, watch } from 'vue'
+import UiButton from '@/components/ui/UiButton.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
 import { updateAdminProvider, type AdminProvider } from '@/features/admin/api'
@@ -95,10 +96,10 @@ async function submit() {
       <UiSelect v-model="form.enabled" label="启用状态" :options="enabledOptions" />
     </div>
     <template #footer>
-      <button type="button" class="ui-button ui-button--secondary" @click="open = false">取消</button>
-      <button type="button" class="ui-button ui-button--primary" :disabled="submitting" @click="submit">
+      <UiButton variant="secondary" @click="open = false">取消</UiButton>
+      <UiButton variant="primary" :loading="submitting" @click="submit">
         {{ submitting ? '保存中...' : '保存' }}
-      </button>
+      </UiButton>
     </template>
   </UiDialog>
 </template>

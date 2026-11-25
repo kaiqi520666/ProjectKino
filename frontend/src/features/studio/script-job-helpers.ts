@@ -90,12 +90,7 @@ export function resolveEpisodeGenerationStatus(params: {
   return 'pending'
 }
 
-export function formatElapsedSeconds(totalSeconds: number): string {
-  const safe = Math.max(0, Math.floor(totalSeconds))
-  const minutes = Math.floor(safe / 60)
-  const seconds = safe % 60
-  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
-}
+export { formatElapsedSeconds } from '../../lib/format.ts'
 
 export function scriptJobTitle(jobType: ScriptJobType, targetEpisodeNumber?: number): string {
   switch (jobType) {

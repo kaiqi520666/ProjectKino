@@ -2,6 +2,7 @@ import axios from 'axios'
 import { defineStore } from 'pinia'
 import { reactive } from 'vue'
 import { useUserAssetsStore } from '@/features/assets/user-assets-store'
+import { isJobWatchAbortedError } from '@/features/studio/api'
 import type { JobOut } from '@/features/studio/api-types'
 import {
   apiErrorMessage,
@@ -55,7 +56,7 @@ export interface CanvasJobWatchHooks {
 
 const saveTimers = new Map<string, ReturnType<typeof setTimeout>>()
 const pendingSaves = new Map<string, Promise<void>>()
-const watchedJobIds = new Set<string>()
+const watchedJobControllers = new Map<string, AbortController>()
 
 function buildGenerateReferences(nodes: readonly CanvasNode[]): CanvasGenerateReference[] {
   return nodes.map((refNode) => {
@@ -510,7 +511,7 @@ export const useCanvasStore = defineStore('canvases', {
     resumeActiveJobs(canvas: CanvasDocument, hooks?: CanvasJobWatchHooks) {
       const activeJobs = canvas.activeJobs ?? []
       for (const job of activeJobs) {
-        if (!job.targetId || watchedJobIds.has(job.id)) continue
+        if (!job.targetId || watchedJobControllers.has(job.id)) continue
         const node = canvas.nodes.find((item) => item.id === job.targetId)
         if (!node) continue
         void this.watchCanvasJob(canvas, job.targetId, job, {
@@ -526,8 +527,9 @@ export const useCanvasStore = defineStore('canvases', {
       initialJob: JobOut,
       options?: CanvasJobWatchHooks & { baseText?: string },
     ): Promise<void> {
-      if (watchedJobIds.has(initialJob.id)) return
-      watchedJobIds.add(initialJob.id)
+      if (watchedJobControllers.has(initialJob.id)) return
+      const controller = new AbortController()
+      watchedJobControllers.set(initialJob.id, controller)
 
       this.generatingNodes[nodeId] = {
         jobId: initialJob.id,
@@ -537,18 +539,23 @@ export const useCanvasStore = defineStore('canvases', {
         stepLabel: defaultStepLabel(initialJob.status, initialJob.stepLabel),
       }
 
+      let wasAborted = false
       try {
-        const finalJob = await watchJob(initialJob.id, (snapshot) => {
-          if (this.generatingNodes[nodeId]?.jobId === initialJob.id) {
-            this.generatingNodes[nodeId] = {
-              jobId: snapshot.id,
-              jobType: snapshot.jobType,
-              status: snapshot.status,
-              progress: snapshot.progress,
-              stepLabel: defaultStepLabel(snapshot.status, snapshot.stepLabel),
+        const finalJob = await watchJob(
+          initialJob.id,
+          (snapshot) => {
+            if (this.generatingNodes[nodeId]?.jobId === initialJob.id) {
+              this.generatingNodes[nodeId] = {
+                jobId: snapshot.id,
+                jobType: snapshot.jobType,
+                status: snapshot.status,
+                progress: snapshot.progress,
+                stepLabel: defaultStepLabel(snapshot.status, snapshot.stepLabel),
+              }
             }
-          }
-        })
+          },
+          { signal: controller.signal },
+        )
 
         const doc = this.getCanvas(canvas.id) ?? canvas
         const target = doc.nodes.find((item) => item.id === nodeId)
@@ -610,6 +617,10 @@ export const useCanvasStore = defineStore('canvases', {
         }
         options?.onSuccess?.(finalJob)
       } catch (error) {
+        if (controller.signal.aborted || isJobWatchAbortedError(error)) {
+          wasAborted = true
+          return
+        }
         const message = apiErrorMessage(error)
         const doc = this.getCanvas(canvas.id) ?? canvas
         const target = doc.nodes.find((item) => item.id === nodeId)
@@ -626,11 +637,15 @@ export const useCanvasStore = defineStore('canvases', {
         }
         options?.onError?.(message)
       } finally {
-        watchedJobIds.delete(initialJob.id)
+        if (watchedJobControllers.get(initialJob.id) === controller) {
+          watchedJobControllers.delete(initialJob.id)
+        }
         if (this.generatingNodes[nodeId]?.jobId === initialJob.id) {
           delete this.generatingNodes[nodeId]
         }
-        options?.onSettled?.()
+        if (!wasAborted) {
+          options?.onSettled?.()
+        }
       }
     },
 
@@ -638,7 +653,8 @@ export const useCanvasStore = defineStore('canvases', {
       for (const timer of saveTimers.values()) clearTimeout(timer)
       saveTimers.clear()
       pendingSaves.clear()
-      watchedJobIds.clear()
+      for (const controller of watchedJobControllers.values()) controller.abort()
+      watchedJobControllers.clear()
       this.canvases = []
       this.canvasesLoading = false
       this.canvasesLoaded = false

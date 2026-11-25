@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { JobOut } from '../src/features/studio/api-types.ts'
-import { consumeSseBuffer, JobFailureError, watchJobStream } from '../src/features/studio/job-stream.ts'
+import {
+  consumeSseBuffer,
+  isJobWatchAbortedError,
+  JobFailureError,
+  JobWatchAbortedError,
+  watchJobStream,
+} from '../src/features/studio/job-stream.ts'
 
 function makeJob(overrides: Partial<JobOut>): JobOut {
   return {
@@ -145,4 +151,53 @@ test('watchJobStream falls back to polling when SSE disconnects before reaching 
   assert.equal(result.status, 'succeeded')
   assert.equal(pollAttempt, 2)
   assert.deepEqual(seen, [30, 70, 100])
+})
+
+test('watchJobStream aborts promptly during polling when AbortSignal fires', async () => {
+  const running = makeJob({ progress: 10 })
+  const controller = new AbortController()
+  let pollAttempt = 0
+
+  await assert.rejects(
+    () =>
+      watchJobStream({
+        fetchEvents: async () => makeSseResponse([]),
+        fetchJob: async () => {
+          pollAttempt += 1
+          if (pollAttempt === 1) {
+            setTimeout(() => controller.abort(), 10)
+          }
+          return running
+        },
+        pollIntervalMs: 5_000,
+        signal: controller.signal,
+      }),
+    (err: unknown) => err instanceof JobWatchAbortedError && isJobWatchAbortedError(err),
+  )
+
+  assert.equal(pollAttempt, 1)
+})
+
+test('watchJobStream rejects with retryable poll_timeout when maxPollDurationMs is exceeded', async () => {
+  const running = makeJob({ progress: 25 })
+  let pollAttempt = 0
+
+  await assert.rejects(
+    () =>
+      watchJobStream({
+        fetchEvents: async () => makeSseResponse([]),
+        fetchJob: async () => {
+          pollAttempt += 1
+          return running
+        },
+        pollIntervalMs: 10,
+        maxPollDurationMs: 25,
+      }),
+    (err: unknown) =>
+      err instanceof JobFailureError
+      && err.code === 'poll_timeout'
+      && err.retryable === true,
+  )
+
+  assert.ok(pollAttempt >= 1)
 })

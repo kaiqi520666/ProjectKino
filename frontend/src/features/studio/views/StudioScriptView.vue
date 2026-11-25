@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
+import { useElapsedTicker } from '@/composables/useElapsedTicker'
 import {
   AlertTriangle,
   Check,
@@ -60,40 +61,21 @@ const episodeList = ref<HTMLElement>()
 const regenMode = ref<'episode' | 'story' | 'append' | null>(null)
 const regenFeedback = ref('')
 const submittingJob = ref(false)
-const nowTick = ref(Date.now())
-let elapsedTimer: ReturnType<typeof setInterval> | null = null
-
 const activeJob = computed(() => scriptJobs.getJob(props.project.id))
 const scriptJobRunning = computed(() => activeJob.value?.status === 'running')
 const scriptJobFailed = computed(() => activeJob.value?.status === 'failed')
 const busy = computed(() => scriptJobRunning.value || submittingJob.value)
-
-function stopElapsedTimer() {
-  if (elapsedTimer !== null) {
-    clearInterval(elapsedTimer)
-    elapsedTimer = null
-  }
-}
+const nowTick = useElapsedTicker(scriptJobRunning)
 
 watch(
   scriptJobRunning,
   (running) => {
     if (running) {
       clearEditDraft()
-      nowTick.value = Date.now()
-      if (elapsedTimer === null) {
-        elapsedTimer = setInterval(() => {
-          nowTick.value = Date.now()
-        }, 1000)
-      }
-    } else {
-      stopElapsedTimer()
     }
   },
   { immediate: true },
 )
-
-onBeforeUnmount(stopElapsedTimer)
 
 const outline = computed(() => props.project.scriptResult?.outline)
 const outlineEpisodesByNumber = computed(() => {

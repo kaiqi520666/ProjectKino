@@ -257,9 +257,27 @@ class AdminRegistrationSettingsUpdate(CamelModel):
     default_usage_multiplier: Decimal = Field(gt=Decimal("0"), le=Decimal("100"))
 
 
+class AdminCustomerServiceSettingsOut(CamelModel):
+    qr_image_key: str
+    qr_image_url: str
+    configured: bool
+
+
+class AdminCustomerServiceSettingsUpdate(CamelModel):
+    qr_image_key: str = Field(default="", max_length=512)
+    qr_image_url: str = Field(default="", max_length=2048)
+
+
+class AdminCustomerServiceUploadPolicyRequest(CamelModel):
+    file_name: str = Field(min_length=1, max_length=255)
+    mime_type: str = Field(min_length=3, max_length=120)
+    size: int = Field(gt=0, le=5 * 1024 * 1024)
+
+
 class AdminSettingsOut(CamelModel):
     oss: AdminOssSettingsOut
     registration: AdminRegistrationSettingsOut
+    customer_service: AdminCustomerServiceSettingsOut
 
 
 class AdminProjectItemOut(CamelModel):

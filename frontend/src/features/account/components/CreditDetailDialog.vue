@@ -3,14 +3,13 @@ import { computed, ref } from 'vue'
 import { Check, Clapperboard, Copy, ExternalLink, LayoutDashboard } from 'lucide-vue-next'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
-import { JOB_STATUS_LABELS, JOB_TYPE_LABELS } from '@/features/admin/format'
+import { JOB_STATUS_LABELS, JOB_TYPE_LABELS, LEDGER_OP_LABELS } from '@/domain/labels'
 import { formatCompactCount, formatCredits, formatDateTime, formatSignedCredits } from '@/lib/format'
 import type { CreditBillItem, EnrichedCreditLedgerItem } from '../credits-api'
 import {
   BILL_CATEGORY_LABELS,
   BILL_STATUS_LABELS,
   formatCreditReason,
-  LEDGER_OP_LABELS_ACCOUNT,
 } from '../credits-helpers'
 
 export type CreditDetailPayload =
@@ -110,7 +109,7 @@ async function copyJobId(jobId: string) {
             {{ BILL_STATUS_LABELS[detail.item.status] }}
           </span>
           <span v-else class="credit-detail-badge is-ledger">
-            {{ LEDGER_OP_LABELS_ACCOUNT[detail.item.operation] || detail.item.operation }}
+            {{ LEDGER_OP_LABELS[detail.item.operation] || detail.item.operation }}
           </span>
           <h3>{{ detail.kind === 'bill' ? detail.item.title : (formatCreditReason(detail.item.reason) || '积分流水') }}</h3>
           <p class="credit-detail-time">{{ formatDateTime(currentItem.createdAt) }}</p>
@@ -243,11 +242,11 @@ async function copyJobId(jobId: string) {
       <section v-if="detail.kind === 'bill' && detail.item.timeline.length" class="credit-detail-section">
         <h4>资金变动轨迹</h4>
         <ol class="credit-detail-timeline">
-          <li v-for="(ev, idx) in detail.item.timeline" :key="idx">
+          <li v-for="(ev, idx) in detail.item.timeline" :key="`${ev.operation}-${ev.createdAt}-${idx}`">
             <span class="credit-timeline-dot" :class="`is-${ev.operation}`" aria-hidden="true"></span>
             <div class="credit-timeline-body">
               <div class="credit-timeline-head">
-                <strong>{{ LEDGER_OP_LABELS_ACCOUNT[ev.operation] || ev.operation }}</strong>
+                <strong>{{ LEDGER_OP_LABELS[ev.operation] || ev.operation }}</strong>
                 <span class="credit-timeline-time">{{ formatDateTime(ev.createdAt) }}</span>
               </div>
               <p>{{ formatCreditReason(ev.reason) }}</p>

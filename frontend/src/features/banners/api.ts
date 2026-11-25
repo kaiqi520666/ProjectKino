@@ -1,8 +1,5 @@
-import axios from 'axios'
-
-import { convertImageFileToWebp } from '@/features/art-styles/webp-compress'
-import type { OssUploadPolicyOut } from '@/features/studio/api-types'
 import { http, unwrap } from '@/lib/http'
+import { uploadFileWithOssPolicy, type OssUploadPolicyOut } from '@/lib/oss-upload'
 
 export interface PromoBannerItem {
   id: number
@@ -67,32 +64,18 @@ export function requestBannerUploadPolicy(body: {
   return unwrap<OssUploadPolicyOut>(http.post('/admin/banners/upload-policy', body))
 }
 
-export async function uploadBannerImageToOss(
+export function uploadBannerImageToOss(
   rawFile: File,
 ): Promise<{ key: string; url: string; size: number; mimeType: string }> {
-  const file = await convertImageFileToWebp(rawFile, {
-    maxWidth: 1680,
-    maxHeight: 720,
-    quality: 0.86,
+  return uploadFileWithOssPolicy({
+    file: rawFile,
+    compress: {
+      maxWidth: 1680,
+      maxHeight: 720,
+      quality: 0.86,
+    },
+    requestPolicy: requestBannerUploadPolicy,
   })
-  const mimeType = file.type || 'image/webp'
-  const policy = await requestBannerUploadPolicy({
-    fileName: file.name,
-    mimeType,
-    size: file.size,
-  })
-  const form = new FormData()
-  for (const [key, value] of Object.entries(policy.fields)) {
-    form.append(key, value)
-  }
-  form.append('file', file)
-  await axios.post(policy.host, form, { timeout: 60_000 })
-  return {
-    key: policy.key,
-    url: policy.url,
-    size: file.size,
-    mimeType,
-  }
 }
 
 export function createAdminBanner(body: AdminBannerCreatePayload) {

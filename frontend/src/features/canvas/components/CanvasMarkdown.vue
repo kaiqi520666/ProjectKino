@@ -1,15 +1,32 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { marked } from 'marked'
-import DOMPurify from 'dompurify'
+import { ref, watch } from 'vue'
+import { renderSanitizedMarkdown } from '@/lib/markdown'
+
+const CANVAS_MD_TAGS = [
+  'p', 'br', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+  'em', 'strong', 'del', 'blockquote', 'code', 'pre',
+  'ul', 'ol', 'li', 'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td',
+]
+const CANVAS_MD_ATTR = ['start']
 
 const props = defineProps<{ value: string; variant?: 'preview' | 'node' }>()
-const html = computed(() => DOMPurify.sanitize(marked.parse(props.value, {
-  async: false, gfm: true, breaks: true,
-}), {
-  ALLOWED_TAGS: ['p', 'br', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'em', 'strong', 'del', 'blockquote', 'code', 'pre', 'ul', 'ol', 'li', 'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td'],
-  ALLOWED_ATTR: ['start'],
-}))
+const html = ref('')
+let renderSeq = 0
+
+watch(
+  () => props.value,
+  async (val) => {
+    const seq = ++renderSeq
+    const next = await renderSanitizedMarkdown(val ?? '', {
+      allowedTags: CANVAS_MD_TAGS,
+      allowedAttr: CANVAS_MD_ATTR,
+    })
+    if (seq === renderSeq) {
+      html.value = next
+    }
+  },
+  { immediate: true },
+)
 </script>
 
 <template>

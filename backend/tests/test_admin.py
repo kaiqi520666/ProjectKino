@@ -205,4 +205,37 @@ def test_admin_overview_business_window_and_top_model_ranking():
     assert payload["topModels7d"][0]["modelId"] == "deepseek-chat"
 
 
+def test_customer_service_qr_url_resolves_dynamically_with_oss():
+    from app.modules.settings.service import resolve_customer_service_qr_url
+    from app.modules.storage.oss import OssConfig, OssStorage
+
+    storage = OssStorage(
+        OssConfig(
+            endpoint="https://oss-cn-hangzhou.aliyuncs.com",
+            bucket="demo-bucket",
+            access_key_id="ak",
+            access_key_secret="sk",
+            public_domain="https://cdn.framedrama.example",
+            prefix="framedrama",
+        )
+    )
+    assert (
+        resolve_customer_service_qr_url(
+            "framedrama/system/customer-service/qr-1.webp",
+            "https://old.example.com/qr-1.webp",
+            storage,
+        )
+        == "https://cdn.framedrama.example/framedrama/system/customer-service/qr-1.webp"
+    )
+    assert (
+        resolve_customer_service_qr_url(
+            "framedrama/system/customer-service/qr-1.webp",
+            "https://old.example.com/qr-1.webp",
+            None,
+        )
+        == "https://old.example.com/qr-1.webp"
+    )
+    assert resolve_customer_service_qr_url("", "", storage) == ""
+
+
 

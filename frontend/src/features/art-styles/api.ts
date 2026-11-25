@@ -1,8 +1,5 @@
-import axios from 'axios'
-
-import type { OssUploadPolicyOut } from '@/features/studio/api-types'
 import { http, unwrap } from '@/lib/http'
-import { convertImageFileToWebp } from './webp-compress'
+import { uploadFileWithOssPolicy, type OssUploadPolicyOut } from '@/lib/oss-upload'
 
 export interface ArtStyleItem {
   id: number
@@ -69,30 +66,19 @@ export function requestArtStyleUploadPolicy(body: {
   return unwrap<OssUploadPolicyOut>(http.post('/admin/art-styles/upload-policy', body))
 }
 
-export async function uploadArtStyleImageToOss(
+export function uploadArtStyleImageToOss(
   rawFile: File,
   code?: string,
 ): Promise<{ key: string; url: string; size: number; mimeType: string }> {
-  const file = await convertImageFileToWebp(rawFile)
-  const mimeType = file.type || 'image/webp'
-  const policy = await requestArtStyleUploadPolicy({
-    fileName: file.name,
-    mimeType,
-    size: file.size,
-    code: code?.trim() || undefined,
+  return uploadFileWithOssPolicy({
+    file: rawFile,
+    compress: true,
+    requestPolicy: (meta) =>
+      requestArtStyleUploadPolicy({
+        ...meta,
+        code: code?.trim() || undefined,
+      }),
   })
-  const form = new FormData()
-  for (const [key, value] of Object.entries(policy.fields)) {
-    form.append(key, value)
-  }
-  form.append('file', file)
-  await axios.post(policy.host, form, { timeout: 60_000 })
-  return {
-    key: policy.key,
-    url: policy.url,
-    size: file.size,
-    mimeType,
-  }
 }
 
 export function createAdminArtStyle(body: AdminArtStyleCreatePayload) {

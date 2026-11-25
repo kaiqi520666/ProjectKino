@@ -1,29 +1,60 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createPinia, setActivePinia } from 'pinia'
+import type { ProjectDetailOut } from '../src/features/studio/api-types.ts'
 import { episodePage, episodePageSize, readEpisode } from '../src/features/studio/studio-project.ts'
 import { useStudioStore } from '../src/features/studio/studio-store.ts'
 
 const settings = { name: 'Night Files', ratio: '16:9', visualStyle: 'live-action', language: 'zh-CN', episodeCount: 7, maxSegmentDuration: 15, backgroundMusic: true } as const
 
-test('keeps the submitted settings and original story with a sparse episode draft', () => {
-  setActivePinia(createPinia())
-  const store = useStudioStore()
-  const id = store.createProject({ mode: 'story', settings, story: 'A note arrives at night.' })
-  const project = store.getProject(id)!
-  assert.deepEqual(project.creation, { mode: 'story', settings, story: 'A note arrives at night.' })
-  assert.equal(project.scriptConfirmed, false)
-  assert.equal(readEpisode(project, 1).example, true)
-  assert.equal(readEpisode(project, 7).script, '')
-})
+let seedSeq = 1
+function seedProject(
+  store: ReturnType<typeof useStudioStore>,
+  overrides: Partial<ProjectDetailOut> = {},
+): string {
+  const id = overrides.id ?? `proj-seed-${seedSeq++}`
+  const mergedSettings = overrides.settings ?? { ...settings }
+  return store.hydrateProjectDetail({
+    id,
+    name: mergedSettings.name,
+    mode: 'story',
+    sourceText: 'A note arrives at night.',
+    settings: mergedSettings,
+    outline: null,
+    scriptConfirmed: false,
+    episodes: [
+      {
+        id: `${id}-ep-1`,
+        number: 1,
+        title: '第 1 集',
+        summary: '主角收到一条来自陌生号码的消息。',
+        targetSeconds: 120,
+        seconds: 100,
+        hook: '',
+        cliff: '',
+        hookBeat: [1, 1],
+        scenes: [],
+        script: '内景 · 书房 · 夜\n\n窗外下着雨。',
+        warnings: [],
+      },
+    ],
+    assets: [],
+    storyboards: {},
+    activeJobs: [],
+    createdAt: '2026-11-25T00:00:00Z',
+    updatedAt: '2026-11-25T00:00:00Z',
+    ...overrides,
+  }).id
+}
 
-test('preserves a local source file and requires reconfirmation after saving an edit', () => {
+test('keeps hydrated settings and requires reconfirmation after saving an edit', () => {
   setActivePinia(createPinia())
   const store = useStudioStore()
-  const file = new File(['Script text'], 'source.txt', { type: 'text/plain' })
-  const id = store.createProject({ mode: 'upload', settings, file })
+  const id = seedProject(store)
   const project = store.getProject(id)!
-  assert.equal(project.creation.mode === 'upload' && project.creation.file, file)
+  assert.equal(project.creation.settings.name, 'Night Files')
+  assert.equal(project.scriptConfirmed, false)
+  assert.equal(readEpisode(project, 7).script, '')
   store.confirmScript(id)
   assert.equal(project.scriptConfirmed, true)
   assert.equal(store.saveEpisode(id, { number: 8, title: 'Out of range', summary: '', script: '' }), false)
@@ -42,9 +73,8 @@ test('episode pagination never eagerly creates the full list', () => {
 test('appending an episode extends only its project and requires reconfirmation', () => {
   setActivePinia(createPinia())
   const store = useStudioStore()
-  const creation = { mode: 'story', settings, story: 'A note arrives at night.' } as const
-  const id = store.createProject(creation)
-  const otherId = store.createProject({ ...creation })
+  const id = seedProject(store)
+  const otherId = seedProject(store)
   const project = store.getProject(id)!
   const originalEpisode = { ...readEpisode(project, 1) }
   store.confirmScript(id)
@@ -58,55 +88,35 @@ test('appending an episode extends only its project and requires reconfirmation'
   assert.equal(store.saveEpisode(id, { ...readEpisode(project, 8), script: 'A second note arrives.' }), true)
 })
 
-test('storyboard previews respect the project cap and preserve episode-specific prompt edits', () => {
-  setActivePinia(createPinia())
-  const store = useStudioStore()
-  for (const cap of [15, 30] as const) {
-    const id = store.createProject({ mode: 'story', settings: { ...settings, maxSegmentDuration: cap }, story: 'A note arrives at night.' })
-    const project = store.getProject(id)!
-    store.generateExampleStoryboard(id, 1)
-    assert.equal(project.storyboards?.[1], undefined)
-    store.confirmScript(id)
-    store.generateExampleStoryboard(id, 8)
-    assert.equal(project.storyboards?.[8], undefined)
-    store.generateExampleStoryboard(id, 1)
-    const first = store.getProject(id)?.storyboards?.[1]
-    assert.ok(first)
-    assert.equal(Math.max(...first.clips.map(({ durationSeconds }) => durationSeconds)), cap)
-    assert.ok(first.clips.every(({ videoUrl }) => !videoUrl))
-    assert.ok(first.clips.every(({ assetIds }) => assetIds.every((id) => first.assets.some((asset) => asset.id === id))))
-
-    store.saveClipPrompt(id, 1, 2, 'Revised video prompt')
-    store.generateExampleStoryboard(id, 1)
-    store.generateExampleStoryboard(id, 2)
-    assert.equal(store.getProject(id)?.storyboards?.[1]?.clips[1]?.prompt, 'Revised video prompt')
-    assert.notEqual(project.storyboards?.[2]?.clips[1]?.prompt, 'Revised video prompt')
-  }
-})
-
 test('removing an asset only changes the requested project and removes it once', () => {
   setActivePinia(createPinia())
   const store = useStudioStore()
-  const creation = { mode: 'story', settings, story: 'A note arrives at night.' } as const
-  const id = store.createProject(creation)
-  const otherId = store.createProject(creation)
-  store.loadExampleAssets(id)
-  store.loadExampleAssets(otherId)
+  const id = seedProject(store)
+  const otherId = seedProject(store)
+  const sampleAssets = {
+    settings,
+    assets: [
+      { id: 'C01', kind: 'character' as const, name: '林晚', description: '主角', prompt: 'p1', episodeNumbers: [1], voice: 'v1' },
+      { id: 'S01', kind: 'scene' as const, name: '雨夜街口', description: '外景', prompt: 'p2', episodeNumbers: [1], voice: '' },
+    ],
+  }
+  store.applyAssets(id, sampleAssets)
+  store.applyAssets(otherId, sampleAssets)
   const project = store.getProject(id)!
-  const assetIds = project.assets!.map(({ id }) => id)
+  const assetIds = project.assets!.map(({ id: assetId }) => assetId)
   const [removedId, ...remaining] = assetIds
   assert.ok(removedId)
 
   assert.equal(store.removeAsset(id, removedId), true)
   assert.equal(store.removeAsset(id, removedId), false)
-  assert.deepEqual(project.assets?.map(({ id }) => id), remaining)
-  assert.deepEqual(store.getProject(otherId)?.assets?.map(({ id }) => id), assetIds)
+  assert.deepEqual(project.assets?.map(({ id: assetId }) => assetId), remaining)
+  assert.deepEqual(store.getProject(otherId)?.assets?.map(({ id: assetId }) => assetId), assetIds)
 })
 
 test('asset edits, additions, and removals stay synced with assetResult for storyboard requests', () => {
   setActivePinia(createPinia())
   const store = useStudioStore()
-  const id = store.createProject({ mode: 'story', settings, story: 'A note arrives at night.' })
+  const id = seedProject(store)
   store.applyAssets(id, {
     settings,
     assets: [
@@ -122,7 +132,7 @@ test('asset edits, additions, and removals stay synced with assetResult for stor
     prompt: ' 新提示词 ',
     voice: ' 低沉东北男中音 ',
   }), true)
-  const updated = project.assetResult?.assets.find(({ id }) => id === 'C01')
+  const updated = project.assetResult?.assets.find(({ id: assetId }) => assetId === 'C01')
   assert.equal(updated?.name, '陈九河（改）')
   assert.equal(updated?.description, '关外老香头')
   assert.equal(updated?.prompt, '新提示词')
@@ -143,7 +153,7 @@ test('asset edits, additions, and removals stay synced with assetResult for stor
   assert.equal(created?.voice, '')
 
   assert.equal(store.removeAsset(id, 'S01'), true)
-  assert.deepEqual(project.assetResult?.assets.map(({ id }) => id), ['C01', created!.id])
+  assert.deepEqual(project.assetResult?.assets.map(({ id: assetId }) => assetId), ['C01', created!.id])
 })
 
 test('replaceEpisode updates only the target episode and clears only its storyboard, while replaceScript resets downstream data', () => {
@@ -158,11 +168,12 @@ test('replaceEpisode updates only the target episode and clears only its storybo
     hook: 'h2', cliff: 'c2', hookBeat: [1, 1] as [number, number], seconds: 112, scenes: [], script: '旧剧本2',
   }
   const initialScript = { settings: { ...settings, episodeCount: 2 }, outline: {}, episodes: [ep1, ep2] }
-  const id = store.createProjectFromScript(
-    { mode: 'story', settings: { ...settings, episodeCount: 2 }, story: '原始故事' },
-    initialScript,
-    '原始故事',
-  )
+  const id = seedProject(store, {
+    settings: { ...settings, episodeCount: 2 },
+    sourceText: '原始故事',
+    episodes: [],
+  })
+  store.replaceScript(id, initialScript, '原始故事')
   store.confirmScript(id)
   store.applyAssets(id, {
     settings: { ...settings, episodeCount: 2 },
@@ -219,7 +230,7 @@ test('replaceEpisode updates only the target episode and clears only its storybo
 test('applyAssets preserves uploaded images, custom assets, and edits during incremental sync, and applyStoryboard carries imageUrl', () => {
   setActivePinia(createPinia())
   const store = useStudioStore()
-  const id = store.createProject({ mode: 'story', settings, story: 'A note arrives at night.' })
+  const id = seedProject(store)
   store.applyAssets(id, {
     settings,
     assets: [
@@ -318,7 +329,8 @@ test('saveStructuredEpisode syncs scenes, rendered script, seconds, speakers, an
       },
     ],
   }
-  const id = store.createProjectFromScript({ mode: 'story', settings: { ...settings, episodeCount: 1 }, story: '故事' }, scriptResult)
+  const id = seedProject(store, { settings: { ...settings, episodeCount: 1 }, episodes: [] })
+  store.replaceScript(id, scriptResult, '故事')
   const project = store.getProject(id)!
 
   const saved = store.saveStructuredEpisode(id, 1, '三短一长（改）', [

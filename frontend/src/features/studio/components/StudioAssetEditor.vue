@@ -734,9 +734,9 @@ defineExpose({ create, createVariant, edit, close, syncAsset })
           <UiButton variant="outline" size="sm" :loading="loadingImage" @click="fileInput?.click()">
             <template #leading><RefreshCw :size="14" aria-hidden="true" /></template>更换
           </UiButton>
-          <a class="ui-button ui-button--outline ui-button--sm" :href="draft.imageUrl" :download="downloadName" target="_blank" rel="noopener">
-            <Download :size="14" aria-hidden="true" />下载
-          </a>
+          <UiButton variant="outline" size="sm" :href="draft.imageUrl" :download="downloadName" target="_blank">
+            <template #leading><Download :size="14" aria-hidden="true" /></template>下载
+          </UiButton>
         </div>
         <UiAlert v-if="lastJobAlert" :tone="lastJobAlert.tone" :title="lastJobAlert.title">
           {{ lastJobAlert.message }}

@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ExternalLink, Headphones, RefreshCw, Tags, Ticket, Wallet } from 'lucide-vue-next'
-import UiAlert from '@/components/ui/UiAlert.vue'
+import { ExternalLink, RefreshCw, Ticket } from 'lucide-vue-next'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiDataTable, { type DataTableColumn } from '@/components/ui/UiDataTable.vue'
@@ -17,8 +16,8 @@ import AnnouncementsDialog from '@/features/announcements/components/Announcemen
 import { useAnnouncementStore } from '@/features/announcements/announcement-store'
 import { useArtStylesStore } from '@/features/art-styles/art-styles-store'
 import { useBannersStore } from '@/features/banners/banners-store'
+import { LEDGER_OP_LABELS } from '@/domain/labels'
 import { getAdminOverview } from '@/features/admin/api'
-import { LEDGER_OP_LABELS } from '@/features/admin/format'
 import { useCanvasStore } from '@/features/canvas/canvas-store'
 import { useUserAssetsStore } from '@/features/assets/user-assets-store'
 import { useModelCatalog } from '@/features/studio/composables/useModelCatalog'
@@ -32,7 +31,6 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import '@/styles/workspace.css'
-import '@/styles/admin.css'
 
 const route = useRoute()
 const router = useRouter()
@@ -46,7 +44,7 @@ const artStylesStore = useArtStylesStore()
 const bannersStore = useBannersStore()
 
 const mobileOpen = ref(false)
-const panel = ref<'prices' | 'support' | 'recharge' | null>(null)
+const panel = ref<'prices' | 'recharge' | null>(null)
 const announcementsOpen = ref(false)
 const adminReviewCount = ref(0)
 const adminArchivedCount = ref(0)
@@ -121,16 +119,15 @@ async function refreshAdminReviewBadge() {
 
 provide('refreshAdminReviewBadge', refreshAdminReviewBadge)
 const panels = {
-  prices: { title: '模型价格表', description: '', icon: Tags, message: '' },
-  support: { title: '联系客服', description: '', icon: Headphones, message: '客服联系方式尚未配置。' },
-  recharge: { title: '积分充值', description: '', icon: Wallet, message: '' },
+  prices: { title: '模型价格表', description: '' },
+  recharge: { title: '积分充值', description: '' },
 }
 const currentPanel = computed(() => panels[panel.value || 'prices'])
 const panelOpen = computed({
   get: () => panel.value !== null,
   set: (open: boolean) => { if (!open) panel.value = null },
 })
-const dialogSize = computed(() => (panel.value === 'prices' || panel.value === 'recharge' ? 'landscape' : undefined))
+const dialogSize = computed(() => 'landscape' as const)
 const previousTitle = document.title
 const formattedMultiplier = computed(() => {
   const val = Number(auth.user?.usageMultiplier ?? 1)
@@ -169,7 +166,7 @@ function goToCreditBills() {
   void router.push({ name: 'account-credits' })
 }
 
-function openPanel(next: 'prices' | 'support' | 'recharge') {
+function openPanel(next: 'prices' | 'recharge') {
   panel.value = next
   if (next === 'prices') loadPrices()
   if (next === 'recharge') loadRechargeRecords(true)
@@ -221,7 +218,6 @@ onUnmounted(() => { document.title = previousTitle })
         :unread-announcements="announcements.unreadCount"
         @menu="mobileOpen = true"
         @prices="openPanel('prices')"
-        @support="openPanel('support')"
         @announcements="announcementsOpen = true"
         @recharge="openPanel('recharge')"
         @account="router.push('/account')"
@@ -230,7 +226,7 @@ onUnmounted(() => { document.title = previousTitle })
         @logout="handleLogout"
         @home="router.push('/')"
       />
-      <main id="workspace-main" class="workspace-main" :class="{ 'admin-page-shell': isAdminRoute }" tabindex="-1">
+      <main id="workspace-main" class="workspace-main" tabindex="-1">
         <RouterView v-if="canRenderView" />
       </main>
     </div>
@@ -414,12 +410,6 @@ onUnmounted(() => { document.title = previousTitle })
             <span>{{ formatCreditReason(row.reason) || row.title || '-' }}</span>
           </template>
         </UiDataTable>
-      </div>
-
-      <!-- 客服 / 公告 -->
-      <div v-else class="workspace-service-panel">
-        <component :is="currentPanel.icon" :size="30" :stroke-width="1.4" aria-hidden="true" />
-        <UiAlert tone="info" :title="currentPanel.message" />
       </div>
     </UiDialog>
 

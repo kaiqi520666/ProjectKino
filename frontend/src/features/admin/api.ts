@@ -1,4 +1,5 @@
 import { http, unwrap } from '@/lib/http'
+import { uploadFileWithOssPolicy, type OssUploadPolicyOut } from '@/lib/oss-upload'
 
 export interface AdminProviderHealth {
   key: string
@@ -284,9 +285,16 @@ export interface AdminRegistrationSettings {
   defaultUsageMultiplier: string
 }
 
+export interface AdminCustomerServiceSettings {
+  qrImageKey: string
+  qrImageUrl: string
+  configured: boolean
+}
+
 export interface AdminSettings {
   oss: AdminOssSettings
   registration: AdminRegistrationSettings
+  customerService: AdminCustomerServiceSettings
 }
 
 export interface AdminProjectItem {
@@ -415,6 +423,33 @@ export function updateAdminRegistrationSettings(body: {
   defaultUsageMultiplier: string
 }) {
   return unwrap<AdminRegistrationSettings>(http.put('/admin/settings/registration', body))
+}
+
+export function requestCustomerServiceUploadPolicy(body: {
+  fileName: string
+  mimeType: string
+  size: number
+}) {
+  return unwrap<OssUploadPolicyOut>(http.post('/admin/settings/customer-service/upload-policy', body))
+}
+
+export function uploadCustomerServiceQrToOss(rawFile: File) {
+  return uploadFileWithOssPolicy({
+    file: rawFile,
+    compress: {
+      maxWidth: 900,
+      maxHeight: 900,
+      quality: 0.9,
+    },
+    requestPolicy: requestCustomerServiceUploadPolicy,
+  })
+}
+
+export function updateAdminCustomerServiceSettings(body: {
+  qrImageKey: string
+  qrImageUrl: string
+}) {
+  return unwrap<AdminCustomerServiceSettings>(http.put('/admin/settings/customer-service', body))
 }
 
 export function listAdminProjects(params: {

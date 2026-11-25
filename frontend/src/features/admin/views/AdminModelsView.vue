@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { CloudDownload, Pencil, Plus, RefreshCw, Server, Trash2 } from 'lucide-vue-next'
+import UiButton from '@/components/ui/UiButton.vue'
 import UiDataTable, { type DataTableColumn } from '@/components/ui/UiDataTable.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
@@ -333,18 +334,18 @@ onMounted(loadAll)
     <WorkspacePageHeader eyebrow="管理后台" title="供应商与定价" :badge="models.length">
       <template #icon><Server :size="19" :stroke-width="1.7" /></template>
       <template #actions>
-        <button type="button" class="ui-button ui-button--outline ui-button--sm" :disabled="syncing" @click="handleSyncUpstream">
-          <CloudDownload :size="14" :class="{ 'ui-spin': syncing }" />
-          <span>{{ syncing ? '检测中...' : '检测上游' }}</span>
-        </button>
-        <button type="button" class="ui-button ui-button--primary ui-button--sm" @click="openCreateModel">
-          <Plus :size="14" />
-          <span>新建模型</span>
-        </button>
-        <button type="button" class="ui-button ui-button--secondary ui-button--sm" :disabled="loading" @click="loadAll">
-          <RefreshCw :size="14" :class="{ 'ui-spin': loading }" />
-          <span>刷新</span>
-        </button>
+        <UiButton variant="outline" size="sm" :disabled="syncing" @click="handleSyncUpstream">
+          <template #leading><CloudDownload :size="14" :class="{ 'ui-spin': syncing }" /></template>
+          {{ syncing ? '检测中...' : '检测上游' }}
+        </UiButton>
+        <UiButton variant="primary" size="sm" @click="openCreateModel">
+          <template #leading><Plus :size="14" /></template>
+          新建模型
+        </UiButton>
+        <UiButton variant="secondary" size="sm" :disabled="loading" @click="loadAll">
+          <template #leading><RefreshCw :size="14" :class="{ 'ui-spin': loading }" /></template>
+          刷新
+        </UiButton>
       </template>
     </WorkspacePageHeader>
 
@@ -398,10 +399,10 @@ onMounted(loadAll)
             </span>
           </template>
           <template #cell-actions="{ row }">
-            <button type="button" class="ui-button ui-button--secondary ui-button--xs" @click="openProviderEdit(row)">
-              <Pencil :size="12" />
-              <span>编辑</span>
-            </button>
+            <UiButton variant="secondary" size="xs" @click="openProviderEdit(row)">
+              <template #leading><Pencil :size="12" /></template>
+              编辑
+            </UiButton>
           </template>
         </UiDataTable>
       </div>
@@ -508,18 +509,19 @@ onMounted(loadAll)
           </template>
           <template #cell-actions="{ row }">
             <div class="admin-actions">
-              <button type="button" class="ui-button ui-button--outline ui-button--xs" @click="openModelEdit(row)">
-                <Pencil :size="12" />
-                <span>配置</span>
-              </button>
-              <button
-                type="button"
-                class="ui-button ui-button--ghost ui-button--xs"
+              <UiButton variant="outline" size="xs" @click="openModelEdit(row)">
+                <template #leading><Pencil :size="12" /></template>
+                配置
+              </UiButton>
+              <UiButton
+                variant="ghost"
+                size="xs"
                 :disabled="row.isDefault || row.isDefaultLong"
+                aria-label="删除模型"
                 @click="openDeleteModel(row)"
               >
-                <Trash2 :size="12" />
-              </button>
+                <template #leading><Trash2 :size="12" /></template>
+              </UiButton>
             </div>
           </template>
         </UiDataTable>
@@ -582,10 +584,10 @@ onMounted(loadAll)
         删除后将不再监控该模型；若已有历史扣费记录则仅允许停用。
       </p>
       <template #footer>
-        <button type="button" class="ui-button ui-button--secondary" @click="deleteDialogOpen = false">取消</button>
-        <button type="button" class="ui-button ui-button--danger" :disabled="deleteSubmitting" @click="confirmDeleteModel">
+        <UiButton variant="secondary" @click="deleteDialogOpen = false">取消</UiButton>
+        <UiButton variant="danger" :loading="deleteSubmitting" @click="confirmDeleteModel">
           {{ deleteSubmitting ? '删除中...' : '确认删除' }}
-        </button>
+        </UiButton>
       </template>
     </UiDialog>
   </section>

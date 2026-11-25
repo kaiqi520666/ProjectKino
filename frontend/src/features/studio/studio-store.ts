@@ -1,7 +1,7 @@
 import { acceptHMRUpdate, defineStore } from 'pinia'
 import { ref } from 'vue'
 import { defaultEpisodeDuration, defaultSegmentDuration } from './components/drama-creation.ts'
-import type { DramaCreation, DramaSettings } from './components/drama-creation.ts'
+import type { DramaSettings } from './components/drama-creation.ts'
 import type {
   AssetResult,
   BackendEpisode,
@@ -16,11 +16,9 @@ import type {
   StoryboardResult,
 } from './api-types.ts'
 import { normalizeScenes, renderStructuredScript, scenesSeconds } from './script-structure.ts'
-import { createExampleAssets } from './studio-assets.ts'
 import type { StudioAsset, StudioAssetDraft, StudioAssetKind } from './studio-assets.ts'
-import { isEpisodeNumber, readEpisode } from './studio-project.ts'
+import { isEpisodeNumber } from './studio-project.ts'
 import type { StudioEpisode, StudioProject, StudioProjectProgressStats } from './studio-project.ts'
-import { createExampleStoryboard } from './studio-storyboard.ts'
 import type { EpisodeStoryboard, StoryboardAsset } from './studio-storyboard.ts'
 
 function normalizeAssetDraft(draft: StudioAssetDraft): StudioAssetDraft {
@@ -53,25 +51,6 @@ function toDramaSettings(settings: BackendSettings): DramaSettings {
 
 export const useStudioStore = defineStore('studio', () => {
   const projects = ref<StudioProject[]>([])
-
-  function createProject(creation: DramaCreation) {
-    const id = crypto.randomUUID()
-    projects.value.unshift({
-      id,
-      creation,
-      scriptConfirmed: false,
-      episodes: {
-        1: {
-          number: 1,
-          title: '第 1 集',
-          summary: '主角收到一条来自陌生号码的消息。',
-          script: '内景 · 书房 · 夜\n\n窗外下着雨。手机亮起，一条陌生号码发来的消息出现在屏幕上。\n\n主角放下手中的书，拿起手机。',
-          example: true,
-        },
-      },
-    })
-    return id
-  }
 
   function getProject(id: string) {
     return projects.value.find((project) => project.id === id)
@@ -343,31 +322,6 @@ export const useStudioStore = defineStore('studio', () => {
     return hydrated
   }
 
-  function createProjectFromScript(creation: DramaCreation, result: ScriptResult, sourceText?: string) {
-    const id = crypto.randomUUID()
-    const episodes: Partial<Record<number, StudioEpisode>> = {}
-    for (const episode of result.episodes) {
-      episodes[episode.number] = {
-        number: episode.number,
-        title: episode.title,
-        summary: episode.summary,
-        script: episode.script,
-      }
-    }
-    const settings = toDramaSettings(result.settings)
-    projects.value.unshift({
-      id,
-      creation: creation.mode === 'story'
-        ? { mode: 'story', settings, story: creation.story }
-        : { mode: 'upload', settings, file: creation.file },
-      episodes,
-      scriptConfirmed: false,
-      scriptResult: result,
-      sourceText: sourceText ?? (creation.mode === 'story' ? creation.story : undefined),
-    })
-    return id
-  }
-
   function replaceScript(id: string, result: ScriptResult, sourceText?: string) {
     const project = getProject(id)
     if (!project) return false
@@ -634,11 +588,6 @@ export const useStudioStore = defineStore('studio', () => {
     if (project) project.scriptConfirmed = true
   }
 
-  function loadExampleAssets(id: string) {
-    const project = getProject(id)
-    if (project && !project.assets?.length) project.assets = createExampleAssets()
-  }
-
   function createAsset(id: string, kind: StudioAssetKind, draft: StudioAssetDraft) {
     const project = getProject(id)
     const fields = normalizeAssetDraft(draft)
@@ -693,14 +642,6 @@ export const useStudioStore = defineStore('studio', () => {
       project.assetResult.assets = project.assetResult.assets.filter(({ id }) => id !== assetId)
     }
     return true
-  }
-
-  function generateExampleStoryboard(id: string, number: number) {
-    const project = getProject(id)
-    if (!project?.scriptConfirmed || !isEpisodeNumber(number, project.creation.settings.episodeCount)) return
-
-    const storyboards = (project.storyboards ??= {})
-    storyboards[number] ??= createExampleStoryboard(readEpisode(project, number), project.creation.settings)
   }
 
   function saveClipPrompt(id: string, number: number, clipId: number, prompt: string) {
@@ -802,9 +743,9 @@ export const useStudioStore = defineStore('studio', () => {
   }
 
   return {
-    projects, createProject, createProjectFromScript, syncProjectSummaries, hydrateProjectDetail, clearProjects, removeProject, replaceScript, replaceEpisode, applyAppendedEpisode, getProject, renameProject, applyProjectMeta, appendEpisode, saveEpisode, saveStructuredEpisode, confirmScript,
+    projects, syncProjectSummaries, hydrateProjectDetail, clearProjects, removeProject, replaceScript, replaceEpisode, applyAppendedEpisode, getProject, renameProject, applyProjectMeta, appendEpisode, saveEpisode, saveStructuredEpisode, confirmScript,
     applyAssets, applyStoryboard, applyPersistedAsset, applyPersistedClip,
-    loadExampleAssets, createAsset, saveAsset, removeAsset, generateExampleStoryboard, saveClipPrompt, saveClipDuration, reorderClips, appendClip, removeClip,
+    createAsset, saveAsset, removeAsset, saveClipPrompt, saveClipDuration, reorderClips, appendClip, removeClip,
   }
 })
 

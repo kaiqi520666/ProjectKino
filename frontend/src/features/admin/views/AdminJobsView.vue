@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-vue-next'
 import ImagePreview from '@/components/ui/ImagePreview.vue'
+import UiButton from '@/components/ui/UiButton.vue'
 import UiDataTable, { type DataTableColumn } from '@/components/ui/UiDataTable.vue'
 import UiDateRangePicker from '@/components/ui/UiDateRangePicker.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
@@ -524,10 +525,10 @@ onMounted(() => {
     <WorkspacePageHeader eyebrow="管理后台" title="任务与核对" :badge="total">
       <template #icon><Activity :size="19" :stroke-width="1.7" /></template>
       <template #actions>
-        <button type="button" class="ui-button ui-button--secondary ui-button--sm" :disabled="loading" @click="loadJobs()">
-          <RefreshCw :size="14" :class="{ 'ui-spin': loading }" />
-          <span>刷新</span>
-        </button>
+        <UiButton variant="secondary" size="sm" :disabled="loading" @click="loadJobs()">
+          <template #leading><RefreshCw :size="14" :class="{ 'ui-spin': loading }" /></template>
+          刷新
+        </UiButton>
       </template>
     </WorkspacePageHeader>
 
@@ -539,9 +540,9 @@ onMounted(() => {
           <p>上游状态超时或存在异常，建议尽快人工核对补录成片或退还冻结积分。</p>
         </div>
       </div>
-      <button type="button" class="ui-button ui-button--danger ui-button--sm" @click="jumpToReview">
+      <UiButton variant="danger" size="sm" @click="jumpToReview">
         查看待核对
-      </button>
+      </UiButton>
     </div>
 
     <form class="admin-jobs-toolbar" @submit.prevent="submitSearch">
@@ -592,14 +593,15 @@ onMounted(() => {
         @change="loadJobs(true)"
       />
 
-      <button
+      <UiButton
         v-if="hasNonDefaultFilters"
-        type="button"
-        class="ui-button ui-button--ghost ui-button--sm admin-jobs-reset"
+        variant="ghost"
+        size="sm"
+        class="admin-jobs-reset"
         @click="resetFilters"
       >
         重置
-      </button>
+      </UiButton>
     </form>
 
     <UiDataTable
@@ -697,39 +699,41 @@ onMounted(() => {
 
       <template #cell-actions="{ row }">
         <div class="admin-actions admin-jobs-actions">
-          <button
+          <UiButton
             v-if="getJobPreviewMedia(row)"
-            type="button"
-            class="ui-button ui-button--outline ui-button--xs"
+            variant="outline"
+            size="xs"
             :aria-label="getJobPreviewMedia(row)?.kind === 'video' ? '预览视频' : '预览图片'"
             @click="openMediaPreview(row)"
           >
-            <Play v-if="getJobPreviewMedia(row)?.kind === 'video'" :size="12" aria-hidden="true" />
-            <ImageIcon v-else :size="12" aria-hidden="true" />
-            <span>预览</span>
-          </button>
-          <button type="button" class="ui-button ui-button--ghost ui-button--xs" @click="openDetail(row)">
-            <Eye :size="12" />
-            <span>详情</span>
-          </button>
-          <button
+            <template #leading>
+              <Play v-if="getJobPreviewMedia(row)?.kind === 'video'" :size="12" aria-hidden="true" />
+              <ImageIcon v-else :size="12" aria-hidden="true" />
+            </template>
+            预览
+          </UiButton>
+          <UiButton variant="ghost" size="xs" @click="openDetail(row)">
+            <template #leading><Eye :size="12" /></template>
+            详情
+          </UiButton>
+          <UiButton
             v-if="canRescue(row)"
-            type="button"
-            class="ui-button ui-button--outline ui-button--xs"
+            variant="outline"
+            size="xs"
             @click="openRescue(row)"
           >
-            <Wrench :size="12" />
-            <span>补录成片</span>
-          </button>
-          <button
+            <template #leading><Wrench :size="12" /></template>
+            补录成片
+          </UiButton>
+          <UiButton
             v-if="canRefund(row)"
-            type="button"
-            class="ui-button ui-button--danger ui-button--xs"
+            variant="danger"
+            size="xs"
             @click="openRefund(row)"
           >
-            <RotateCcw :size="12" />
-            <span>退还积分</span>
-          </button>
+            <template #leading><RotateCcw :size="12" /></template>
+            退还积分
+          </UiButton>
         </div>
       </template>
     </UiDataTable>
@@ -866,10 +870,10 @@ onMounted(() => {
         </div>
       </div>
       <template #footer>
-        <button type="button" class="ui-button ui-button--secondary" @click="refundDialogOpen = false">取消</button>
-        <button type="button" class="ui-button ui-button--danger" :disabled="refundSubmitting" @click="submitRefund">
+        <UiButton variant="secondary" @click="refundDialogOpen = false">取消</UiButton>
+        <UiButton variant="danger" :loading="refundSubmitting" @click="submitRefund">
           {{ refundSubmitting ? '处理中...' : '确认退还积分' }}
-        </button>
+        </UiButton>
       </template>
     </UiDialog>
 
@@ -900,10 +904,10 @@ onMounted(() => {
         </div>
       </div>
       <template #footer>
-        <button type="button" class="ui-button ui-button--secondary" @click="rescueDialogOpen = false">取消</button>
-        <button type="button" class="ui-button ui-button--primary" :disabled="rescueSubmitting" @click="submitRescue">
+        <UiButton variant="secondary" @click="rescueDialogOpen = false">取消</UiButton>
+        <UiButton variant="primary" :loading="rescueSubmitting" @click="submitRescue">
           {{ rescueSubmitting ? '转存并回填中...' : '转存 OSS 并完成结算' }}
-        </button>
+        </UiButton>
       </template>
     </UiDialog>
   </section>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { Coins, FileText, RefreshCw, Search, Shield, Users } from 'lucide-vue-next'
+import UiButton from '@/components/ui/UiButton.vue'
 import UiDataTable, { type DataTableColumn } from '@/components/ui/UiDataTable.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
@@ -252,10 +253,10 @@ onMounted(() => loadUsers(true))
     <WorkspacePageHeader eyebrow="管理后台" title="用户与积分" :badge="total">
       <template #icon><Users :size="19" :stroke-width="1.7" /></template>
       <template #actions>
-        <button type="button" class="ui-button ui-button--secondary ui-button--sm" :disabled="loading" @click="loadUsers()">
-          <RefreshCw :size="14" :class="{ 'ui-spin': loading }" />
-          <span>刷新</span>
-        </button>
+        <UiButton variant="secondary" size="sm" :disabled="loading" @click="loadUsers()">
+          <template #leading><RefreshCw :size="14" :class="{ 'ui-spin': loading }" /></template>
+          刷新
+        </UiButton>
       </template>
     </WorkspacePageHeader>
 
@@ -276,7 +277,7 @@ onMounted(() => loadUsers(true))
         <div class="admin-filter-select">
           <UiSelect v-model="filters.status" size="sm" :options="statusFilterOptions" placeholder="筛选状态" @update:model-value="loadUsers(true)" />
         </div>
-        <button type="submit" class="ui-button ui-button--primary ui-button--sm">查询</button>
+        <UiButton type="submit" variant="primary" size="sm">查询</UiButton>
       </div>
     </form>
 
@@ -335,18 +336,18 @@ onMounted(() => loadUsers(true))
       </template>
       <template #cell-actions="{ row }">
         <div class="admin-actions">
-          <button type="button" class="ui-button ui-button--outline ui-button--xs" @click="openCreditDialog(row)">
-            <Coins :size="12" />
-            <span>充/扣积分</span>
-          </button>
-          <button type="button" class="ui-button ui-button--secondary ui-button--xs" @click="openEditDialog(row)">
-            <Shield :size="12" />
-            <span>改权限</span>
-          </button>
-          <button type="button" class="ui-button ui-button--ghost ui-button--xs" @click="openLedgerDialog(row)">
-            <FileText :size="12" />
-            <span>查流水</span>
-          </button>
+          <UiButton variant="outline" size="xs" @click="openCreditDialog(row)">
+            <template #leading><Coins :size="12" /></template>
+            充/扣积分
+          </UiButton>
+          <UiButton variant="secondary" size="xs" @click="openEditDialog(row)">
+            <template #leading><Shield :size="12" /></template>
+            改权限
+          </UiButton>
+          <UiButton variant="ghost" size="xs" @click="openLedgerDialog(row)">
+            <template #leading><FileText :size="12" /></template>
+            查流水
+          </UiButton>
         </div>
       </template>
     </UiDataTable>
@@ -379,10 +380,10 @@ onMounted(() => loadUsers(true))
         </div>
       </div>
       <template #footer>
-        <button type="button" class="ui-button ui-button--secondary" @click="creditDialogOpen = false">取消</button>
-        <button type="button" class="ui-button ui-button--primary" :disabled="creditSubmitting" @click="submitCreditAdjust">
+        <UiButton variant="secondary" @click="creditDialogOpen = false">取消</UiButton>
+        <UiButton variant="primary" :loading="creditSubmitting" @click="submitCreditAdjust">
           {{ creditSubmitting ? '提交中...' : '确认调账' }}
-        </button>
+        </UiButton>
       </template>
     </UiDialog>
 
@@ -405,10 +406,10 @@ onMounted(() => loadUsers(true))
         </div>
       </div>
       <template #footer>
-        <button type="button" class="ui-button ui-button--secondary" @click="editDialogOpen = false">取消</button>
-        <button type="button" class="ui-button ui-button--primary" :disabled="editSubmitting" @click="submitUserEdit">
+        <UiButton variant="secondary" @click="editDialogOpen = false">取消</UiButton>
+        <UiButton variant="primary" :loading="editSubmitting" @click="submitUserEdit">
           {{ editSubmitting ? '保存中...' : '保存修改' }}
-        </button>
+        </UiButton>
       </template>
     </UiDialog>
 

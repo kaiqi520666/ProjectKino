@@ -25,6 +25,13 @@ DEFAULT_REDEEM_SETTINGS: dict[str, Any] = {
     "purchase_url": "",
 }
 
+CUSTOMER_SERVICE_SETTING_KEY = "site.customer_service"
+SYSTEM_CUSTOMER_SERVICE_CATEGORY = "customer-service"
+DEFAULT_CUSTOMER_SERVICE_SETTINGS: dict[str, Any] = {
+    "qr_image_key": "",
+    "qr_image_url": "",
+}
+
 
 async def get_setting(
     session: AsyncSession,
@@ -81,3 +88,52 @@ async def set_redeem_purchase_url(session: AsyncSession, url: str) -> str:
             raise AppError(400, "invalid_purchase_url", "购买链接必须以 http:// 或 https:// 开头")
     await upsert_setting(session, "redeem", {"purchase_url": cleaned})
     return cleaned
+
+
+async def get_customer_service_config(session: AsyncSession) -> tuple[str, str]:
+    cfg = await get_setting(session, CUSTOMER_SERVICE_SETTING_KEY, DEFAULT_CUSTOMER_SERVICE_SETTINGS)
+    qr_key = str(cfg.get("qr_image_key") or cfg.get("qrImageKey") or "").strip()
+    qr_url = str(cfg.get("qr_image_url") or cfg.get("qrImageUrl") or "").strip()
+    return qr_key, qr_url
+
+
+def resolve_customer_service_qr_url(
+    qr_image_key: str,
+    qr_image_url: str,
+    storage: Any,
+) -> str:
+    clean_key = qr_image_key.strip()
+    clean_url = qr_image_url.strip()
+    if storage is not None and clean_key:
+        return str(storage.public_url(clean_key))
+    if clean_url.startswith(("http://", "https://", "/")):
+        return clean_url
+    return ""
+
+
+async def set_customer_service_config(
+    session: AsyncSession,
+    *,
+    qr_image_key: str,
+    qr_image_url: str,
+) -> tuple[str, str, str | None]:
+    from app.core.errors import AppError
+
+    clean_key = qr_image_key.strip()
+    clean_url = qr_image_url.strip()
+
+    if clean_key or clean_url:
+        if not clean_key or not clean_url:
+            raise AppError(400, "customer_service_incomplete", "保存客服二维码时需同时提供路径与访问地址")
+        if not clean_url.startswith(("http://", "https://")):
+            raise AppError(400, "invalid_qr_url", "客服二维码地址必须以 http:// 或 https:// 开头")
+
+    old_key, _ = await get_customer_service_config(session)
+    cleanup_key = old_key if (old_key and old_key != clean_key) else None
+
+    await upsert_setting(
+        session,
+        CUSTOMER_SERVICE_SETTING_KEY,
+        {"qr_image_key": clean_key, "qr_image_url": clean_url},
+    )
+    return clean_key, clean_url, cleanup_key

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { Bell, ChevronRight, Headphones, House, Menu, Tags } from 'lucide-vue-next'
+import { Bell, ChevronRight, House, Menu, Tags } from 'lucide-vue-next'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiIconButton from '@/components/ui/UiIconButton.vue'
 import CreditBalance from './CreditBalance.vue'
+import CustomerServicePopover from './CustomerServicePopover.vue'
 import UserMenu from './UserMenu.vue'
 import type { WorkspaceBreadcrumb, WorkspaceUser } from './workspace-navigation'
 
@@ -17,7 +18,6 @@ withDefaults(defineProps<{
 defineEmits<{
   menu: []
   prices: []
-  support: []
   announcements: []
   recharge: []
   account: []
@@ -46,10 +46,7 @@ defineEmits<{
         <template #leading><Tags :size="15" :stroke-width="1.7" aria-hidden="true" /></template>
         <span class="workspace-header-action-label">模型价格</span>
       </UiButton>
-      <UiButton variant="ghost" size="sm" class="workspace-header-action" title="客服" aria-label="客服" @click="$emit('support')">
-        <template #leading><Headphones :size="15" :stroke-width="1.7" aria-hidden="true" /></template>
-        <span class="workspace-header-action-label">客服</span>
-      </UiButton>
+      <CustomerServicePopover />
       <UiIconButton
         class="workspace-announcements"
         :label="unreadAnnouncements > 0 ? `系统公告（${unreadAnnouncements} 条未读）` : '系统公告'"

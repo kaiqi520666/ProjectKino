@@ -241,7 +241,7 @@ function downloadName(item: MediaHistoryItem): string {
             :href="selected.url"
             :download="downloadName(selected)"
             target="_blank"
-            rel="noopener"
+            rel="noopener noreferrer"
           >
             <Download :size="14" aria-hidden="true" />下载
           </a>
