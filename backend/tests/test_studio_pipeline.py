@@ -1539,3 +1539,111 @@ async def test_freeform_clip_sanitizes_legacy_prev_blocking_and_enforces_static_
     )
     assert expected_freeform_block in spec.prompt
 
+
+@pytest.mark.asyncio
+async def test_design_kind_allows_character_names_on_props_but_blocks_on_scenes():
+    prop_item = InventoryItem(
+        id="P03",
+        kind="prop",
+        name="手机订单界面",
+        profile="屏幕上显示订单备注，结尾收货人姓名变回林深",
+        episodes=(1,),
+    )
+    prop_attempts = 0
+
+    def prop_responder(_messages, _info):
+        nonlocal prop_attempts
+        prop_attempts += 1
+        return ModelResponse(
+            parts=[
+                TextPart(
+                    json.dumps(
+                        {
+                            "assets": [
+                                {
+                                    "id": "P03",
+                                    "description": "外卖接单手机界面",
+                                    "prompt": (
+                                        "真人电影摄影，纯白无缝背景，影棚均匀柔光，无手，手持级尺度，"
+                                        "手机屏幕显示收货人林深与备注超时一秒差评。"
+                                    ),
+                                    "voice": "",
+                                    "variants": [
+                                        {
+                                            "label": "姓名反转",
+                                            "description": "结尾收货人变为林深",
+                                            "episodes": [1],
+                                            "prompt": (
+                                                "真人电影摄影，纯白无缝背景，影棚均匀柔光，无手，"
+                                                "手持级尺度，手机屏幕突出显示收货人：林深。"
+                                            ),
+                                        }
+                                    ],
+                                }
+                            ]
+                        },
+                        ensure_ascii=False,
+                    )
+                )
+            ]
+        )
+
+    prop_designs = await design_kind(
+        FunctionModel(prop_responder),
+        "prop",
+        [prop_item],
+        {"visualStyle": "live-action"},
+        ["林深"],
+    )
+    assert prop_attempts == 1
+    assert "林深" in prop_designs["P03"].variants[0].prompt
+
+    scene_item = InventoryItem(
+        id="S01",
+        kind="scene",
+        name="老剧院过道",
+        profile="内景 · 深夜",
+        episodes=(1,),
+    )
+    scene_attempts = 0
+
+    def scene_responder(_messages, _info):
+        nonlocal scene_attempts
+        scene_attempts += 1
+        scene_prompt = (
+            "电影写实，无人空景，林深常经过的潮湿老剧院过道"
+            if scene_attempts == 1
+            else "电影写实，无人空景，潮湿昏暗的南方老剧院过道"
+        )
+        return ModelResponse(
+            parts=[
+                TextPart(
+                    json.dumps(
+                        {
+                            "assets": [
+                                {
+                                    "id": "S01",
+                                    "description": "老剧院过道",
+                                    "prompt": scene_prompt,
+                                    "voice": "",
+                                    "variants": [],
+                                }
+                            ]
+                        },
+                        ensure_ascii=False,
+                    )
+                )
+            ]
+        )
+
+    scene_designs = await design_kind(
+        FunctionModel(scene_responder),
+        "scene",
+        [scene_item],
+        {"visualStyle": "live-action"},
+        ["林深"],
+    )
+    assert scene_attempts == 2
+    assert "林深" not in scene_designs["S01"].prompt
+
+

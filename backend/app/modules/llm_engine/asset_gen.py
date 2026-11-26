@@ -237,9 +237,10 @@ def verify_designs(ctx: RunContext[DesignContext], batch: DesignBatch) -> Design
     if sorted(got) != sorted(expected) or len(set(got)) != len(got):
         fail(f"请为且只为这些资产各写一条设计，不多不少：{expected}")
     for design in batch.assets:
-        for name in ctx.deps.forbidden:
-            if name and name in design.prompt:
-                fail(f"资产 {design.id} 的生图提示词里出现了角色名「{name}」，请删掉。")
+        if ctx.deps.kind != "prop":
+            for name in ctx.deps.forbidden:
+                if name and name in design.prompt:
+                    fail(f"资产 {design.id} 的生图提示词里出现了角色名「{name}」，请删掉。")
         voice = design.voice.strip()
         if ctx.deps.kind == "character":
             if not voice:
@@ -268,12 +269,13 @@ def verify_designs(ctx: RunContext[DesignContext], batch: DesignBatch) -> Design
             if label_key in seen_labels:
                 fail(f"资产 {design.id} 的变体标签「{variant.label}」重复，请去重。")
             seen_labels.add(label_key)
-            for name in ctx.deps.forbidden:
-                if name and name in variant.prompt:
-                    fail(
-                        f"资产 {design.id} 变体「{variant.label}」的生图提示词里出现了"
-                        f"角色名「{name}」，请删掉。"
-                    )
+            if ctx.deps.kind != "prop":
+                for name in ctx.deps.forbidden:
+                    if name and name in variant.prompt:
+                        fail(
+                            f"资产 {design.id} 变体「{variant.label}」的生图提示词里出现了"
+                            f"角色名「{name}」，请删掉。"
+                        )
             if ctx.deps.kind == "scene" and not _SCENE_EMPTY.search(variant.prompt):
                 fail(f"场景 {design.id} 变体「{variant.label}」的生图提示词必须明确写出无人空景。")
             if ctx.deps.kind == "prop":
@@ -367,8 +369,8 @@ _VARIANT_SUGGEST_INSTRUCTIONS = (
     "不写角色名，不写三视图/白底/站姿等版式词（程序会自动套模板并锁脸）；\n"
     "  * 若为场景：必须包含「无人空景，画面中没有任何人物或剪影」，"
     "重点写清变化后的时间、光影、气候或陈设状态，不写角色名；\n"
-    "  * 若为道具：必须包含「纯白背景」「无手」和尺度短语"
-    "（手持级尺度/桌面级尺度/家具级尺度），重点写清状态变化，不写角色名。"
+    "  * 若为道具：必须包含「纯白背景」「无手」、影棚均匀柔光和尺度短语"
+    "（手持级尺度/桌面级尺度/家具级尺度），重点写清状态变化（仅当道具表面需要印制或显示角色名文字时可写该文字）。"
 )
 
 
