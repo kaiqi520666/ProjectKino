@@ -1,18 +1,18 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ChevronDown, UserRound } from 'lucide-vue-next'
-import UiDropdown from '@/components/ui/UiDropdown.vue'
+import { ChevronDown, Globe, LogIn, LogOut, ShieldCheck, UserRound } from 'lucide-vue-next'
+import UiDropdown, { type UiDropdownItem } from '@/components/ui/UiDropdown.vue'
 import type { WorkspaceUser } from './workspace-navigation'
 
 const props = defineProps<{ user?: WorkspaceUser | null; preview?: boolean; isAdmin?: boolean }>()
 const emit = defineEmits<{ account: []; admin: []; login: []; logout: []; home: [] }>()
-const items = computed(() => [
-  ...(props.user ? [{ value: 'account', label: '我的账户' }] : []),
-  ...(props.user && props.isAdmin ? [{ value: 'admin', label: '管理后台' }] : []),
-  { value: 'home', label: '返回官网' },
+const items = computed<UiDropdownItem[]>(() => [
+  ...(props.user ? [{ value: 'account', label: '我的账户', icon: UserRound }] : []),
+  ...(props.user && props.isAdmin ? [{ value: 'admin', label: '管理后台', icon: ShieldCheck }] : []),
+  { value: 'home', label: '返回官网', icon: Globe },
   props.user
-    ? { value: 'logout', label: props.preview ? '结束预览，前往登录' : '退出登录', separator: true }
-    : { value: 'login', label: '登录账号', separator: true },
+    ? { value: 'logout', label: props.preview ? '结束预览，前往登录' : '退出登录', icon: LogOut, separator: true }
+    : { value: 'login', label: '登录账号', icon: LogIn, separator: true },
 ])
 
 function select(value: string) {

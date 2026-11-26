@@ -1,7 +1,17 @@
 <script setup lang="ts">
+import type { Component } from 'vue'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuSeparator, DropdownMenuTrigger } from 'reka-ui'
 
-defineProps<{ items: readonly { value: string; label: string; disabled?: boolean; danger?: boolean; separator?: boolean }[] }>()
+export interface UiDropdownItem {
+  value: string
+  label: string
+  icon?: Component
+  disabled?: boolean
+  danger?: boolean
+  separator?: boolean
+}
+
+defineProps<{ items: readonly UiDropdownItem[] }>()
 defineEmits<{ select: [value: string] }>()
 </script>
 
@@ -13,7 +23,8 @@ defineEmits<{ select: [value: string] }>()
         <template v-for="item in items" :key="item.value">
           <DropdownMenuSeparator v-if="item.separator" class="ui-menu-separator" />
           <DropdownMenuItem :disabled="item.disabled" class="ui-menu-item" :class="{ 'is-danger': item.danger }" @select="$emit('select', item.value)">
-            {{ item.label }}
+            <component :is="item.icon" v-if="item.icon" class="ui-menu-item-icon" :size="15" :stroke-width="1.75" aria-hidden="true" />
+            <span>{{ item.label }}</span>
           </DropdownMenuItem>
         </template>
       </DropdownMenuContent>

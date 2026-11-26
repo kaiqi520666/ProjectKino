@@ -486,6 +486,24 @@
     max-width: calc(100vw - 24px);
   }
 
+  .ui-menu-item {
+    gap: 9px;
+  }
+
+  .ui-menu-item-icon {
+    flex: none;
+    color: var(--color-muted);
+    transition: color 0.14s ease;
+  }
+
+  .ui-menu-item[data-highlighted] .ui-menu-item-icon {
+    color: var(--color-text);
+  }
+
+  .ui-menu-item.is-danger .ui-menu-item-icon {
+    color: currentColor;
+  }
+
   .ui-menu-item.is-danger {
     color: var(--color-error);
   }
