@@ -353,15 +353,20 @@ button.episode-asset-thumb {
 
 .episode-reference-add.ui-button {
   flex-direction: column;
-  gap: 3px;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
   width: 100%;
+  height: auto;
   min-height: 0;
   aspect-ratio: 4 / 3;
-  padding: 4px;
+  padding: 6px 4px;
   border-style: dashed;
   border-radius: 6px;
   background: transparent;
   color: var(--color-muted);
+  font-size: 11px;
+  line-height: 1.2;
   opacity: 1;
 }
 
