@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import {
   ChevronDown,
   Clapperboard,
+  Film,
   LayoutGrid,
   Music,
   Pause,
@@ -18,8 +20,11 @@ import {
 } from 'reka-ui'
 import ImagePreview from '@/components/ui/ImagePreview.vue'
 import UiButton from '@/components/ui/UiButton.vue'
+import { fallbackImgToOriginal, ossImageUrl, ossVideoSnapshotUrl } from '@/lib/oss-media'
 import type { ResolvedClipReference } from '../composables/useClipReferences'
 import { assetStateLabel, type StudioAsset } from '../studio-assets'
+
+const failedVideoSnapshots = ref<Record<string, true>>({})
 
 defineProps<{
   clipId: number
@@ -74,7 +79,13 @@ const emit = defineEmits<{
             <ImagePreview v-if="asset.mediaKind === 'image' && asset.imageUrl" :src="asset.imageUrl" :title="asset.displayName">
               <template #trigger>
                 <button type="button" class="episode-asset-thumb" :aria-label="'预览片段参考 ' + asset.displayName">
-                  <img :src="asset.imageUrl" alt="" />
+                  <img
+                    :src="ossImageUrl(asset.imageUrl, 'thumb')"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    @error="fallbackImgToOriginal($event, asset.imageUrl)"
+                  />
                 </button>
               </template>
             </ImagePreview>
@@ -85,7 +96,15 @@ const emit = defineEmits<{
               :aria-label="'预览参考视频 ' + asset.displayName"
               @click="emit('openRefVideoPreview', asset.mediaUrl, asset.displayName)"
             >
-              <video :src="`${asset.mediaUrl}#t=0.05`" preload="metadata" muted playsinline />
+              <img
+                v-if="ossVideoSnapshotUrl(asset.mediaUrl, 'thumb') && !failedVideoSnapshots[asset.mediaUrl]"
+                :src="ossVideoSnapshotUrl(asset.mediaUrl, 'thumb')"
+                alt=""
+                loading="lazy"
+                decoding="async"
+                @error="failedVideoSnapshots = { ...failedVideoSnapshots, [asset.mediaUrl]: true }"
+              />
+              <Film v-else :size="18" aria-hidden="true" />
               <span class="episode-ref-play-dot"><Play :size="12" /></span>
             </button>
             <button
@@ -135,7 +154,14 @@ const emit = defineEmits<{
                   @select="emit('switchVariant', slotIndex, sibling)"
                 >
                   <span class="episode-variant-option-thumb">
-                    <img v-if="sibling.imageUrl" :src="sibling.imageUrl" alt="" />
+                    <img
+                      v-if="sibling.imageUrl"
+                      :src="ossImageUrl(sibling.imageUrl, 'thumb')"
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      @error="fallbackImgToOriginal($event, sibling.imageUrl)"
+                    />
                     <component :is="asset.icon" v-else :size="13" aria-hidden="true" />
                   </span>
                   <span class="episode-variant-option-label">{{ assetStateLabel(sibling) }}</span>

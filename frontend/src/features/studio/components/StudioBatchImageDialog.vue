@@ -4,6 +4,7 @@ import { Check, Sparkles } from 'lucide-vue-next'
 import UiAlert from '@/components/ui/UiAlert.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
+import { fallbackImgToOriginal, ossImageUrl } from '@/lib/oss-media'
 import type { ModelCatalogItemOut } from '../api-types'
 import { assetKindIcons } from '../asset-icons'
 import { assetDisplayName, assetKindOptions, findParentAsset, planAssetImageWaves } from '../studio-assets'
@@ -298,7 +299,14 @@ function confirmSubmit() {
                   <Check v-if="asset.backendId && selectedSet.has(asset.backendId)" :size="12" :stroke-width="2.6" />
                 </span>
                 <span class="batch-thumb">
-                  <img v-if="asset.imageUrl" :src="asset.imageUrl" alt="" />
+                  <img
+                    v-if="asset.imageUrl"
+                    :src="ossImageUrl(asset.imageUrl, 'thumb')"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    @error="fallbackImgToOriginal($event, asset.imageUrl)"
+                  />
                   <component :is="group.icon" v-else :size="18" aria-hidden="true" />
                 </span>
                 <span class="batch-info">

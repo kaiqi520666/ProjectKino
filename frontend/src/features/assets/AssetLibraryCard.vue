@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue'
 import {
   FileText,
   Film,
@@ -10,10 +11,11 @@ import {
   Play,
   Trash2,
 } from 'lucide-vue-next'
+import { fallbackImgToOriginal, ossImageUrl, ossVideoSnapshotUrl } from '@/lib/oss-media'
 import type { AssetLibraryItem } from './asset-library-types'
 import { PROJECT_KIND_ICONS } from './asset-library-icons'
 
-defineProps<{
+const props = defineProps<{
   item: AssetLibraryItem
   selectedOrder?: number
   disabled: boolean
@@ -31,18 +33,26 @@ defineEmits<{
   'request-delete': [id: string]
 }>()
 
-function handleVideoEnter(event: MouseEvent) {
-  const video = (event.currentTarget as HTMLElement | null)?.querySelector('video')
-  if (video) void video.play().catch(() => {})
-}
+const snapshotFailed = ref(false)
 
-function handleVideoLeave(event: MouseEvent) {
-  const video = (event.currentTarget as HTMLElement | null)?.querySelector('video')
-  if (video) {
-    video.pause()
-    video.currentTime = 0
-  }
-}
+watch(
+  () => props.item.mediaUrl,
+  () => {
+    snapshotFailed.value = false
+  },
+)
+
+const imageThumbSrc = computed(() =>
+  props.item.kind === 'image' && props.item.mediaUrl
+    ? ossImageUrl(props.item.mediaUrl, 'card')
+    : '',
+)
+
+const videoSnapshotSrc = computed(() =>
+  props.item.kind === 'video' && props.item.mediaUrl
+    ? ossVideoSnapshotUrl(props.item.mediaUrl, 'card')
+    : '',
+)
 </script>
 
 <template>
@@ -54,8 +64,6 @@ function handleVideoLeave(event: MouseEvent) {
       'is-audio': item.kind === 'audio',
       'is-text': item.kind === 'text',
     }"
-    @mouseenter="item.kind === 'video' ? handleVideoEnter($event) : undefined"
-    @mouseleave="item.kind === 'video' ? handleVideoLeave($event) : undefined"
   >
     <button
       type="button"
@@ -66,21 +74,31 @@ function handleVideoLeave(event: MouseEvent) {
     >
       <div class="asset-lib-stage">
         <img
-          v-if="item.kind === 'image' && item.mediaUrl"
-          :src="item.mediaUrl"
+          v-if="imageThumbSrc"
+          :src="imageThumbSrc"
           loading="lazy"
+          decoding="async"
           alt=""
           class="asset-lib-media asset-lib-media--image"
+          @error="fallbackImgToOriginal($event, item.mediaUrl)"
         />
-        <video
-          v-else-if="item.kind === 'video' && item.mediaUrl"
-          :src="`${item.mediaUrl}#t=0.05`"
-          preload="metadata"
-          muted
-          playsinline
-          loop
-          class="asset-lib-media"
-        />
+        <template v-else-if="item.kind === 'video' && item.mediaUrl">
+          <img
+            v-if="videoSnapshotSrc && !snapshotFailed"
+            :src="videoSnapshotSrc"
+            loading="lazy"
+            decoding="async"
+            alt=""
+            class="asset-lib-media"
+            @error="snapshotFailed = true"
+          />
+          <div v-else class="asset-lib-placeholder">
+            <Film :size="22" :stroke-width="1.5" aria-hidden="true" />
+          </div>
+          <span class="asset-lib-video-play" aria-hidden="true">
+            <Play :size="15" />
+          </span>
+        </template>
         <div v-else-if="item.kind === 'audio'" class="asset-lib-audio-stage">
           <span
             class="asset-lib-audio-wave"
@@ -224,6 +242,27 @@ function handleVideoLeave(event: MouseEvent) {
 
 .asset-lib-media--image {
   object-fit: contain;
+}
+
+.asset-lib-video-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgb(255 255 255 / 32%);
+  background: rgb(7 8 10 / 74%);
+  color: var(--color-text);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.asset-lib-video-play svg {
+  margin-left: 2px;
+  fill: currentColor;
 }
 
 .asset-lib-audio-stage {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { Film, Layers, Pencil, Trash2 } from 'lucide-vue-next'
+import { ossImageUrl } from '@/lib/oss-media'
 import type { ProjectProgressState } from '../project-progress'
 
 const props = withDefaults(defineProps<{
@@ -28,15 +29,29 @@ const emit = defineEmits<{
 }>()
 
 const coverFailed = ref(false)
+const coverFallbackOriginal = ref(false)
 
 watch(
   () => props.coverUrl,
   () => {
     coverFailed.value = false
+    coverFallbackOriginal.value = false
   },
 )
 
-const activeCoverUrl = computed(() => (coverFailed.value ? props.fallbackCoverUrl : props.coverUrl))
+const activeCoverUrl = computed(() => {
+  if (coverFailed.value) return ossImageUrl(props.fallbackCoverUrl, 'card')
+  if (coverFallbackOriginal.value) return props.coverUrl
+  return ossImageUrl(props.coverUrl, 'card')
+})
+
+function handleCoverError() {
+  if (!coverFailed.value && !coverFallbackOriginal.value && activeCoverUrl.value !== props.coverUrl) {
+    coverFallbackOriginal.value = true
+    return
+  }
+  coverFailed.value = true
+}
 
 const compactTime = computed(() => {
   if (!props.updatedAt) return ''
@@ -63,7 +78,8 @@ const compactTime = computed(() => {
           :src="activeCoverUrl"
           alt=""
           loading="lazy"
-          @error="coverFailed = true"
+          decoding="async"
+          @error="handleCoverError"
         />
         <div class="kino-card-top-badges">
           <span class="kino-glass-chip">{{ styleLabel }}</span>

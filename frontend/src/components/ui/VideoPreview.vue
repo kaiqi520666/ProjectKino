@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Download, Loader2 } from 'lucide-vue-next'
+import { ossImageUrl, ossVideoSnapshotUrl } from '@/lib/oss-media'
 import MediaPlayer from './MediaPlayer.vue'
 import MediaPreviewDialog from './MediaPreviewDialog.vue'
 
@@ -8,6 +9,11 @@ const props = defineProps<{ src: string; title: string; poster?: string; autopla
 const open = defineModel<boolean>('open', { default: false })
 const player = ref<InstanceType<typeof MediaPlayer>>()
 const downloading = ref(false)
+
+const resolvedPoster = computed(() => {
+  if (props.poster?.trim()) return ossImageUrl(props.poster, 'stage')
+  return ossVideoSnapshotUrl(props.src, 'poster') || undefined
+})
 
 const downloadFilename = computed(() => {
   const cleaned = props.title.trim().replace(/[\\/:*?"<>|]+/g, '_') || 'video'
@@ -68,7 +74,7 @@ async function downloadVideo() {
       kind="video"
       :src="src"
       :label="title"
-      :poster="poster"
+      :poster="resolvedPoster"
       :autoplay="autoplay"
       @backdrop-click="open = false"
     />

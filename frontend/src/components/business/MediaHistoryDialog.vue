@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Download, Trash2 } from 'lucide-vue-next'
+import { Download, Film, Play, Trash2 } from 'lucide-vue-next'
 import ImagePreview from '@/components/ui/ImagePreview.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
+import { fallbackImgToOriginal, ossImageUrl, ossVideoSnapshotUrl } from '@/lib/oss-media'
 
 export interface MediaHistoryItem {
   id: string
@@ -47,6 +48,8 @@ const emit = defineEmits<{
 
 const open = defineModel<boolean>('open', { default: false })
 const selectedId = ref<string>()
+const playingVideoId = ref<string | null>(null)
+const failedVideoSnapshots = ref<Record<string, true>>({})
 
 const reversedItems = computed(() => [...props.items].reverse())
 
@@ -70,11 +73,16 @@ const previewImages = computed(() =>
 )
 
 watch(open, (visible) => {
+  playingVideoId.value = null
   if (!visible) return
   const active = props.currentUrl
     ? reversedItems.value.find((item) => item.url === props.currentUrl)
     : undefined
   selectedId.value = active?.id ?? reversedItems.value[0]?.id
+})
+
+watch(selectedId, () => {
+  playingVideoId.value = null
 })
 
 watch(
@@ -170,15 +178,25 @@ function downloadName(item: MediaHistoryItem): string {
             @click="selectedId = item.id"
           >
             <span class="media-history-thumb">
-              <img v-if="kind === 'image'" :src="item.url" alt="" loading="lazy" />
-              <video
-                v-else
-                :src="item.url + '#t=0.05'"
-                muted
-                playsinline
-                preload="metadata"
-                aria-hidden="true"
+              <img
+                v-if="kind === 'image'"
+                :src="ossImageUrl(item.url, 'thumb')"
+                alt=""
+                loading="lazy"
+                decoding="async"
+                @error="fallbackImgToOriginal($event, item.url)"
               />
+              <img
+                v-else-if="ossVideoSnapshotUrl(item.url, 'thumb') && !failedVideoSnapshots[item.url]"
+                :src="ossVideoSnapshotUrl(item.url, 'thumb')"
+                alt=""
+                loading="lazy"
+                decoding="async"
+                @error="failedVideoSnapshots = { ...failedVideoSnapshots, [item.url]: true }"
+              />
+              <span v-else class="media-history-thumb-fallback" aria-hidden="true">
+                <Film :size="15" />
+              </span>
             </span>
             <span class="media-history-info">
               <span class="media-history-head">
@@ -215,19 +233,50 @@ function downloadName(item: MediaHistoryItem): string {
         >
           <template #trigger>
             <button type="button" class="media-history-zoom" aria-label="放大预览历史图片" title="点击放大预览">
-              <img class="media-history-preview" :src="selected.url" :alt="displayLabel(selected)" />
+              <img
+                class="media-history-preview"
+                :src="ossImageUrl(selected.url, 'stage')"
+                :alt="displayLabel(selected)"
+                decoding="async"
+                @error="fallbackImgToOriginal($event, selected.url)"
+              />
             </button>
           </template>
         </ImagePreview>
         <video
-          v-else
+          v-else-if="playingVideoId === selected.id"
           :key="selected.url"
           class="media-history-video"
           :src="selected.url"
+          :poster="ossVideoSnapshotUrl(selected.url, 'poster') || undefined"
           controls
+          autoplay
           playsinline
           preload="metadata"
         />
+        <button
+          v-else
+          type="button"
+          class="media-history-video-cover"
+          aria-label="播放历史视频"
+          title="点击播放源视频"
+          @click="playingVideoId = selected.id"
+        >
+          <img
+            v-if="ossVideoSnapshotUrl(selected.url, 'poster') && !failedVideoSnapshots[selected.url]"
+            class="media-history-preview"
+            :src="ossVideoSnapshotUrl(selected.url, 'poster')"
+            :alt="displayLabel(selected)"
+            decoding="async"
+            @error="failedVideoSnapshots = { ...failedVideoSnapshots, [selected.url]: true }"
+          />
+          <span v-else class="media-history-video-placeholder" aria-hidden="true">
+            <Film :size="30" />
+          </span>
+          <span class="media-history-play-btn" aria-hidden="true">
+            <Play :size="20" />
+          </span>
+        </button>
 
         <div class="media-history-detail">
           <div class="media-history-detail-meta">
@@ -440,6 +489,58 @@ function downloadName(item: MediaHistoryItem): string {
   object-fit: contain;
   border-radius: 6px;
   background: var(--color-canvas);
+}
+
+.media-history-thumb-fallback {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  color: var(--color-muted);
+}
+
+.media-history-video-cover {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 180px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  background: var(--color-canvas);
+  cursor: pointer;
+}
+
+.media-history-video-placeholder {
+  display: grid;
+  place-items: center;
+  height: 220px;
+  color: var(--color-muted);
+}
+
+.media-history-play-btn {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 1px solid rgb(255 255 255 / 38%);
+  background: rgb(7 8 10 / 78%);
+  color: var(--color-text);
+  transition: background-color 140ms var(--ease-standard), border-color 140ms var(--ease-standard), color 140ms var(--ease-standard);
+}
+
+.media-history-play-btn svg {
+  margin-left: 2px;
+  fill: currentColor;
+}
+
+.media-history-video-cover:is(:hover, :focus-visible) .media-history-play-btn {
+  background: var(--color-gold);
+  border-color: var(--color-gold);
+  color: var(--color-canvas);
 }
 
 .media-history-video {

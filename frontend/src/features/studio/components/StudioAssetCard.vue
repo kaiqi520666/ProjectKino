@@ -17,6 +17,7 @@ import {
 import ImagePreview from '@/components/ui/ImagePreview.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import { isCollectableMediaUrl } from '@/features/assets/user-assets-helpers'
+import { fallbackImgToOriginal, ossImageUrl } from '@/lib/oss-media'
 import type { AssetJobAlertInfo } from '../composables/useAssetImageBatch'
 import { assetDisplayName, assetStateLabel, type StudioAsset } from '../studio-assets'
 
@@ -80,7 +81,13 @@ defineEmits<{
         >
           <template #trigger>
             <button type="button" class="studio-asset-thumb" :aria-label="'预览 ' + assetDisplayName(active)">
-              <img :src="active.imageUrl" alt="" />
+              <img
+                :src="ossImageUrl(active.imageUrl, 'card')"
+                alt=""
+                loading="lazy"
+                decoding="async"
+                @error="fallbackImgToOriginal($event, active.imageUrl)"
+              />
             </button>
           </template>
         </ImagePreview>

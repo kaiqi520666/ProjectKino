@@ -1,16 +1,44 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Film, Play } from 'lucide-vue-next'
+import { ossImageUrl, ossVideoSnapshotUrl } from '@/lib/oss-media'
 
 const props = defineProps<{ src: string; label: string; poster?: string; duration?: number }>()
 const emit = defineEmits<{ ratio: [value: number] }>()
 const measuredDuration = ref(0)
-const failed = ref(false)
+const snapshotFailed = ref(false)
+const videoFailed = ref(false)
+
+const snapshotSrc = computed(() => {
+  if (props.poster?.trim()) return ossImageUrl(props.poster, 'card')
+  return ossVideoSnapshotUrl(props.src, 'card')
+})
+
+const canUseLocalVideoFallback = computed(
+  () => !videoFailed.value && props.src.trim().startsWith('blob:'),
+)
+
+watch(
+  () => [props.src, props.poster],
+  () => {
+    measuredDuration.value = 0
+    snapshotFailed.value = false
+    videoFailed.value = false
+  },
+)
+
 const time = computed(() => {
   const duration = measuredDuration.value || props.duration || 0
   if (!duration) return ''
   return Math.floor(duration / 60) + ':' + String(Math.floor(duration % 60)).padStart(2, '0')
 })
+
+function onImageLoad(event: Event) {
+  const img = event.currentTarget as HTMLImageElement
+  if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+    emit('ratio', img.naturalWidth / img.naturalHeight)
+  }
+}
 
 function metadata(event: Event) {
   const video = event.currentTarget as HTMLVideoElement
@@ -21,9 +49,25 @@ function metadata(event: Event) {
 
 <template>
   <button type="button" class="video-thumbnail" :aria-label="label" :title="label">
-    <video v-if="!failed" :src="src" :poster="poster" muted playsinline preload="metadata" aria-hidden="true"
-      @loadedmetadata="metadata" @error="failed = true" />
-    <img v-else-if="poster" :src="poster" alt="" />
+    <img
+      v-if="snapshotSrc && !snapshotFailed"
+      :src="snapshotSrc"
+      alt=""
+      loading="lazy"
+      decoding="async"
+      @load="onImageLoad"
+      @error="snapshotFailed = true"
+    />
+    <video
+      v-else-if="canUseLocalVideoFallback"
+      :src="src"
+      muted
+      playsinline
+      preload="metadata"
+      aria-hidden="true"
+      @loadedmetadata="metadata"
+      @error="videoFailed = true"
+    />
     <Film v-else :size="28" class="video-thumbnail-fallback" aria-hidden="true" />
     <span class="video-thumbnail-play"><Play :size="19" aria-hidden="true" /></span>
     <span v-if="time" class="video-thumbnail-time">{{ time }}</span>

@@ -18,6 +18,7 @@ import {
 import UiButton from '@/components/ui/UiButton.vue'
 import UiIconButton from '@/components/ui/UiIconButton.vue'
 import { isCollectableMediaUrl } from '@/features/assets/user-assets-helpers'
+import { fallbackImgToOriginal, ossImageUrl, ossVideoSnapshotUrl } from '@/lib/oss-media'
 import type { StoryboardClip } from '../studio-storyboard'
 
 const props = defineProps<{
@@ -56,6 +57,16 @@ const emit = defineEmits<{
 const clipList = useTemplateRef<HTMLOListElement>('clipList')
 const dragSourceIndex = ref<number | null>(null)
 const dragOverIndex = ref<number | null>(null)
+const failedVideoSnapshots = ref<Record<string, true>>({})
+
+function videoSnapshotSrc(url?: string): string {
+  if (!url || failedVideoSnapshots.value[url]) return ''
+  return ossVideoSnapshotUrl(url, 'thumb')
+}
+
+function markVideoSnapshotFailed(url: string) {
+  failedVideoSnapshots.value = { ...failedVideoSnapshots.value, [url]: true }
+}
 
 function isClipRegenerating(clip: StoryboardClip) {
   return Boolean(props.regeneratingClipId && clip.backendId === props.regeneratingClipId)
@@ -192,14 +203,22 @@ defineExpose({ scrollToEnd, focusSelectedOrAdd })
           @click="emit('select', item.id)"
         >
           <span class="episode-clip-thumb">
-            <img v-if="item.previewUrl" :src="item.previewUrl" alt="" />
-            <video
-              v-else-if="item.videoUrl"
+            <img
+              v-if="item.previewUrl"
+              :src="ossImageUrl(item.previewUrl, 'thumb')"
+              alt=""
+              loading="lazy"
+              decoding="async"
+              @error="fallbackImgToOriginal($event, item.previewUrl)"
+            />
+            <img
+              v-else-if="item.videoUrl && videoSnapshotSrc(item.videoUrl)"
               class="episode-clip-video-thumb"
-              :src="`${item.videoUrl}#t=0.1`"
-              muted
-              playsinline
-              preload="metadata"
+              :src="videoSnapshotSrc(item.videoUrl)"
+              alt=""
+              loading="lazy"
+              decoding="async"
+              @error="markVideoSnapshotFailed(item.videoUrl)"
             />
             <Clapperboard v-else :size="22" :stroke-width="1.5" aria-hidden="true" />
             <span

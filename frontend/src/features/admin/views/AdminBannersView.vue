@@ -29,6 +29,7 @@ import {
 } from '@/features/banners/api'
 import { useBannersStore } from '@/features/banners/banners-store'
 import { extractErrorMessage, formatDateTime } from '@/features/admin/format'
+import { fallbackImgToOriginal, ossImageUrl } from '@/lib/oss-media'
 import { useUiStore } from '@/stores/ui'
 
 type StatusFilter = 'all' | 'enabled' | 'disabled'
@@ -322,7 +323,13 @@ onMounted(() => {
           :title="`预览 ${row.title}`"
           @click="openPreview(row)"
         >
-          <img :src="row.imageUrl" :alt="row.title" loading="lazy" decoding="async" />
+          <img
+            :src="ossImageUrl(row.imageUrl, 'thumb')"
+            :alt="row.title"
+            loading="lazy"
+            decoding="async"
+            @error="fallbackImgToOriginal($event, row.imageUrl)"
+          />
         </button>
       </template>
 
@@ -390,7 +397,13 @@ onMounted(() => {
     <UiDialog v-model:open="editorOpen" :title="isEditing ? '编辑轮播图' : '新增轮播图'" size="wide">
       <form class="banner-admin-form" @submit.prevent="submitEditor">
         <div class="banner-admin-cover-box">
-          <img v-if="form.imageUrl" :src="form.imageUrl" :alt="form.title || '轮播图预览'" />
+          <img
+            v-if="form.imageUrl"
+            :src="ossImageUrl(form.imageUrl, 'stage')"
+            :alt="form.title || '轮播图预览'"
+            decoding="async"
+            @error="fallbackImgToOriginal($event, form.imageUrl)"
+          />
           <div v-else class="banner-admin-cover-empty">
             <ImageIcon :size="22" aria-hidden="true" />
             <span>建议宽屏横幅（21:9，文字居中留白）</span>

@@ -6,6 +6,7 @@ import EmptyState from '@/components/business/EmptyState.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import { useUiStore } from '@/stores/ui'
 import { apiErrorMessage } from '@/lib/api-error'
+import { fallbackImgToOriginal, ossImageUrl } from '@/lib/oss-media'
 import { getProjectDetail, renameProjectApi } from '../api'
 import { useAssetExtractStore } from '../asset-extract-store'
 import { useArtStylesStore } from '@/features/art-styles/art-styles-store'
@@ -211,7 +212,14 @@ function handleNameEscape(event: KeyboardEvent) {
             <div v-if="artStyle" class="studio-project-style">
               <dt>画风</dt>
               <dd :title="artStyle.label">
-                <img v-if="artStyle.imageUrl" :src="artStyle.imageUrl" alt="" />
+                <img
+                  v-if="artStyle.imageUrl"
+                  :src="ossImageUrl(artStyle.imageUrl, 'thumb')"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                  @error="fallbackImgToOriginal($event, artStyle.imageUrl)"
+                />
                 <span>{{ artStyle.label }}</span>
               </dd>
             </div>

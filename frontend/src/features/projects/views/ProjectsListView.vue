@@ -20,6 +20,7 @@ import AssetLibraryDialog from '@/features/assets/AssetLibraryDialog.vue'
 import type { AssetLibraryItem } from '@/features/assets/asset-library-types'
 import { apiErrorMessage } from '@/lib/api-error'
 import { uploadFileToOss } from '@/lib/oss'
+import { fallbackImgToOriginal, ossImageUrl } from '@/lib/oss-media'
 import {
   archiveProjectApi,
   listProjects,
@@ -309,7 +310,13 @@ async function submitDelete() {
             </span>
           </div>
           <div class="project-cover-preview">
-            <img v-if="editPreviewCoverUrl" :src="editPreviewCoverUrl" alt="" />
+            <img
+              v-if="editPreviewCoverUrl"
+              :src="ossImageUrl(editPreviewCoverUrl, 'card')"
+              alt=""
+              decoding="async"
+              @error="fallbackImgToOriginal($event, editPreviewCoverUrl)"
+            />
           </div>
           <input
             ref="coverFileInput"

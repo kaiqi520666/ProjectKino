@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-vue-next'
 import UiIconButton from '@/components/ui/UiIconButton.vue'
+import { fallbackImgToOriginal, ossImageUrl } from '@/lib/oss-media'
 import { wrapSlideIndex } from './carousel-index'
 import type { PromoSlide } from './promo-types'
 
@@ -125,11 +126,12 @@ onUnmounted(() => {
         @click="choose(index)"
       >
         <img
-          :src="slide.imageUrl"
+          :src="ossImageUrl(slide.imageUrl, 'stage')"
           :alt="slide.imageAlt"
           :style="{ objectPosition: slide.imagePosition || 'center' }"
           :loading="index === 0 ? 'eager' : 'lazy'"
           decoding="async"
+          @error="fallbackImgToOriginal($event, slide.imageUrl)"
         />
       </component>
     </div>

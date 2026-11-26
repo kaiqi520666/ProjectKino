@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ImageOff, ImagePlus, RotateCcw } from 'lucide-vue-next'
+import { ossImageUrl, type OssImagePreset } from '@/lib/oss-media'
 import UiSkeleton from './UiSkeleton.vue'
 import { imageAspectRatios } from './image-types'
 import type { ImageAspectRatio, ImageFit } from './image-types'
@@ -12,6 +13,7 @@ const props = withDefaults(defineProps<{
   fit?: ImageFit
   position?: string
   loading?: 'lazy' | 'eager'
+  ossPreset?: OssImagePreset
   checkerboard?: boolean
   retryable?: boolean
 }>(), {
@@ -19,11 +21,18 @@ const props = withDefaults(defineProps<{
   fit: 'cover',
   position: 'center',
   loading: 'lazy',
+  ossPreset: 'card',
   checkerboard: false,
   retryable: true,
 })
 const emit = defineEmits<{ load: [event: Event]; error: [event: Event]; retry: [] }>()
-const source = computed(() => props.src?.trim() || '')
+const rawSource = computed(() => props.src?.trim() || '')
+const fallbackToOriginal = ref(false)
+const source = computed(() => {
+  if (!rawSource.value) return ''
+  if (fallbackToOriginal.value) return rawSource.value
+  return ossImageUrl(rawSource.value, props.ossPreset)
+})
 const state = ref<'empty' | 'loading' | 'loaded' | 'error'>('empty')
 const attempt = ref(0)
 const image = ref<HTMLImageElement>()
@@ -34,8 +43,9 @@ const ratio = computed(() => {
   return Number.isFinite(value) && value > 0 ? value : imageAspectRatios['16:9']
 })
 
-watch(source, () => {
-  state.value = source.value ? 'loading' : 'empty'
+watch([rawSource, () => props.ossPreset], () => {
+  fallbackToOriginal.value = false
+  state.value = rawSource.value ? 'loading' : 'empty'
   attempt.value = 0
 }, { immediate: true, flush: 'sync' })
 
@@ -47,6 +57,11 @@ function onLoad(event: Event) {
 
 function onError(event: Event) {
   if (event.currentTarget !== image.value) return
+  if (!fallbackToOriginal.value && source.value !== rawSource.value) {
+    fallbackToOriginal.value = true
+    state.value = 'loading'
+    return
+  }
   state.value = 'error'
   emit('error', event)
 }

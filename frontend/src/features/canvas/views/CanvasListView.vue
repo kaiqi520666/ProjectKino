@@ -25,6 +25,7 @@ import { formatDateTime } from '@/lib/format'
 import { useUiStore } from '@/stores/ui'
 import { apiErrorMessage } from '@/lib/api-error'
 import { uploadFileToOss } from '@/lib/oss'
+import { fallbackImgToOriginal, ossImageUrl } from '@/lib/oss-media'
 import type { CanvasDocument } from '../canvas-model'
 import { useCanvasStore } from '../canvas-store'
 
@@ -195,7 +196,14 @@ async function deleteCanvas() {
       <li v-for="canvas in store.canvases" :key="canvas.id" class="canvas-card-item">
         <RouterLink class="canvas-card" :to="{ name: 'canvas-editor', params: { canvasId: canvas.id } }">
           <div class="canvas-card-cover">
-            <img v-if="canvas.cover" :src="canvas.cover" alt="" />
+            <img
+              v-if="canvas.cover"
+              :src="ossImageUrl(canvas.cover, 'card')"
+              alt=""
+              loading="lazy"
+              decoding="async"
+              @error="fallbackImgToOriginal($event, canvas.cover)"
+            />
             <LayoutDashboard v-else :size="32" :stroke-width="1.3" aria-hidden="true" />
             <span class="canvas-card-badge">{{ canvas.nodeCount }} 个节点</span>
           </div>
@@ -252,7 +260,13 @@ async function deleteCanvas() {
           <span class="ui-label">封面图</span>
           <input ref="coverFileInput" type="file" accept="image/*" hidden @change="handleUploadCover" />
           <div class="canvas-cover-preview">
-            <img v-if="editCover" :src="editCover" alt="" />
+            <img
+              v-if="editCover"
+              :src="ossImageUrl(editCover, 'card')"
+              alt=""
+              decoding="async"
+              @error="fallbackImgToOriginal($event, editCover)"
+            />
             <div v-else class="canvas-cover-empty">
               <ImageIcon :size="22" :stroke-width="1.5" aria-hidden="true" />
               <span>暂无封面</span>

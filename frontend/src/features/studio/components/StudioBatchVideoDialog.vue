@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { Check, Clapperboard, Sparkles, Video } from 'lucide-vue-next'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
+import { fallbackImgToOriginal, ossImageUrl, ossVideoSnapshotUrl } from '@/lib/oss-media'
 import type { ModelCatalogItemOut } from '../api-types'
 import VideoModelPicker from './VideoModelPicker.vue'
 import VideoParamsPopover from './VideoParamsPopover.vue'
@@ -50,6 +51,7 @@ const selectedResolution = ref<'480p' | '720p' | '1080p'>('720p')
 const selectedRatio = ref(props.projectRatio || '16:9')
 const durationMode = ref<'keep' | 'override'>('keep')
 const overrideDuration = ref(10)
+const failedSnapshots = ref<Record<string, true>>({})
 
 const assetsByCode = computed(() => new Map(props.projectAssets.map((a) => [a.id, a])))
 const assetsByBackendId = computed(
@@ -275,13 +277,21 @@ function confirmSubmit() {
               <Check v-if="item.backendId && selectedSet.has(item.backendId)" :size="12" :stroke-width="2.6" />
             </span>
             <span class="batch-thumb">
-              <img v-if="item.previewUrl" :src="item.previewUrl" alt="" />
-              <video
-                v-else-if="item.videoUrl"
-                :src="`${item.videoUrl}#t=0.1`"
-                muted
-                playsinline
-                preload="metadata"
+              <img
+                v-if="item.previewUrl"
+                :src="ossImageUrl(item.previewUrl, 'thumb')"
+                alt=""
+                loading="lazy"
+                decoding="async"
+                @error="fallbackImgToOriginal($event, item.previewUrl)"
+              />
+              <img
+                v-else-if="item.videoUrl && ossVideoSnapshotUrl(item.videoUrl, 'thumb') && !failedSnapshots[item.videoUrl]"
+                :src="ossVideoSnapshotUrl(item.videoUrl, 'thumb')"
+                alt=""
+                loading="lazy"
+                decoding="async"
+                @error="failedSnapshots = { ...failedSnapshots, [item.videoUrl]: true }"
               />
               <Clapperboard v-else :size="18" aria-hidden="true" />
             </span>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useId } from 'vue'
 import { Check } from 'lucide-vue-next'
+import { fallbackImgToOriginal, ossImageUrl } from '@/lib/oss-media'
 import type { ArtStyle } from './art-styles'
 
 defineProps<{ styles: readonly ArtStyle[]; compact?: boolean }>()
@@ -13,7 +14,14 @@ const name = useId()
     <label v-for="style in styles" :key="style.value" class="art-style-card">
       <input v-model="selected" class="sr-only" type="radio" :name="name" :value="style.value" />
       <span class="art-style-tile">
-        <img v-if="style.imageUrl" :src="style.imageUrl" alt="" :loading="compact ? 'eager' : 'lazy'" decoding="async" />
+        <img
+          v-if="style.imageUrl"
+          :src="ossImageUrl(style.imageUrl, 'card')"
+          alt=""
+          :loading="compact ? 'eager' : 'lazy'"
+          decoding="async"
+          @error="fallbackImgToOriginal($event, style.imageUrl)"
+        />
         <span class="art-style-name">{{ style.label }}</span>
         <Check v-if="selected === style.value" class="art-style-check" :size="18" aria-hidden="true" />
       </span>

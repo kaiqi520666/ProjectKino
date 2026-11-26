@@ -30,6 +30,7 @@ import {
 } from '@/features/art-styles/api'
 import { useArtStylesStore } from '@/features/art-styles/art-styles-store'
 import { extractErrorMessage } from '@/features/admin/format'
+import { fallbackImgToOriginal, ossImageUrl } from '@/lib/oss-media'
 import { useUiStore } from '@/stores/ui'
 
 type StatusFilter = 'all' | 'enabled' | 'disabled'
@@ -352,7 +353,13 @@ onMounted(() => {
           :title="`预览 ${row.label}`"
           @click="openPreview(row)"
         >
-          <img :src="row.imageUrl" :alt="row.label" loading="lazy" decoding="async" />
+          <img
+            :src="ossImageUrl(row.imageUrl, 'thumb')"
+            :alt="row.label"
+            loading="lazy"
+            decoding="async"
+            @error="fallbackImgToOriginal($event, row.imageUrl)"
+          />
         </button>
       </template>
 
@@ -430,7 +437,13 @@ onMounted(() => {
       <form class="art-admin-form" @submit.prevent="submitEditor">
         <div class="art-admin-cover-row">
           <div class="art-admin-cover-box">
-            <img v-if="form.imageUrl" :src="form.imageUrl" :alt="form.label || '画风封面'" />
+            <img
+              v-if="form.imageUrl"
+              :src="ossImageUrl(form.imageUrl, 'card')"
+              :alt="form.label || '画风封面'"
+              decoding="async"
+              @error="fallbackImgToOriginal($event, form.imageUrl)"
+            />
             <div v-else class="art-admin-cover-empty">
               <ImageIcon :size="20" aria-hidden="true" />
               <span>16:9 封面预览</span>

@@ -15,6 +15,7 @@ import CanvasMarkdown from './CanvasMarkdown.vue'
 import CanvasTextEditor from './CanvasTextEditor.vue'
 import CanvasMediaToolbar from './CanvasMediaToolbar.vue'
 import CanvasAudioEditor from './CanvasAudioEditor.vue'
+import { fallbackImgToOriginal, ossImageUrl } from '@/lib/oss-media'
 
 const props = defineProps<{
   kind: CanvasNodeKind
@@ -229,7 +230,19 @@ function preview(media: CanvasMedia) {
       <template v-else>
         <input ref="fileInput" type="file" :accept="mediaKind + '/*'" :aria-label="'上传' + title" hidden @change="onFileChange" />
         <template v-if="data.media">
-          <img v-if="mediaKind === 'image'" :key="data.media.url" class="canvas-node-image" :style="mediaHeightStyle" :src="data.media.url" :alt="data.media.name" draggable="false" @load="onImageLoad" />
+          <img
+            v-if="mediaKind === 'image'"
+            :key="data.media.url"
+            class="canvas-node-image"
+            :style="mediaHeightStyle"
+            :src="ossImageUrl(data.media.url, 'card')"
+            :alt="data.media.name"
+            loading="lazy"
+            decoding="async"
+            draggable="false"
+            @load="onImageLoad"
+            @error="fallbackImgToOriginal($event, data.media.url)"
+          />
           <VideoThumbnail v-else-if="mediaKind === 'video'" :key="data.media.url" class="canvas-node-video nodrag nopan"
             :style="mediaHeightStyle"
             :src="data.media.url" :label="'预览视频 ' + data.media.name"

@@ -6,6 +6,7 @@ import ImagePreview from '@/components/ui/ImagePreview.vue'
 import MediaPlayer from '@/components/ui/MediaPlayer.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
 import VideoPreview from '@/components/ui/VideoPreview.vue'
+import { fallbackImgToOriginal, ossImageUrl, ossVideoSnapshotUrl } from '@/lib/oss-media'
 import { canvasNodeLabels, outputKind, type CanvasNode } from '../canvas-model'
 import { canvasNodeIcons } from '../canvas-node-icons'
 import CanvasMarkdown from './CanvasMarkdown.vue'
@@ -21,6 +22,7 @@ const images = computed(() => props.nodes.flatMap(node => outputKind(node.type) 
   ? [{ src: node.data.media.url, title: name(node) }] : []))
 const open = ref(false)
 const dragged = ref<string>()
+const failedSnapshots = ref<Record<string, true>>({})
 
 function name(node: CanvasNode) {
   return node.data.title || canvasNodeLabels[node.type ?? 'text']
@@ -48,8 +50,24 @@ function show(node: CanvasNode) {
       @dragover.prevent @drop.stop.prevent="dragged && move(dragged, index); dragged = undefined"
       @keydown.alt.left.stop.prevent="move(node.id, index - 1)" @keydown.alt.right.stop.prevent="move(node.id, index + 1)">
       <button type="button" class="canvas-reference-preview" :title="name(node)" :aria-label="'预览引用 ' + name(node)" @click="show(node)">
-        <img v-if="outputKind(node.type) === 'image' && node.data.media" :src="node.data.media.url" alt="" draggable="false" />
-        <video v-else-if="outputKind(node.type) === 'video' && node.data.media" :src="node.data.media.url + '#t=0.05'" preload="metadata" muted playsinline aria-hidden="true" />
+        <img
+          v-if="outputKind(node.type) === 'image' && node.data.media"
+          :src="ossImageUrl(node.data.media.url, 'thumb')"
+          alt=""
+          loading="lazy"
+          decoding="async"
+          draggable="false"
+          @error="fallbackImgToOriginal($event, node.data.media.url)"
+        />
+        <img
+          v-else-if="outputKind(node.type) === 'video' && node.data.media && ossVideoSnapshotUrl(node.data.media.url, 'thumb') && !failedSnapshots[node.data.media.url]"
+          :src="ossVideoSnapshotUrl(node.data.media.url, 'thumb')"
+          alt=""
+          loading="lazy"
+          decoding="async"
+          draggable="false"
+          @error="failedSnapshots = { ...failedSnapshots, [node.data.media.url]: true }"
+        />
         <component :is="canvasNodeIcons[node.type ?? 'text']" v-else :size="18" />
         <span class="canvas-reference-index">{{ slotLabels[index]?.slotLabel ?? index + 1 }}</span>
       </button>

@@ -28,6 +28,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import { apiErrorMessage } from '@/lib/api-error'
 import { uploadFileToOss } from '@/lib/oss'
+import { fallbackImgToOriginal, ossImageUrl } from '@/lib/oss-media'
 import { suggestVariantPromptApi } from '../api'
 import type { ModelCatalogItemOut } from '../api-types'
 import {
@@ -620,7 +621,13 @@ defineExpose({ create, createVariant, edit, close, syncAsset })
             </div>
             <div v-if="selectedRefs.length" class="asset-ref-list">
               <div v-for="refItem in selectedRefs" :key="refItem.url" class="asset-ref-chip" :title="refItem.label">
-                <img :src="refItem.url" alt="" />
+                <img
+                  :src="ossImageUrl(refItem.url, 'thumb')"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                  @error="fallbackImgToOriginal($event, refItem.url)"
+                />
                 <span>{{ refItem.isParent ? '主图' : refItem.label }}</span>
                 <button type="button" aria-label="移除参考图" @click="removeReference(refItem.url)">
                   <X :size="11" aria-hidden="true" />
@@ -675,7 +682,12 @@ defineExpose({ create, createVariant, edit, close, syncAsset })
           <ImagePreview v-if="draft.imageUrl" :src="draft.imageUrl" :title="draft.name.trim() || '资产图片'">
             <template #trigger>
               <button type="button" class="asset-image-open" aria-label="预览资产图片">
-                <img :src="draft.imageUrl" alt="" />
+                <img
+                  :src="ossImageUrl(draft.imageUrl, 'stage')"
+                  alt=""
+                  decoding="async"
+                  @error="fallbackImgToOriginal($event, draft.imageUrl)"
+                />
               </button>
             </template>
           </ImagePreview>

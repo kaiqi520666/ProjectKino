@@ -2,6 +2,7 @@
 import type { Component } from 'vue'
 import { Boxes } from 'lucide-vue-next'
 import ImagePreview from '@/components/ui/ImagePreview.vue'
+import { fallbackImgToOriginal, ossImageUrl } from '@/lib/oss-media'
 import type { StudioAssetKind } from '../studio-assets'
 
 export interface EpisodeAssetGroup {
@@ -29,7 +30,13 @@ defineProps<{
             <ImagePreview v-if="asset.imageUrl" :src="asset.imageUrl" :title="asset.name">
               <template #trigger>
                 <button type="button" class="episode-asset-thumb" :aria-label="'预览资产 ' + asset.name">
-                  <img :src="asset.imageUrl" alt="" />
+                  <img
+                    :src="ossImageUrl(asset.imageUrl, 'thumb')"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    @error="fallbackImgToOriginal($event, asset.imageUrl)"
+                  />
                 </button>
               </template>
             </ImagePreview>
