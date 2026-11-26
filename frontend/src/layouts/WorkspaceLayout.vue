@@ -313,7 +313,7 @@ onUnmounted(() => { document.title = previousTitle })
               empty-text="暂无可用生视频模型"
             >
               <template #cell-category="{ row }">
-                <UiBadge v-if="row.category" tone="gold">{{ row.category }}</UiBadge>
+                <UiBadge v-if="row.category" tone="neutral">{{ row.category }}</UiBadge>
                 <span v-else class="ws-muted">-</span>
               </template>
               <template #cell-displayName="{ row }">
@@ -329,10 +329,13 @@ onUnmounted(() => { document.title = previousTitle })
                 </span>
               </template>
               <template #cell-prices="{ row }">
-                <div class="ws-chip-row">
-                  <UiBadge v-for="p in row.videoPrices" :key="p.ruleKey" variant="chip">
-                    {{ formatCredits(p.creditPrice) }} 积分 / {{ p.unit === 'second' ? '秒' : '条' }}
-                  </UiBadge>
+                <div class="ws-video-price-list">
+                  <span v-for="p in row.videoPrices" :key="p.ruleKey" class="ws-video-price-item">
+                    <UiBadge :tone="p.unit === 'second' ? 'info' : 'gold'">
+                      {{ p.unit === 'second' ? '按秒' : '按条' }}
+                    </UiBadge>
+                    <span class="ws-mono">{{ formatCredits(p.creditPrice) }} 积分 / {{ p.unit === 'second' ? '秒' : '条' }}</span>
+                  </span>
                 </div>
               </template>
             </UiDataTable>
@@ -441,6 +444,8 @@ onUnmounted(() => { document.title = previousTitle })
 .ws-price-group h4 { margin: 0 0 8px; font-size: 13px; color: var(--color-gold-soft); font-weight: 600; }
 .ws-model-cell { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .ws-chip-row { display: inline-flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+.ws-video-price-list { display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ws-video-price-item { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .ws-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ws-muted { color: var(--color-muted); }
 .is-pos { color: var(--color-success); font-weight: 600; }
