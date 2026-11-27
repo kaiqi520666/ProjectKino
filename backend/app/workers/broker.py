@@ -13,6 +13,7 @@ from taskiq_redis import ListQueueBroker
 from app.core.config import Settings
 from app.core.http import create_http_client
 from app.core.logging import configure_logging
+from app.db import models as _models  # noqa: F401
 from app.db.session import create_engine, dispose_engine
 from app.modules.catalog.upstream_sync import upstream_sync_loop
 from app.workers.sweeper import sweeper_loop

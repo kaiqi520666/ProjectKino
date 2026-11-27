@@ -345,3 +345,26 @@ async def test_claim_job_lease_rejects_active_polling_job():
     assert polling_job.lease_token == "worker-a"
     assert not fake_session.committed
 
+
+def test_media_worker_registers_all_sqlalchemy_foreign_key_tables():
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    backend_dir = Path(__file__).resolve().parents[1]
+    script = (
+        "import app.workers.broker, app.workers.media_tasks; "
+        "from app.db.base import Base; "
+        "names = {t.name for t in Base.metadata.sorted_tables}; "
+        "assert {'users', 'jobs', 'episodes', 'storyboard_clips'}.issubset(names), names"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=str(backend_dir),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"stdout={proc.stdout}\nstderr={proc.stderr}"
+
+
