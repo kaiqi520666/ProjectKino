@@ -24,9 +24,11 @@ import {
   contentLanguages,
   episodeDurationPresets,
   formatDurationLabel,
+  formatDurationPresetLabel,
   initialDramaSettings,
   maxEpisodeDuration,
   maxEpisodesForDuration,
+  maxInitialEpisodes,
   maxInitialTotalSeconds,
   maxScriptUploadMb,
   minEpisodeDuration,
@@ -138,6 +140,12 @@ const episodeCountNonPositive = computed(
     draft.value.episodeCount !== '' &&
     (!Number.isSafeInteger(draft.value.episodeCount) || draft.value.episodeCount < 1),
 )
+const episodeCountExceeded = computed(
+  () =>
+    typeof draft.value.episodeCount === 'number' &&
+    Number.isSafeInteger(draft.value.episodeCount) &&
+    draft.value.episodeCount > maxInitialEpisodes,
+)
 const totalDurationExceeded = computed(
   () =>
     typeof draft.value.episodeCount === 'number' &&
@@ -148,11 +156,16 @@ const totalDurationExceeded = computed(
     draft.value.secondsPerEpisode >= minEpisodeDuration &&
     draft.value.episodeCount * draft.value.secondsPerEpisode > maxInitialTotalSeconds,
 )
-const episodeCountInvalid = computed(() => episodeCountNonPositive.value || totalDurationExceeded.value)
+const episodeCountInvalid = computed(
+  () => episodeCountNonPositive.value || episodeCountExceeded.value || totalDurationExceeded.value,
+)
 const episodeCountError = computed(() => {
   if (episodeCountNonPositive.value) return '集数必须是正整数'
   if (totalDurationExceeded.value) {
     return `单集 ${draft.value.secondsPerEpisode} 秒时首创最多 ${maxEpisodes.value} 集（总时长 ≤ ${maxInitialTotalSeconds / 60} 分钟），后续可在剧本页新增分集`
+  }
+  if (episodeCountExceeded.value) {
+    return `首创最多 ${maxInitialEpisodes} 集，后续可在剧本页新增分集`
   }
   return ''
 })
@@ -351,7 +364,7 @@ watch(open, (isOpen) => {
                       :class="{ 'is-active': draft.secondsPerEpisode === sec }"
                       @click="draft.secondsPerEpisode = sec"
                     >
-                      {{ formatDurationLabel(sec) }}
+                      {{ formatDurationPresetLabel(sec) }}
                     </button>
                   </div>
                   <label class="drama-ep-custom" :class="{ 'is-invalid': episodeDurationInvalid }">

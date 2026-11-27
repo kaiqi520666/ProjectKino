@@ -851,7 +851,7 @@ async def _write_episode_unified(
     # 局部补戏 Patch：若全部组拼完仍短于硬下界，不撕全集，仅补 1–2 场插在收尾悬念场之前。
     low_hard, _ = seconds_range(target, HARD_TOLERANCE)
     if completed_seconds < low_hard - DURATION_SLACK:
-        gap = max(45, min(MAX_GROUP_SECONDS, round(target - completed_seconds)))
+        gap = max(20, min(MAX_GROUP_SECONDS, round(target - completed_seconds)))
         patch_payload = {
             "task": "patch_short_episode",
             "completedSeconds": round(completed_seconds, 1),

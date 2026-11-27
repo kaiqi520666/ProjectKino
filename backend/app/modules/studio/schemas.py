@@ -8,21 +8,22 @@ from pydantic import Field, model_validator
 from app.core.schemas import CamelModel
 from app.modules.jobs.schemas import JobOut
 
-MIN_EPISODE_SECONDS = 120
+MIN_EPISODE_SECONDS = 60
 MAX_EPISODE_SECONDS = 600
+MAX_INITIAL_EPISODES = 30
 MAX_INITIAL_TOTAL_SECONDS = 3600
 MAX_UPLOAD_TEXT_BYTES = 2 * 1024 * 1024
 
 
 class ProjectSettingsIn(CamelModel):
     name: str = Field(min_length=1, max_length=120)
-    ratio: Literal["16:9", "9:16", "1:1", "4:3", "3:4"] = "16:9"
+    ratio: Literal["9:16", "16:9", "1:1", "4:3", "3:4"] = "9:16"
     language: Literal["zh-CN", "zh-TW", "en"] = "zh-CN"
     visual_style: str = Field(min_length=1, max_length=80)
     visual_style_label: str = Field(default="", max_length=500)
-    episode_count: int = Field(ge=1, le=MAX_INITIAL_TOTAL_SECONDS // MIN_EPISODE_SECONDS)
+    episode_count: int = Field(ge=1, le=MAX_INITIAL_EPISODES)
     max_segment_duration: Literal[15, 30] = 15
-    seconds_per_episode: int = Field(default=120, ge=MIN_EPISODE_SECONDS, le=MAX_EPISODE_SECONDS)
+    seconds_per_episode: int = Field(default=60, ge=MIN_EPISODE_SECONDS, le=MAX_EPISODE_SECONDS)
     background_music: bool = True
     image_model_id: str | None = Field(default=None, max_length=48)
     image_tier: Literal["web", "1k", "2k", "4k"] | None = None
@@ -31,7 +32,7 @@ class ProjectSettingsIn(CamelModel):
     @model_validator(mode="after")
     def validate_initial_total_duration(self) -> "ProjectSettingsIn":
         if self.episode_count * self.seconds_per_episode > MAX_INITIAL_TOTAL_SECONDS:
-            max_eps = MAX_INITIAL_TOTAL_SECONDS // self.seconds_per_episode
+            max_eps = min(MAX_INITIAL_EPISODES, MAX_INITIAL_TOTAL_SECONDS // self.seconds_per_episode)
             raise ValueError(
                 f"首创全剧总时长不能超过 {MAX_INITIAL_TOTAL_SECONDS // 60} 分钟"
                 f"（当前单集 {self.seconds_per_episode} 秒最多可首创 {max_eps} 集，"

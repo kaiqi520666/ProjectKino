@@ -1,20 +1,19 @@
 import type { ImageAspectRatio } from '../../../components/ui/image-types'
 import { defaultArtStyle } from './art-styles.ts'
 
-export const videoRatios: readonly ImageAspectRatio[] = ['16:9', '9:16', '1:1', '4:3', '3:4']
+export const videoRatios: readonly ImageAspectRatio[] = ['9:16', '16:9', '1:1', '4:3', '3:4']
 export const segmentDurations = [15, 30] as const
 export type SegmentDuration = typeof segmentDurations[number]
 export const defaultSegmentDuration: SegmentDuration = 15
-export const episodeDurationPresets = [120, 180, 300, 480, 600] as const
-export const minEpisodeDuration = 120
+export const episodeDurationPresets = [60, 90, 120, 180, 300] as const
+export const minEpisodeDuration = 60
 export const maxEpisodeDuration = 600
-export const defaultEpisodeDuration = 120
+export const defaultEpisodeDuration = 60
+export const maxInitialEpisodes = 30
 export const maxInitialTotalSeconds = 3600
 export const maxScriptUploadMb = 2
 export const contentLanguages = [
   { value: 'zh-CN', label: '简体中文' },
-  { value: 'zh-TW', label: '繁體中文' },
-  { value: 'en', label: 'English' },
 ]
 export type DramaImageTier = 'web' | '1k' | '2k' | '4k'
 
@@ -47,10 +46,18 @@ export function maxEpisodesForDuration(secondsPerEpisode: number | ''): number {
     !Number.isFinite(secondsPerEpisode) ||
     secondsPerEpisode < minEpisodeDuration
   ) {
-    return Math.floor(maxInitialTotalSeconds / minEpisodeDuration)
+    return maxInitialEpisodes
   }
   const clamped = Math.min(maxEpisodeDuration, Math.round(secondsPerEpisode))
-  return Math.max(1, Math.floor(maxInitialTotalSeconds / clamped))
+  return Math.max(1, Math.min(maxInitialEpisodes, Math.floor(maxInitialTotalSeconds / clamped)))
+}
+
+export function formatDurationPresetLabel(seconds: number): string {
+  const safe = Math.max(0, Math.round(seconds))
+  if (safe >= 60 && safe % 30 === 0) {
+    return `${safe / 60} 分钟`
+  }
+  return formatDurationLabel(safe)
 }
 
 export function formatDurationLabel(seconds: number): string {
@@ -65,7 +72,7 @@ export function formatDurationLabel(seconds: number): string {
 export function initialDramaSettings(): DramaSettingsDraft {
   return {
     name: '',
-    ratio: '16:9',
+    ratio: '9:16',
     language: 'zh-CN',
     visualStyle: defaultArtStyle,
     episodeCount: 5,
@@ -92,6 +99,7 @@ export function resolveDramaSettings(draft: DramaSettingsDraft): DramaSettings |
     typeof episodeCount !== 'number' ||
     !Number.isSafeInteger(episodeCount) ||
     episodeCount < 1 ||
+    episodeCount > maxInitialEpisodes ||
     typeof secondsPerEpisode !== 'number' ||
     !Number.isSafeInteger(secondsPerEpisode) ||
     secondsPerEpisode < minEpisodeDuration ||

@@ -1080,6 +1080,23 @@ async def test_apply_regenerated_clip_preserves_video_and_insert_at_position_ren
 
 
 def test_project_settings_duration_total_cap_and_upload_limit():
+    ok_60 = ProjectSettingsIn(
+        name="一分钟短剧",
+        visual_style="live-action",
+        episode_count=30,
+        seconds_per_episode=60,
+    )
+    assert ok_60.seconds_per_episode == 60
+    assert ok_60.episode_count == 30
+
+    ok_90 = ProjectSettingsIn(
+        name="一分半短剧",
+        visual_style="live-action",
+        episode_count=30,
+        seconds_per_episode=90,
+    )
+    assert ok_90.seconds_per_episode == 90
+
     ok_30 = ProjectSettingsIn(
         name="长剧测试",
         visual_style="live-action",
@@ -1097,9 +1114,13 @@ def test_project_settings_duration_total_cap_and_upload_limit():
     assert ok_600.seconds_per_episode == 600
 
     with pytest.raises(ValidationError):
-        ProjectSettingsIn(name="过短", visual_style="live-action", episode_count=1, seconds_per_episode=119)
+        ProjectSettingsIn(name="过短", visual_style="live-action", episode_count=1, seconds_per_episode=59)
     with pytest.raises(ValidationError):
         ProjectSettingsIn(name="过长", visual_style="live-action", episode_count=1, seconds_per_episode=601)
+    with pytest.raises(ValidationError):
+        ProjectSettingsIn(
+            name="超首创集数上限", visual_style="live-action", episode_count=31, seconds_per_episode=60
+        )
     with pytest.raises(ValidationError):
         ProjectSettingsIn(
             name="超总时长", visual_style="live-action", episode_count=7, seconds_per_episode=600
@@ -1645,5 +1666,14 @@ async def test_design_kind_allows_character_names_on_props_but_blocks_on_scenes(
     )
     assert scene_attempts == 2
     assert "林深" not in scene_designs["S01"].prompt
+
+
+def test_60s_episode_budget_and_scene_count():
+    from app.modules.llm_engine.script_gen import _episode_budget, _recommended_scene_count
+
+    budget = _episode_budget(60)
+    assert budget["minSeconds"] == 51.0
+    assert budget["maxSeconds"] == 69.0
+    assert _recommended_scene_count(60) == {"min": 1, "max": 2}
 
 

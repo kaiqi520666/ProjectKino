@@ -3,10 +3,14 @@ import { test } from 'node:test'
 import { wrapSlideIndex } from '../src/features/dashboard/components/carousel-index.ts'
 import { storyMaxLength, validateStory } from '../src/features/studio/components/story-input.ts'
 import {
+  contentLanguages,
+  episodeDurationPresets,
   formatDurationLabel,
+  formatDurationPresetLabel,
   initialDramaSettings,
   maxEpisodesForDuration,
   resolveDramaSettings,
+  videoRatios,
 } from '../src/features/studio/components/drama-creation.ts'
 import { defaultArtStyle } from '../src/features/studio/components/art-styles.ts'
 
@@ -32,9 +36,13 @@ test('story validation rejects whitespace and over-limit input without inventing
 
 test('short drama requires valid project settings', () => {
   const draft = { ...initialDramaSettings(), name: ' Night Files ' }
+  assert.deepEqual(contentLanguages, [{ value: 'zh-CN', label: '简体中文' }])
+  assert.equal(videoRatios[0], '9:16')
+  assert.equal(draft.ratio, '9:16')
   assert.deepEqual(resolveDramaSettings(draft), { ...draft, name: 'Night Files' })
   assert.equal(resolveDramaSettings({ ...draft, name: '   ' }), null)
   assert.equal(resolveDramaSettings({ ...draft, language: '' }), null)
+  assert.equal(resolveDramaSettings({ ...draft, language: 'en' }), null)
   assert.equal(resolveDramaSettings({ ...draft, visualStyle: '' }), null)
 })
 
@@ -53,17 +61,27 @@ test('short drama keeps the user-defined episode count and rejects invalid count
   }
 })
 
-test('short drama enforces episode duration 120-600s and initial total cap of 3600s', () => {
+test('short drama enforces episode duration 60-600s, 30-episode cap, and initial total cap of 3600s', () => {
   const draft = { ...initialDramaSettings(), name: 'Night Files' }
+  assert.equal(draft.secondsPerEpisode, 60)
+  assert.deepEqual([...episodeDurationPresets], [60, 90, 120, 180, 300])
+  assert.equal(resolveDramaSettings({ ...draft, secondsPerEpisode: 60, episodeCount: 30 })?.episodeCount, 30)
+  assert.equal(resolveDramaSettings({ ...draft, secondsPerEpisode: 90, episodeCount: 30 })?.secondsPerEpisode, 90)
   assert.equal(resolveDramaSettings({ ...draft, secondsPerEpisode: 120, episodeCount: 30 })?.episodeCount, 30)
   assert.equal(resolveDramaSettings({ ...draft, secondsPerEpisode: 600, episodeCount: 6 })?.secondsPerEpisode, 600)
-  assert.equal(resolveDramaSettings({ ...draft, secondsPerEpisode: 119, episodeCount: 1 }), null)
+  assert.equal(resolveDramaSettings({ ...draft, secondsPerEpisode: 59, episodeCount: 1 }), null)
   assert.equal(resolveDramaSettings({ ...draft, secondsPerEpisode: 601, episodeCount: 1 }), null)
+  assert.equal(resolveDramaSettings({ ...draft, secondsPerEpisode: 60, episodeCount: 31 }), null)
   assert.equal(resolveDramaSettings({ ...draft, secondsPerEpisode: 120, episodeCount: 31 }), null)
   assert.equal(resolveDramaSettings({ ...draft, secondsPerEpisode: 600, episodeCount: 7 }), null)
+  assert.equal(maxEpisodesForDuration(60), 30)
+  assert.equal(maxEpisodesForDuration(90), 30)
   assert.equal(maxEpisodesForDuration(120), 30)
   assert.equal(maxEpisodesForDuration(300), 12)
   assert.equal(maxEpisodesForDuration(600), 6)
+  assert.equal(formatDurationPresetLabel(60), '1 分钟')
+  assert.equal(formatDurationPresetLabel(90), '1.5 分钟')
+  assert.equal(formatDurationPresetLabel(300), '5 分钟')
   assert.equal(formatDurationLabel(120), '2 分钟')
   assert.equal(formatDurationLabel(150), '2 分 30 秒')
   assert.equal(formatDurationLabel(3600), '60 分钟')
