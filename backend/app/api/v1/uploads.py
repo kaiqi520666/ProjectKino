@@ -9,8 +9,8 @@ from app.core.schemas import ApiResponse, CamelModel
 from app.db.session import get_session
 from app.modules.auth.deps import get_current_user
 from app.modules.auth.models import User
-from app.modules.storage.oss import load_storage
-from app.modules.storage.schemas import OssUploadPolicyOut
+from app.modules.storage.oss import load_storage, try_load_storage
+from app.modules.storage.schemas import OssDownloadUrlOut, OssUploadPolicyOut
 
 router = APIRouter(prefix="/uploads", tags=["uploads"])
 
@@ -50,3 +50,40 @@ async def create_oss_upload_policy(
         size=body.size,
     )
     return ApiResponse(data=OssUploadPolicyOut.model_validate(policy))
+
+
+class OssDownloadUrlRequest(CamelModel):
+    url: str = Field(min_length=8, max_length=2048)
+    file_name: str | None = Field(default=None, max_length=255)
+
+
+@router.post("/download-url", response_model=ApiResponse[OssDownloadUrlOut])
+async def create_oss_download_url(
+    body: OssDownloadUrlRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ApiResponse[OssDownloadUrlOut]:
+    raw_url = body.url.strip()
+    if not (raw_url.startswith("https://") or raw_url.startswith("http://")):
+        raise AppError(400, "invalid_download_url", "下载地址格式无效")
+
+    fallback_name = (body.file_name or "").strip() or "download"
+    storage = await try_load_storage(session)
+    if storage is None:
+        return ApiResponse(data=OssDownloadUrlOut(url=raw_url, file_name=fallback_name, signed=False))
+
+    key = storage.extract_key_from_url(raw_url)
+    if key is None:
+        return ApiResponse(data=OssDownloadUrlOut(url=raw_url, file_name=fallback_name, signed=False))
+
+    prefix = storage.config.prefix.strip("/")
+    is_allowed = (
+        user.role == "admin"
+        or key.startswith(f"{prefix}/{user.id}/")
+        or key.startswith(f"{prefix}/system/")
+    )
+    if not is_allowed:
+        raise AppError(403, "forbidden", "无权下载该资源")
+
+    signed_url, resolved_name = storage.signed_download_url(key, file_name=body.file_name)
+    return ApiResponse(data=OssDownloadUrlOut(url=signed_url, file_name=resolved_name, signed=True))

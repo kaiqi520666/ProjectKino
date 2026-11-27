@@ -4,6 +4,7 @@ import { Download, Film, Play, Trash2 } from 'lucide-vue-next'
 import ImagePreview from '@/components/ui/ImagePreview.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
+import { downloadMediaUrl } from '@/lib/media-download'
 import { fallbackImgToOriginal, ossImageUrl, ossVideoSnapshotUrl } from '@/lib/oss-media'
 
 export interface MediaHistoryItem {
@@ -49,6 +50,7 @@ const emit = defineEmits<{
 const open = defineModel<boolean>('open', { default: false })
 const selectedId = ref<string>()
 const playingVideoId = ref<string | null>(null)
+const downloading = ref(false)
 const failedVideoSnapshots = ref<Record<string, true>>({})
 
 const reversedItems = computed(() => [...props.items].reverse())
@@ -158,6 +160,16 @@ function downloadName(item: MediaHistoryItem): string {
   if (item.name?.trim()) return item.name.trim()
   const ext = props.kind === 'image' ? 'png' : 'mp4'
   return `${props.title}-${item.id.slice(0, 8)}.${ext}`
+}
+
+async function handleDownload(item: MediaHistoryItem) {
+  if (!item.url || downloading.value) return
+  downloading.value = true
+  try {
+    await downloadMediaUrl(item.url, downloadName(item))
+  } finally {
+    downloading.value = false
+  }
 }
 </script>
 
@@ -285,15 +297,14 @@ function downloadName(item: MediaHistoryItem): string {
             <span v-for="chip in formatMetaChips(selected)" :key="chip">· {{ chip }}</span>
             <span v-if="formatTime(selected.createdAt)">· {{ formatTime(selected.createdAt) }}</span>
           </div>
-          <a
+          <button
+            type="button"
             class="media-history-download"
-            :href="selected.url"
-            :download="downloadName(selected)"
-            target="_blank"
-            rel="noopener noreferrer"
+            :disabled="downloading"
+            @click="handleDownload(selected)"
           >
             <Download :size="14" aria-hidden="true" />下载
-          </a>
+          </button>
         </div>
       </div>
     </div>
@@ -577,10 +588,16 @@ function downloadName(item: MediaHistoryItem): string {
   color: var(--color-gold-soft);
   text-decoration: none;
   white-space: nowrap;
+  cursor: pointer;
 }
 
-.media-history-download:hover {
+.media-history-download:hover:not(:disabled) {
   text-decoration: underline;
+}
+
+.media-history-download:disabled {
+  opacity: 0.55;
+  cursor: wait;
 }
 
 .media-history-empty {

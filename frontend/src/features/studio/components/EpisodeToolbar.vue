@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import {
   ArrowLeft,
   Bookmark,
@@ -22,6 +22,7 @@ import {
 import UiButton from '@/components/ui/UiButton.vue'
 import VideoPreview from '@/components/ui/VideoPreview.vue'
 import { isCollectableMediaUrl } from '@/features/assets/user-assets-helpers'
+import { downloadMediaUrl } from '@/lib/media-download'
 import type { StudioEpisode } from '../studio-project'
 
 export interface EpisodeNavItem {
@@ -74,6 +75,19 @@ const nextTooltip = computed(() => {
   const item = props.episodeNavItems.find((ep) => ep.number === props.nextEpisodeNumber)
   return item?.title ? `下一集：第 ${item.number} 集 · ${item.title} (Alt+→)` : `下一集：第 ${props.nextEpisodeNumber} 集 (Alt+→)`
 })
+
+const downloadingComposed = ref(false)
+
+async function handleDownloadComposed() {
+  const url = props.episode?.composedVideoUrl
+  if (!url || !props.episode || downloadingComposed.value) return
+  downloadingComposed.value = true
+  try {
+    await downloadMediaUrl(url, `${props.projectName}-第${props.episode.number}集.mp4`)
+  } finally {
+    downloadingComposed.value = false
+  }
+}
 </script>
 
 <template>
@@ -169,11 +183,10 @@ const nextTooltip = computed(() => {
         <UiButton
           variant="outline"
           size="sm"
-          :href="episode.composedVideoUrl"
-          :download="`${projectName}-第${episode.number}集.mp4`"
-          target="_blank"
+          :loading="downloadingComposed"
+          @click="handleDownloadComposed"
         >
-          <template #leading><Download :size="14" aria-hidden="true" /></template>
+          <template v-if="!downloadingComposed" #leading><Download :size="14" aria-hidden="true" /></template>
           下载成片
         </UiButton>
         <UiButton

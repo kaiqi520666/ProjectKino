@@ -7,3 +7,9 @@ class OssUploadPolicyOut(CamelModel):
     url: str
     fields: dict[str, str]
     expires_at: str
+
+
+class OssDownloadUrlOut(CamelModel):
+    url: str
+    file_name: str
+    signed: bool

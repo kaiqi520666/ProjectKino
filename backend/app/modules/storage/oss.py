@@ -6,8 +6,9 @@ import re
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import PurePosixPath
 from typing import Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 from uuid import uuid4
 
 import oss2
@@ -91,6 +92,74 @@ class OssStorage:
 
     def public_url(self, key: str) -> str:
         return f"{self.config.public_domain}/{quote(key, safe='/')}"
+
+    def extract_key_from_url(self, raw_url: str) -> str | None:
+        cleaned = (raw_url or "").strip()
+        if not cleaned:
+            return None
+        parsed = urlsplit(cleaned)
+        if parsed.scheme not in {"http", "https"}:
+            return None
+        host = (parsed.hostname or "").lower()
+        allowed_hosts = {
+            (urlsplit(self.config.public_domain).hostname or "").lower(),
+            (urlsplit(self.host).hostname or "").lower(),
+        }
+        allowed_hosts.discard("")
+        if host not in allowed_hosts:
+            return None
+        key = unquote(parsed.path.lstrip("/"))
+        prefix = f"{self.config.prefix.strip('/')}/"
+        if not key.startswith(prefix):
+            return None
+        parts = PurePosixPath(key).parts
+        if ".." in parts or "." in parts:
+            return None
+        return key
+
+    def signed_download_url(
+        self,
+        key: str,
+        *,
+        file_name: str | None = None,
+        expires_seconds: int = 300,
+    ) -> tuple[str, str]:
+        key_ext = PurePosixPath(key).suffix.lower()
+        if key_ext and not re.fullmatch(r"\.[a-z0-9]{1,8}", key_ext):
+            key_ext = ""
+
+        cleaned_name = re.sub(r'[\\/:*?"<>|\r\n]+', "_", (file_name or "").strip()).strip(" .")
+        if not cleaned_name:
+            cleaned_name = PurePosixPath(key).name or f"download{key_ext}"
+        elif key_ext and not re.search(r"\.[a-z0-9]{1,8}$", cleaned_name, re.IGNORECASE):
+            cleaned_name = f"{cleaned_name}{key_ext}"
+
+        stem = PurePosixPath(cleaned_name).stem
+        ext = PurePosixPath(cleaned_name).suffix
+        ascii_stem = re.sub(r"[^A-Za-z0-9._-]+", "_", stem).strip("._-") or "download"
+        ascii_fallback = f"{ascii_stem}{ext}"
+        disposition = (
+            f'attachment; filename="{ascii_fallback}"; '
+            f"filename*=UTF-8''{quote(cleaned_name, safe='')}"
+        )
+
+        public_host = (urlsplit(self.config.public_domain).hostname or "").lower()
+        default_host = (urlsplit(self.host).hostname or "").lower()
+        is_cname = bool(public_host) and public_host != default_host
+        auth = oss2.Auth(self.config.access_key_id, self.config.access_key_secret)
+        bucket = (
+            oss2.Bucket(auth, self.config.public_domain, self.config.bucket, is_cname=True)
+            if is_cname
+            else oss2.Bucket(auth, self.config.endpoint, self.config.bucket)
+        )
+        signed = bucket.sign_url(
+            "GET",
+            key,
+            max(30, min(expires_seconds, 3600)),
+            params={"response-content-disposition": disposition},
+            slash_safe=True,
+        )
+        return signed, cleaned_name
 
     def _build_post_policy(self, *, key: str, mime_type: str, size: int) -> dict[str, Any]:
         expires = datetime.now(UTC) + timedelta(minutes=5)

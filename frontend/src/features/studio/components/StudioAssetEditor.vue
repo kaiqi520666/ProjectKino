@@ -27,6 +27,7 @@ import { useUserAssetsStore } from '@/features/assets/user-assets-store'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import { apiErrorMessage } from '@/lib/api-error'
+import { downloadMediaUrl } from '@/lib/media-download'
 import { uploadFileToOss } from '@/lib/oss'
 import { fallbackImgToOriginal, ossImageUrl } from '@/lib/oss-media'
 import { suggestVariantPromptApi } from '../api'
@@ -97,6 +98,7 @@ const draft = ref<StudioAssetDraft>()
 const libraryOpen = ref(false)
 const pickingTarget = ref<'image' | 'ref'>('image')
 const loadingImage = ref(false)
+const downloadingImage = ref(false)
 const collectingAsset = ref(false)
 const suggestingVariantPrompt = ref(false)
 const imageError = ref('')
@@ -217,6 +219,17 @@ const downloadName = computed(() => {
   const name = draft.value?.name.trim() || asset.value?.name || '资产图片'
   return extension ? `${name}.${extension === 'jpeg' ? 'jpg' : extension}` : name
 })
+
+async function handleDownloadImage() {
+  const imageUrl = draft.value?.imageUrl
+  if (!imageUrl || downloadingImage.value) return
+  downloadingImage.value = true
+  try {
+    await downloadMediaUrl(imageUrl, downloadName.value)
+  } finally {
+    downloadingImage.value = false
+  }
+}
 
 const imageTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/bmp']
 let opener: HTMLButtonElement | undefined
@@ -748,8 +761,8 @@ defineExpose({ create, createVariant, edit, close, syncAsset })
           <UiButton variant="outline" size="sm" :loading="loadingImage" @click="fileInput?.click()">
             <template #leading><RefreshCw :size="14" aria-hidden="true" /></template>更换
           </UiButton>
-          <UiButton variant="outline" size="sm" :href="draft.imageUrl" :download="downloadName" target="_blank">
-            <template #leading><Download :size="14" aria-hidden="true" /></template>下载
+          <UiButton variant="outline" size="sm" :loading="downloadingImage" @click="handleDownloadImage">
+            <template v-if="!downloadingImage" #leading><Download :size="14" aria-hidden="true" /></template>下载
           </UiButton>
         </div>
         <UiAlert v-if="lastJobAlert" :tone="lastJobAlert.tone" :title="lastJobAlert.title">

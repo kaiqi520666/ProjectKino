@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { ChevronLeft, ChevronRight, Download, ImageOff, Maximize, Minus, Plus, Scan } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, Download, ImageOff, Loader2, Maximize, Minus, Plus, Scan } from 'lucide-vue-next'
+import { downloadMediaUrl } from '@/lib/media-download'
 import MediaPreviewDialog from './MediaPreviewDialog.vue'
 import UiIconButton from './UiIconButton.vue'
 
@@ -14,6 +15,7 @@ const natural = ref({ width: 0, height: 0 })
 const failed = ref(false)
 const manualScale = ref<number>()
 const index = ref(0)
+const downloading = ref(false)
 const drag = ref<{ id: number; x: number; y: number; left: number; top: number; moved: boolean }>()
 let suppressCloseClick = false
 
@@ -122,6 +124,16 @@ function handleKey(event: KeyboardEvent) {
     move(event.key === 'ArrowLeft' ? -1 : 1)
   }
 }
+
+async function downloadImage() {
+  if (!current.value.src || downloading.value) return
+  downloading.value = true
+  try {
+    await downloadMediaUrl(current.value.src, current.value.title)
+  } finally {
+    downloading.value = false
+  }
+}
 </script>
 
 <template>
@@ -155,9 +167,10 @@ function handleKey(event: KeyboardEvent) {
         <span class="image-preview-divider" aria-hidden="true" />
         <UiIconButton label="适应窗口" :disabled="!ready" :active="ready && manualScale === undefined" @click="setScale()"><Maximize :size="18" aria-hidden="true" /></UiIconButton>
         <UiIconButton label="原始尺寸" :disabled="!ready" :active="ready && manualScale === 1" @click="setScale(1)"><Scan :size="18" aria-hidden="true" /></UiIconButton>
-        <a v-if="ready" class="ui-icon-button" :href="current.src" :download="current.title" aria-label="下载图片" title="下载图片">
-          <Download :size="18" aria-hidden="true" />
-        </a>
+        <UiIconButton v-if="ready" label="下载图片" :disabled="downloading" @click="downloadImage">
+          <Loader2 v-if="downloading" class="image-preview-spin" :size="18" aria-hidden="true" />
+          <Download v-else :size="18" aria-hidden="true" />
+        </UiIconButton>
       </div>
     </template>
   </MediaPreviewDialog>
@@ -188,6 +201,8 @@ function handleKey(event: KeyboardEvent) {
 }
 .image-preview-nav.is-previous { left: 4px; }
 .image-preview-nav.is-next { right: 4px; }
+.image-preview-spin { animation: image-preview-spin 1s linear infinite; }
+@keyframes image-preview-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 @media (max-width: 380px) {
   .image-preview-tools { gap: 1px; }
   .image-preview-tools :deep(.ui-icon-button) { width: 30px; }

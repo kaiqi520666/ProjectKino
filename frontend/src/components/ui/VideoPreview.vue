@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Download, Loader2 } from 'lucide-vue-next'
+import { downloadMediaUrl } from '@/lib/media-download'
 import { ossImageUrl, ossVideoSnapshotUrl } from '@/lib/oss-media'
 import MediaPlayer from './MediaPlayer.vue'
 import MediaPreviewDialog from './MediaPreviewDialog.vue'
@@ -24,26 +25,7 @@ async function downloadVideo() {
   if (!props.src || downloading.value) return
   downloading.value = true
   try {
-    const response = await fetch(props.src)
-    if (!response.ok) throw new Error('download_failed')
-    const blob = await response.blob()
-    const blobUrl = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = blobUrl
-    link.download = downloadFilename.value
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 1000)
-  } catch {
-    const link = document.createElement('a')
-    link.href = props.src
-    link.download = downloadFilename.value
-    link.target = '_blank'
-    link.rel = 'noopener'
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
+    await downloadMediaUrl(props.src, downloadFilename.value)
   } finally {
     downloading.value = false
   }

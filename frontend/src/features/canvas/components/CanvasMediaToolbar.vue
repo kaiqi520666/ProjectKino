@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { Copy, Download, Expand, FolderPlus, Gauge, History, ImageUp, ListMusic, RefreshCw, Scissors } from 'lucide-vue-next'
 import MediaHistoryDialog from '@/components/business/MediaHistoryDialog.vue'
 import type { MediaHistoryItem } from '@/components/business/MediaHistoryDialog.vue'
+import { downloadMediaUrl } from '@/lib/media-download'
 import { useModelCatalogStore } from '@/stores/modelCatalog'
 import { useUiStore } from '@/stores/ui'
 import type { CanvasAsset, CanvasMedia } from '../canvas-model'
@@ -17,6 +18,7 @@ const emit = defineEmits<{ replace: []; cover: []; preview: []; collect: []; res
 const ui = useUiStore()
 const modelCatalog = useModelCatalogStore()
 const historyOpen = ref(false)
+const downloading = ref(false)
 
 const historyKind = computed<'image' | 'video' | null>(() =>
   props.kind === 'image' || props.kind === 'video' ? props.kind : null,
@@ -70,6 +72,16 @@ function downloadText(text: string) {
   link.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
+
+async function handleDownloadMedia() {
+  if (!props.media?.url || downloading.value) return
+  downloading.value = true
+  try {
+    await downloadMediaUrl(props.media.url, props.media.name)
+  } finally {
+    downloading.value = false
+  }
+}
 </script>
 
 <template>
@@ -84,7 +96,7 @@ function downloadText(text: string) {
     <button v-if="media && kind === 'audio'" type="button" @click="emit('audioEdit', 'clip')"><ListMusic :size="15" />提取音频片段</button>
     <button v-if="media && kind === 'audio'" type="button" @click="emit('audioEdit', 'speed')"><Gauge :size="15" />倍速</button>
     <button v-if="media" type="button" @click="emit('replace')"><RefreshCw :size="15" />替换{{ kind === 'image' ? '图片' : kind === 'video' ? '视频' : '音频' }}</button>
-    <a v-if="media" :href="media.url" :download="media.name" aria-label="下载" title="下载"><Download :size="16" /></a>
+    <button v-if="media" type="button" :disabled="downloading" aria-label="下载" title="下载" @click="handleDownloadMedia"><Download :size="16" /></button>
     <button v-else-if="text?.trim()" type="button" title="下载文本" aria-label="下载文本" @click="downloadText(text)"><Download :size="16" /></button>
     <button v-if="kind === 'text'" type="button" title="展开文本" aria-label="展开文本" @click="emit('textEdit')"><Expand :size="16" /></button>
     <button v-if="media && kind !== 'audio'" type="button" :aria-label="kind === 'image' ? '放大预览' : '预览视频'" :title="kind === 'image' ? '放大预览' : '预览视频'" @click="emit('preview')"><Expand :size="16" /></button>
