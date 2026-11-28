@@ -31,10 +31,9 @@ from app.modules.credits.service import (
 from app.modules.jobs.models import Job
 from app.modules.storage.media import (
     detect_image_format,
+    download_and_probe_video,
     download_public_media,
-    download_to_file,
     format_exception_detail,
-    probe_video_duration,
 )
 from app.modules.storage.oss import load_storage
 from app.modules.studio.models import Project, ProjectAsset, StoryboardClip
@@ -292,8 +291,9 @@ async def admin_rescue_job_media(
         try:
             with tempfile.TemporaryDirectory(prefix="framedrama_admin_rescue_") as tmp:
                 local_path = Path(tmp) / f"{job.id}.mp4"
-                await download_to_file(media_url, local_path, http_client=http_client)
-                duration = await probe_video_duration(local_path)
+                _, duration = await download_and_probe_video(
+                    media_url, local_path, http_client=http_client
+                )
                 key = storage.make_key(job.user_id, "videos", f"{job.id}.mp4")
                 await asyncio.to_thread(storage.put_file, key, str(local_path), "video/mp4")
                 public_url = storage.public_url(key)
@@ -356,8 +356,9 @@ async def admin_rescue_job_media(
         try:
             with tempfile.TemporaryDirectory(prefix="framedrama_admin_rescue_") as tmp:
                 local_path = Path(tmp) / f"{job.id}.mp4"
-                await download_to_file(media_url, local_path, http_client=http_client)
-                duration = await probe_video_duration(local_path)
+                _, duration = await download_and_probe_video(
+                    media_url, local_path, http_client=http_client
+                )
                 key = storage.make_key(job.user_id, "videos", f"{job.id}.mp4")
                 await asyncio.to_thread(storage.put_file, key, str(local_path), "video/mp4")
                 public_url = storage.public_url(key)

@@ -37,6 +37,7 @@ from app.modules.media_providers.cangyuan_image import (
 )
 from app.modules.media_providers.cc_video import CcVideoAdapter
 from app.modules.storage.media import (
+    download_and_probe_video,
     download_to_file,
     format_exception_detail,
     probe_video_duration,
@@ -47,6 +48,7 @@ from app.modules.studio.service import (
     append_clip_video_history,
 )
 from app.workers.task_utils import (
+    _get_video_download_semaphore,
     _get_video_semaphore,
 )
 
@@ -67,6 +69,9 @@ async def run_clip_video_job_core(
     enforce_min_interval: bool = True,
     max_wait_seconds: float = 1200.0,
     concurrency_semaphore: asyncio.Semaphore | None = None,
+    download_semaphore: asyncio.Semaphore | None = None,
+    transfer_attempts: int = 4,
+    transfer_retry_delay_seconds: float = 2.0,
     http_client: httpx.AsyncClient | None = None,
 ) -> None:
     """
@@ -74,7 +79,7 @@ async def run_clip_video_job_core(
     - 独立视频并发信号量限流（默认 3 并发），排队阶段不占租约与心跳
     - 租约抢占 + 30s 心跳续约
     - 提交后立即落库 provider_task_id，最小 20s 间隔轮询进度
-    - 下载至临时目录 -> ffprobe 校验 -> 上传阿里云 OSS -> 结算冻结积分
+    - 下载限流槽 -> 下载至临时目录 + ffprobe 闭环校验重试 -> 上传阿里云 OSS -> 结算冻结积分
     - 明确失败退还冻结积分；状态不明/转存异常保留冻结并转 review
     """
     sem = concurrency_semaphore or _get_video_semaphore(getattr(settings, "video_concurrency", 3))
@@ -91,6 +96,9 @@ async def run_clip_video_job_core(
             poll_interval_seconds=poll_interval_seconds,
             enforce_min_interval=enforce_min_interval,
             max_wait_seconds=max_wait_seconds,
+            download_semaphore=download_semaphore,
+            transfer_attempts=transfer_attempts,
+            transfer_retry_delay_seconds=transfer_retry_delay_seconds,
             http_client=http_client,
         )
 
@@ -107,6 +115,9 @@ async def _execute_clip_video_under_slot(
     poll_interval_seconds: float = 20.0,
     enforce_min_interval: bool = True,
     max_wait_seconds: float = 1200.0,
+    download_semaphore: asyncio.Semaphore | None = None,
+    transfer_attempts: int = 4,
+    transfer_retry_delay_seconds: float = 2.0,
     http_client: httpx.AsyncClient | None = None,
 ) -> None:
     claimed = await claim_job_lease(sessions, job_id)
@@ -307,15 +318,25 @@ async def _execute_clip_video_under_slot(
 
         await set_progress(3, "正在校验成片并转存至阿里云 OSS...", 85)
         try:
-            with tempfile.TemporaryDirectory(prefix="framedrama_vid_") as tmp_dir:
-                local_path = Path(tmp_dir) / f"{job.id}.mp4"
-                await file_downloader(result.url, local_path)
-                actual_duration = await duration_prober(
-                    local_path, ffprobe_path=getattr(settings, "ffprobe_path", "ffprobe")
-                )
-                key = storage.make_key(job.user_id, "videos", f"{job.id}.mp4")
-                await asyncio.to_thread(storage.put_file, key, str(local_path), "video/mp4")
-                public_url = storage.public_url(key)
+            transfer_sem = download_semaphore or _get_video_download_semaphore(
+                getattr(settings, "video_download_concurrency", 1)
+            )
+            async with transfer_sem:
+                with tempfile.TemporaryDirectory(prefix="framedrama_vid_") as tmp_dir:
+                    local_path = Path(tmp_dir) / f"{job.id}.mp4"
+                    _, actual_duration = await download_and_probe_video(
+                        result.url,
+                        local_path,
+                        file_downloader=file_downloader,
+                        duration_prober=duration_prober,
+                        ffprobe_path=getattr(settings, "ffprobe_path", "ffprobe"),
+                        http_client=http_client,
+                        attempts=transfer_attempts,
+                        retry_delay_seconds=transfer_retry_delay_seconds,
+                    )
+                    key = storage.make_key(job.user_id, "videos", f"{job.id}.mp4")
+                    await asyncio.to_thread(storage.put_file, key, str(local_path), "video/mp4")
+                    public_url = storage.public_url(key)
         except Exception as transfer_exc:
             async with sessions() as session:
                 db_job = await session.scalar(select(Job).where(Job.id == job_id))
