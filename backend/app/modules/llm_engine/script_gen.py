@@ -81,6 +81,9 @@ _SOFT_BREAK_CHARS = "。！？；!?;…\n"
 _ERA_DYNASTY = re.compile(r"(夏|商|周|秦|汉|三国|晋|南北朝|隋|唐|五代|宋|辽|金|元|明|清|民国)")
 _ERA_YEAR = re.compile(r"\d{3,4}\s*年|\d{1,2}\s*年代")
 _VAGUE_ERA = {"古代", "古装", "架空", "某朝", "未来", "现代", "年代"}
+_HARD_FACT_RE = re.compile(
+    r"[零一二三四五六七八九十百千万0-9]+(?:元|块|万|千|百|米|天|日|号|月|年|小时|分钟|次|批|张|份|个|笔)"
+)
 
 
 def _wrap_long_line(line: str, limit: int = MAX_SOURCE_LINE_CHARS) -> list[str]:
@@ -536,6 +539,20 @@ def verify_beat_sheet(ctx: RunContext[BeatSheetContext], sheet: EpisodeBeatSheet
         duration_err.append(
             f"各场 targetSeconds 总和为 {total_planned} 秒，偏离目标 {target} 秒（建议 {low}–{high} 秒）。"
         )
+    seg_cap = ctx.deps.settings.maxSegmentDuration
+    min_scene_seconds = max(15, round(seg_cap * 0.75))
+    if target >= seg_cap and len(sheet.scenes) > 1:
+        short_scenes = [
+            f"第{scene.index}场({scene.targetSeconds}s)"
+            for scene in sheet.scenes
+            if scene.targetSeconds < min_scene_seconds
+        ]
+        if short_scenes:
+            duration_err.append(
+                f"以下场次时长过短（< {min_scene_seconds} 秒，按当前单段 {seg_cap} 秒切段"
+                f"会产生碎尾或空等补镜）：{'、'.join(short_scenes)}，"
+                f"请将过短碎场合并或充实冲突到至少 {min_scene_seconds} 秒以上。"
+            )
 
     meta = {"episode": plan.number, "retry": ctx.retry}
     if (
@@ -749,6 +766,103 @@ def _recommended_scene_count(target: int) -> dict[str, int]:
     return {"min": low, "max": high}
 
 
+def _clip_ledger_text(text: str, limit: int = 85) -> str:
+    cleaned = " ".join((text or "").split())
+    if len(cleaned) <= limit:
+        return cleaned
+    return cleaned[: max(1, limit - 1)].rstrip() + "…"
+
+
+def build_continuity_ledger(
+    outline: Outline, previous_episodes: Sequence[Episode]
+) -> dict | None:
+    """汇总全部前集的连续性账本：分集脉络、道具最后轨迹、人物最后状态与精确数字事实。"""
+    sorted_eps = sorted(previous_episodes, key=lambda ep: ep.number)
+    if not sorted_eps:
+        return None
+
+    char_names = {c.id: c.name for c in outline.characters}
+    scene_names = {s.id: s.name for s in outline.scenes}
+    prop_names = {p.id: p.name for p in outline.props}
+
+    episode_summaries: list[dict[str, object]] = []
+    prop_trail: dict[str, dict[str, object]] = {}
+    char_last_state: dict[str, dict[str, object]] = {}
+    hard_facts: list[str] = []
+
+    for ep in sorted_eps:
+        episode_summaries.append(
+            {
+                "episode": ep.number,
+                "title": ep.title,
+                "summary": _clip_ledger_text(ep.summary, 90),
+                "cliff": _clip_ledger_text(ep.cliff, 80),
+            }
+        )
+        for scene in ep.scenes:
+            scene_label = scene_names.get(scene.sceneId, scene.sceneId)
+            present_names = [char_names.get(cid, cid) for cid in scene.characters]
+
+            def _beat_text(beat) -> str:
+                if beat.action is not None:
+                    return beat.action.strip()
+                speaker = (
+                    "画外音"
+                    if beat.speaker == "VO"
+                    else char_names.get(beat.speaker or "", beat.speaker or "")
+                )
+                return f"{speaker}：{beat.line or ''}".strip()
+
+            flow_texts = [_beat_text(beat) for beat in scene.flow if _beat_text(beat)]
+            fallback_ctx = flow_texts[-1] if flow_texts else ""
+
+            for pid in scene.props:
+                pname = prop_names.get(pid, pid)
+                matched_ctx = next(
+                    (txt for txt in reversed(flow_texts) if pname in txt),
+                    fallback_ctx,
+                )
+                prop_trail[pid] = {
+                    "propId": pid,
+                    "name": pname,
+                    "lastEpisode": ep.number,
+                    "lastScene": scene_label,
+                    "presentCharacters": present_names,
+                    "lastContext": _clip_ledger_text(matched_ctx, 90),
+                }
+
+            for cid in scene.characters:
+                cname = char_names.get(cid, cid)
+                char_ctx = next(
+                    (
+                        _beat_text(beat)
+                        for beat in reversed(scene.flow)
+                        if beat.speaker == cid or (beat.action and cname in beat.action)
+                    ),
+                    fallback_ctx,
+                )
+                char_last_state[cid] = {
+                    "characterId": cid,
+                    "name": cname,
+                    "lastEpisode": ep.number,
+                    "lastScene": scene_label,
+                    "lastState": _clip_ledger_text(char_ctx, 80),
+                }
+
+            for txt in flow_texts:
+                if _HARD_FACT_RE.search(txt):
+                    fact = _clip_ledger_text(f"第{ep.number}集：{txt}", 80)
+                    if fact not in hard_facts:
+                        hard_facts.append(fact)
+
+    return {
+        "episodeSummaries": episode_summaries,
+        "propTrail": list(prop_trail.values()),
+        "characterLastState": list(char_last_state.values()),
+        "hardFacts": hard_facts[-12:],
+    }
+
+
 def _episode_payload(
     settings: ProjectSettings,
     outline: Outline,
@@ -756,16 +870,20 @@ def _episode_payload(
     source: Source | None,
     previous: Episode | None,
     *,
+    previous_episodes: Sequence[Episode] = (),
     previous_draft: Episode | None = None,
     feedback: str = "",
 ) -> dict:
     target = settings.secondsPerEpisode
     next_plan = next((item for item in outline.episodes if item.number == plan.number + 1), None)
+    prior_list = list(previous_episodes) if previous_episodes else ([previous] if previous else [])
+    ledger = build_continuity_ledger(outline, prior_list)
     payload: dict = {
         "task": "plan_episode_beats",
         "settings": settings.llm_dump(),
         "mode": source.mode if source is not None else "story",
         "episodeSeconds": target,
+        "segmentDurationSeconds": settings.maxSegmentDuration,
         "recommendedSceneCount": _recommended_scene_count(target),
         "continuity": outline.continuity,
         "episode": plan.model_dump(),
@@ -784,6 +902,8 @@ def _episode_payload(
         if source is not None and source.mode == "upload"
         else [],
     }
+    if ledger is not None:
+        payload["continuityLedger"] = ledger
     if previous_draft is not None:
         payload["previousDraft"] = {
             "title": previous_draft.title,
@@ -804,6 +924,7 @@ async def _write_episode_unified(
     plan: EpisodePlan,
     source: Source | None,
     previous: Episode | None,
+    previous_episodes: Sequence[Episode] = (),
     previous_draft: Episode | None = None,
     feedback: str = "",
     usage: RunUsage | None = None,
@@ -821,6 +942,7 @@ async def _write_episode_unified(
         plan,
         source,
         previous,
+        previous_episodes=previous_episodes,
         previous_draft=previous_draft,
         feedback=feedback,
     )
@@ -1074,6 +1196,7 @@ async def write_single_script_episode(
     plan: EpisodePlan,
     source: Source,
     previous: Episode | None = None,
+    previous_episodes: Sequence[Episode] = (),
     feedback: str = "",
     usage: RunUsage | None = None,
     on_progress: ProgressCallback | None = None,
@@ -1096,6 +1219,7 @@ async def write_single_script_episode(
         plan=plan,
         source=source,
         previous=previous,
+        previous_episodes=previous_episodes,
         feedback=feedback.strip(),
         usage=usage,
     )
@@ -1146,6 +1270,7 @@ async def generate_script(
             plan=plan,
             source=source,
             previous=previous,
+            previous_episodes=list(episodes),
             feedback=note,
             usage=usage,
             on_progress=on_progress,
@@ -1188,6 +1313,9 @@ async def regenerate_episode(
         plan=plan,
         source=source,
         previous=previous,
+        previous_episodes=[
+            ep for ep in sorted(script.episodes, key=lambda item: item.number) if ep.number < episode_number
+        ],
         previous_draft=current,
         feedback=note,
         usage=usage,
@@ -1332,6 +1460,7 @@ async def append_episode(
         plan=ext.plan,
         source=source,
         previous=previous,
+        previous_episodes=sorted(script.episodes, key=lambda item: item.number),
         feedback=direction,
         usage=usage,
     )

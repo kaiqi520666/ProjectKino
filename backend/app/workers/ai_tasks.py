@@ -214,6 +214,9 @@ async def _run_script_step_job(
                     plan=next_plan,
                     source=source,
                     previous=previous_ep,
+                    previous_episodes=[
+                        ep for ep in existing_episodes if ep.number < next_plan.number
+                    ],
                     feedback=feedback,
                     usage=run_usage,
                     on_progress=on_progress,

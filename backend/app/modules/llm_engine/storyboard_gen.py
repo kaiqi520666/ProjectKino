@@ -69,6 +69,7 @@ _STATIC_LAYOUT_ACTION_POLLUTION = re.compile(
     r"缓慢移动|快步走|迈步走)"
 )
 _LEGACY_CROSS_CLIP_PREFIX = re.compile(r"^(?:承接|紧接|延续|衔接)上[一段镜场幕][：:，,\s]*")
+_LAZY_FILLER_SHOT_RE = re.compile(r"(?:原地发呆|静止不动|毫无变化|空等几秒|画面定格不动)")
 
 
 def _render_spatial_composition(scene_layout: str, character_positions: list[str]) -> str:
@@ -137,6 +138,7 @@ class Cut:
     beats: tuple[Beat, ...]
     seconds: float
     beat_range: tuple[int, int]
+    visual_beat: str = ""
 
 
 @dataclass(frozen=True)
@@ -159,6 +161,7 @@ class DesignContext:
     required_speakers: dict[int, tuple[str, ...]] = field(default_factory=dict)
     variants_by_parent: dict[str, tuple[str, ...]] = field(default_factory=dict)
     world: World | None = None
+    visual_cut_indices: dict[int, frozenset[int]] = field(default_factory=dict)
 
 
 def _clip_text(text: str, limit: int = 100) -> str:
@@ -509,6 +512,15 @@ def verify_designs(ctx: RunContext[DesignContext], design: StoryboardDesign) -> 
                         f"（{ctx.deps.world.era}）的时代外物件「{'、'.join(taboos)}」，请改写。",
                         meta,
                     )
+            if cut.index in ctx.deps.visual_cut_indices.get(segment.id, ()):
+                bad_filler = _LAZY_FILLER_SHOT_RE.search(cut.shot)
+                if len(cut.shot.strip()) < 10 or bad_filler:
+                    _retry(
+                        f"第 {segment.id} 段镜头 {cut.index} 是满时长电影视觉补镜，画面不能敷衍"
+                        f"（当前过短或含「{bad_filler.group(0) if bad_filler else ''}」），"
+                        "请写出具体的环境细节、关键道具特写或人物微反应。",
+                        meta,
+                    )
             cut.shot = normalize_zh_punctuation(cut.shot)
             cut.framePrompt = normalize_zh_punctuation(cut.framePrompt)
     record_gate("plan-storyboard", True, meta=meta)
@@ -543,15 +555,144 @@ def split_cuts(numbered: list[tuple[Beat, int]]) -> tuple[Cut, ...]:
     )
 
 
+def _pad_cuts_to_cap(cuts: tuple[Cut, ...], cap: int) -> tuple[Cut, ...]:
+    """当单段节拍不足 cap 时，按电影叙事节奏插入 3–4.5s 无台词视觉补镜以配满完整生成时长。"""
+    items = list(cuts)
+    if not items or cap <= 0:
+        return cuts
+
+    real_total = sum(c.seconds for c in items)
+    deficit = cap - real_total
+    max_cuts = 5 if cap <= 15 else 9
+    pad_count = 0
+
+    while deficit > 2.5 and len(items) < max_cuts:
+        pad_sec = round(min(4.5, max(3.0, deficit)), 1)
+        if pad_count == 0:
+            items.append(
+                Cut(
+                    index=0,
+                    beats=(),
+                    seconds=pad_sec,
+                    beat_range=items[-1].beat_range,
+                    visual_beat=(
+                        "无台词视觉补镜（情绪反应与悬念余韵）：承接前一镜动作或对白，"
+                        "给主体反应特写、关键道具细节或环境余韵定格，严禁原地发呆。"
+                    ),
+                )
+            )
+        elif pad_count == 1:
+            items.insert(
+                0,
+                Cut(
+                    index=0,
+                    beats=(),
+                    seconds=pad_sec,
+                    beat_range=items[0].beat_range,
+                    visual_beat=(
+                        "无台词视觉补镜（开场环境建立）：先交代场景空间格局、主光方向"
+                        "或主体入镜前的环境/道具细节，再自然切入后续动作。"
+                    ),
+                ),
+            )
+        else:
+            mid = len(items) // 2
+            anchor = items[max(0, mid - 1)].beat_range
+            items.insert(
+                mid,
+                Cut(
+                    index=0,
+                    beats=(),
+                    seconds=pad_sec,
+                    beat_range=anchor,
+                    visual_beat=(
+                        "无台词视觉补镜（反应与细节切镜）：插入在场人物反应特写"
+                        "或关键道具细节以延展戏剧张力，严禁重复相邻镜头画面。"
+                    ),
+                ),
+            )
+        deficit -= pad_sec
+        pad_count += 1
+
+    return tuple(
+        Cut(
+            index=idx,
+            beats=c.beats,
+            seconds=c.seconds,
+            beat_range=c.beat_range,
+            visual_beat=c.visual_beat,
+        )
+        for idx, c in enumerate(items, 1)
+    )
+
+
+def _partition_scene_beats(
+    numbered: list[tuple[Beat, int]], cap: int
+) -> list[list[tuple[Beat, int]]]:
+    """用动态规划把一场戏的节拍均衡切分为尽量接近 cap 的段，避免产生 6–8 秒碎尾段。"""
+    n = len(numbered)
+    if n == 0:
+        return []
+    durations = [beat_seconds(beat) for beat, _ in numbered]
+    total = sum(durations)
+    max_chunk = cap * 1.15
+    if n == 1 or total <= max_chunk:
+        return [numbered]
+
+    k = max(2, round(total / (cap * 0.92)))
+    if total / k > max_chunk:
+        k += 1
+    k = min(k, n)
+    if k <= 1:
+        return [numbered]
+
+    prefix = [0.0]
+    for dur in durations:
+        prefix.append(prefix[-1] + dur)
+
+    target_avg = total / k
+    inf = float("inf")
+    dp: list[list[tuple[float, int]]] = [[(inf, -1)] * (n + 1) for _ in range(k + 1)]
+
+    for i in range(1, n + 1):
+        seg_dur = prefix[i]
+        penalty = ((seg_dur - max_chunk) ** 2) * 50.0 if seg_dur > max_chunk else 0.0
+        dp[1][i] = ((seg_dur - target_avg) ** 2 + penalty, 0)
+
+    for parts in range(2, k + 1):
+        for i in range(parts, n - (k - parts) + 1):
+            best_cost = inf
+            best_j = -1
+            for j in range(parts - 1, i):
+                prev_cost = dp[parts - 1][j][0]
+                if prev_cost == inf:
+                    continue
+                seg_dur = prefix[i] - prefix[j]
+                penalty = ((seg_dur - max_chunk) ** 2) * 50.0 if seg_dur > max_chunk else 0.0
+                cost = prev_cost + (seg_dur - target_avg) ** 2 + penalty
+                if cost < best_cost:
+                    best_cost = cost
+                    best_j = j
+            dp[parts][i] = (best_cost, best_j)
+
+    bounds: list[tuple[int, int]] = []
+    cur = n
+    for parts in range(k, 0, -1):
+        prev_idx = dp[parts][cur][1]
+        bounds.append((prev_idx, cur))
+        cur = prev_idx
+    bounds.reverse()
+    return [numbered[start:end] for start, end in bounds]
+
+
 def _segment(scene: Scene, numbered: list[tuple[Beat, int]], index: int, cap: int) -> Segment:
-    cuts = split_cuts(numbered)
-    precise = sum(cut.seconds for cut in cuts)
-    seconds = min(cap, max(1, round(precise)))
+    raw_cuts = split_cuts(numbered)
+    cuts = _pad_cuts_to_cap(raw_cuts, cap)
     return Segment(
         index=index,
         scene=scene,
         cuts=cuts,
-        seconds=seconds,
+        seconds=cap,
         beat_range=(numbered[0][1], numbered[-1][1]),
     )
 
@@ -560,18 +701,12 @@ def split_episode(episode: Episode, cap: int) -> list[Segment]:
     segments: list[Segment] = []
     number = 0
     for scene in episode.scenes:
-        current: list[tuple[Beat, int]] = []
-        total = 0.0
+        numbered: list[tuple[Beat, int]] = []
         for beat in scene.flow:
             number += 1
-            seconds = beat_seconds(beat)
-            if current and total + seconds > cap:
-                segments.append(_segment(scene, current, len(segments) + 1, cap))
-                current, total = [], 0.0
-            current.append((beat, number))
-            total += seconds
-        if current:
-            segments.append(_segment(scene, current, len(segments) + 1, cap))
+            numbered.append((beat, number))
+        for chunk in _partition_scene_beats(numbered, cap):
+            segments.append(_segment(scene, chunk, len(segments) + 1, cap))
     return segments
 
 
@@ -756,13 +891,18 @@ async def write_designs(
         batch_segments_payload: list[dict] = []
         batch_available: dict[int, frozenset[str]] = {}
         batch_required_speakers: dict[int, tuple[str, ...]] = {}
+        batch_visual_cut_indices: dict[int, frozenset[int]] = {}
         batch_allowed_union: set[str] = set()
         for segment in batch:
             seg_assets, seg_allowed = build_segment_asset_options(segment)
             batch_available[segment.index] = seg_allowed
             batch_allowed_union.update(seg_allowed)
             speakers: list[str] = []
+            visual_indices: list[int] = []
+            cuts_payload: list[dict] = []
             for cut in segment.cuts:
+                if cut.visual_beat:
+                    visual_indices.append(cut.index)
                 for beat in cut.beats:
                     if (
                         beat.line is not None
@@ -771,23 +911,27 @@ async def write_designs(
                         and beat.speaker not in speakers
                     ):
                         speakers.append(beat.speaker)
+                cut_dict: dict = {
+                    "index": cut.index,
+                    "seconds": cut.seconds,
+                    "beats": [_beat_payload(beat, names) for beat in cut.beats],
+                }
+                if cut.visual_beat:
+                    cut_dict["visualBeat"] = cut.visual_beat
+                cuts_payload.append(cut_dict)
             batch_required_speakers[segment.index] = tuple(speakers)
+            if visual_indices:
+                batch_visual_cut_indices[segment.index] = frozenset(visual_indices)
             seg_payload: dict = {
                 "id": segment.index,
                 "sceneId": segment.scene.sceneId,
                 "durationSeconds": segment.seconds,
                 "scene": scene_names.get(segment.scene.sceneId, segment.scene.sceneId),
                 "characters": [names.get(c, c) for c in segment.scene.characters],
+                "activeSpeakers": [names.get(s, s) for s in speakers],
                 "props": [prop_names.get(p, p) for p in segment.scene.props],
                 "assets": seg_assets,
-                "cuts": [
-                    {
-                        "index": cut.index,
-                        "seconds": cut.seconds,
-                        "beats": [_beat_payload(beat, names) for beat in cut.beats],
-                    }
-                    for cut in segment.cuts
-                ],
+                "cuts": cuts_payload,
             }
             if segment.scene.lighting and segment.scene.lighting.strip():
                 seg_payload["lighting"] = segment.scene.lighting.strip()
@@ -858,6 +1002,7 @@ async def write_designs(
                 required_speakers=batch_required_speakers,
                 variants_by_parent=variants_ids_by_parent,
                 world=script.outline.world,
+                visual_cut_indices=batch_visual_cut_indices,
             ),
             message_history=history or None,
             usage=usage,

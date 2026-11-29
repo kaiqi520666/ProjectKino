@@ -223,6 +223,7 @@ async def test_script_step_chain_advances_outline_then_each_episode_and_accumula
         plan,
         source,
         previous=None,
+        previous_episodes=(),
         feedback="",
         usage=None,
         on_progress=None,
@@ -230,6 +231,7 @@ async def test_script_step_chain_advances_outline_then_each_episode_and_accumula
         observed_active_sessions_during_llm.append(db.active_sessions)
         if plan.number == 2:
             assert previous is not None and previous.number == 1
+            assert [ep.number for ep in previous_episodes] == [1]
         if usage is not None:
             usage.input_tokens += 200
             usage.output_tokens += 120

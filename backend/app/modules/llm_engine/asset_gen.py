@@ -1,7 +1,7 @@
 import asyncio
 import re
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from pydantic import Field
 from pydantic_ai import Agent, ModelRetry, PromptedOutput, RunContext, RunUsage
@@ -25,6 +25,7 @@ _PROP_SCALE = re.compile(
     r"(手持级|桌面级|家具级|尺度|掌心|单手可握|手掌大小|桌面大小|handheld|tabletop|furniture scale)",
     re.IGNORECASE,
 )
+_SILENT_CHARACTER_RE = re.compile(r"(?:聋哑|哑巴|失语|无台词|无对白|不会说话|不能说话)")
 
 CHARACTER_SHEET_TEMPLATE = (
     "角色三视图设定图，横版构图，纯白无缝背景，影棚柔光均匀照明。"
@@ -86,6 +87,7 @@ class DesignContext:
     kind: AssetKind
     expected: tuple[str, ...]
     forbidden: tuple[str, ...]
+    silent_ids: frozenset[str] = field(default_factory=frozenset)
 
 
 class VariantDesign(Record):
@@ -251,7 +253,11 @@ def verify_designs(ctx: RunContext[DesignContext], batch: DesignBatch) -> Design
         voice = design.voice.strip()
         if ctx.deps.kind == "character":
             if not voice:
-                fail(f"角色 {design.id} 缺少 voice：请写一条静态音色，描述这把嗓子本身。")
+                if design.id in ctx.deps.silent_ids:
+                    design.voice = "无对白（无声/手语角色，仅呼吸与情绪气声）"
+                    voice = design.voice
+                else:
+                    fail(f"角色 {design.id} 缺少 voice：请写一条静态音色，描述这把嗓子本身。")
             if len(voice) > 160:
                 fail(f"角色 {design.id} 的 voice 超过 160 字，请压缩成参数串。")
         elif voice:
@@ -348,7 +354,16 @@ async def design_kind(
                         ],
                     }
                 ),
-                deps=DesignContext(kind, tuple(item.id for item in chunk), forbidden_names),
+                deps=DesignContext(
+                    kind,
+                    tuple(item.id for item in chunk),
+                    forbidden_names,
+                    silent_ids=frozenset(
+                        item.id
+                        for item in chunk
+                        if kind == "character" and _SILENT_CHARACTER_RE.search(item.profile)
+                    ),
+                ),
                 usage=usage,
                 usage_limits=SHARED_USAGE_LIMITS,
             )

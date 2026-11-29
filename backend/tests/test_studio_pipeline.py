@@ -2262,4 +2262,264 @@ async def test_storyboard_auto_repairs_and_preserves_batch_history_and_variants(
     assert "挑亮桌角煤油灯，侧目看向粗布短褂青年" in first_clip.prompt
 
 
+@pytest.mark.asyncio
+async def test_asset_gen_allows_silent_character_without_inventing_voice():
+    silent_item = InventoryItem(
+        id="C04",
+        kind="character",
+        name="张桂芬",
+        profile="女，58岁；聋哑老母亲，无台词；说话方式：只用手势和眼神表达",
+        episodes=(2, 3),
+        clues=("第2集：张桂芬把硬纸牌举过头顶",),
+    )
+    attempts = 0
+
+    def char_responder(_messages, _info):
+        nonlocal attempts
+        attempts += 1
+        return ModelResponse(
+            parts=[
+                TextPart(
+                    json.dumps(
+                        {
+                            "assets": [
+                                {
+                                    "id": "C04",
+                                    "description": "58岁聋哑老母亲，花白发髻，旧棉袄",
+                                    "prompt": "五十八岁女性，花白盘发，洗旧深青棉袄",
+                                    "voice": "",
+                                    "variants": [],
+                                }
+                            ]
+                        },
+                        ensure_ascii=False,
+                    )
+                )
+            ]
+        )
+
+    designs = await design_kind(
+        FunctionModel(char_responder),
+        "character",
+        [silent_item],
+        {"visualStyle": "live-action"},
+        ["张桂芬"],
+    )
+    assert attempts == 1
+    assert "无对白" in designs["C04"].voice
+
+
+@pytest.mark.asyncio
+async def test_continuity_ledger_tracks_prop_trail_and_hard_facts_across_episodes():
+    from app.modules.llm_engine.script_gen import build_continuity_ledger
+
+    outline = Outline.model_validate(_valid_outline(count=3))
+    ep1 = SchemaEpisode.model_validate(
+        {
+            "number": 1,
+            "title": "第1集",
+            "summary": "周秀兰捡到领料单。",
+            "hook": "摸到纸条。",
+            "cliff": "被赶出车间。",
+            "hookBeat": [1, 1],
+            "scenes": [
+                {
+                    "sceneId": "S01",
+                    "lighting": "日光灯",
+                    "characters": ["C01"],
+                    "props": ["P01"],
+                    "flow": [
+                        {"action": "周秀兰把木质晾衣杆藏进门后。"},
+                        {"speaker": "C01", "line": "三笔差价一万四千六，一分不能少。"},
+                    ],
+                }
+            ],
+            "targetSeconds": 120,
+            "seconds": 10.3,
+            "script": "第1集正文",
+        }
+    )
+    ledger = build_continuity_ledger(outline, [ep1])
+    assert ledger is not None
+    assert len(ledger["episodeSummaries"]) == 1
+    assert ledger["propTrail"][0]["propId"] == "P01"
+    assert ledger["propTrail"][0]["lastEpisode"] == 1
+    assert ledger["propTrail"][0]["presentCharacters"] == ["林晚"]
+    assert any("一万四千六" in fact for fact in ledger["hardFacts"])
+
+    captured_beat_payloads: list[dict] = []
+
+    def multi_ep_responder(messages, _info):
+        data = _last_user_json(messages)
+        task = data.get("task")
+        if task == "plan_episode_beats":
+            captured_beat_payloads.append(data)
+            return ModelResponse(
+                parts=[TextPart(json.dumps(_valid_beat_sheet(int(data["episode"]["number"]), 120)))]
+            )
+        if task == "write_scene_group":
+            return ModelResponse(
+                parts=[
+                    TextPart(
+                        json.dumps(
+                            _valid_scene_group(
+                                int(data["groupTargetSeconds"]),
+                                include_hook=(data["groupIndex"] == 1),
+                            ),
+                            ensure_ascii=False,
+                        )
+                    )
+                ]
+            )
+        return ModelResponse(parts=[TextPart(json.dumps(_valid_outline(2), ensure_ascii=False))])
+
+    await generate_script(
+        FunctionModel(multi_ep_responder),
+        ProjectSettings(
+            name="账本透传测试",
+            ratio="16:9",
+            visualStyle="live-action",
+            episodeCount=2,
+            secondsPerEpisode=120,
+            maxSegmentDuration=30,
+        ),
+        Source.from_text("story", "测试连续性账本。"),
+    )
+    assert len(captured_beat_payloads) == 2
+    assert captured_beat_payloads[0]["segmentDurationSeconds"] == 30
+    assert "continuityLedger" not in captured_beat_payloads[0]
+    assert "continuityLedger" in captured_beat_payloads[1]
+    assert captured_beat_payloads[1]["continuityLedger"]["episodeSummaries"][0]["episode"] == 1
+
+
+@pytest.mark.asyncio
+async def test_split_episode_packs_full_cap_15s_and_30s_and_rejects_lazy_filler():
+    from app.modules.llm_engine.storyboard_gen import split_episode
+
+    outline_dict = _valid_outline(count=1)
+    script_15 = await generate_script(
+        FunctionModel(_script_responder(count=1)),
+        ProjectSettings(
+            name="15秒满格测试",
+            ratio="16:9",
+            visualStyle="live-action",
+            episodeCount=1,
+            secondsPerEpisode=120,
+            maxSegmentDuration=15,
+        ),
+        Source.from_text("story", "半夜敲墙声。"),
+    )
+    segs_15 = split_episode(script_15.episodes[0], 15)
+    assert all(seg.seconds == 15 for seg in segs_15)
+    assert all(len(seg.cuts) <= 5 for seg in segs_15)
+
+    segs_30 = split_episode(script_15.episodes[0], 30)
+    assert all(seg.seconds == 30 for seg in segs_30)
+    assert all(len(seg.cuts) <= 9 for seg in segs_30)
+
+    # 极短一场（~8.3s）在 15s 档下必须自动插视觉补镜配满 15s，且禁止补镜写「原地发呆」
+    short_ep = SchemaEpisode.model_validate(
+        {
+            "number": 1,
+            "title": "短场补镜",
+            "summary": "短暂对峙。",
+            "hook": "敲墙。",
+            "cliff": "门开了。",
+            "hookBeat": [1, 1],
+            "scenes": [
+                {
+                    "sceneId": "S01",
+                    "lighting": "昏黄台灯",
+                    "characters": ["C01"],
+                    "props": ["P01"],
+                    "flow": [
+                        {"action": "年轻女性缓缓举起木质晾衣杆对准墙壁。"},
+                        {"speaker": "C01", "delivery": "压低声音", "line": "隔壁到底是谁？"},
+                    ],
+                }
+            ],
+            "targetSeconds": 15,
+            "seconds": 4.3,
+            "script": "短场正文",
+        }
+    )
+    padded_segs = split_episode(short_ep, 15)
+    assert len(padded_segs) == 1
+    assert padded_segs[0].seconds == 15
+    assert any(cut.visual_beat for cut in padded_segs[0].cuts)
+
+    assets = _make_sample_assets(script_15.settings)
+    short_script = ScriptResult(
+        settings=ProjectSettings(
+            name="短场防呆门控",
+            ratio="16:9",
+            visualStyle="live-action",
+            episodeCount=1,
+            secondsPerEpisode=15,
+            maxSegmentDuration=15,
+        ),
+        outline=Outline.model_validate(outline_dict),
+        episodes=[short_ep],
+    )
+    sb_attempts = 0
+
+    def lazy_filler_responder(messages, _info):
+        nonlocal sb_attempts
+        sb_attempts += 1
+        data = _last_user_json(messages)
+        seg = data["segments"][0]
+        cuts_out = []
+        for cut in seg["cuts"]:
+            is_pad = bool(cut.get("visualBeat"))
+            shot_text = (
+                "年轻女性站在原地发呆。"
+                if (is_pad and sb_attempts == 1)
+                else "暖黄台灯光下，木杆尖端在墙皮阴影里轻轻一顿，墙灰簌簌落下一粒。"
+            )
+            cuts_out.append(
+                {
+                    "index": cut["index"],
+                    "shotSize": "近景",
+                    "camera": "固定镜头",
+                    "lens": "50mm",
+                    "cameraPosition": "平视",
+                    "composition": "三分法",
+                    "shot": shot_text,
+                    "eyeline": "墙面",
+                    "focus": "木杆与墙面",
+                    "stability": "稳定",
+                    "framePrompt": "电影写实近景，昏黄灯光下木杆指墙。",
+                }
+            )
+        return ModelResponse(
+            parts=[
+                TextPart(
+                    json.dumps(
+                        {
+                            "segments": [
+                                {
+                                    "id": seg["id"],
+                                    "references": ["S01", "C01"],
+                                    "sceneLayout": "老卧室，床在左侧，墙面在右侧，台灯偏左照亮墙角",
+                                    "characterPositions": ["林晚：站在床尾偏左，面朝右侧墙面"],
+                                    "soundscape": "深夜微风",
+                                    "music": "",
+                                    "cuts": cuts_out,
+                                }
+                            ]
+                        },
+                        ensure_ascii=False,
+                    )
+                )
+            ]
+        )
+
+    board = await storyboard(FunctionModel(lazy_filler_responder), short_script, assets, only_episode=1)
+    assert sb_attempts == 2
+    clip = board.episodes[0].clips[0]
+    assert clip.durationSeconds == 15
+    assert "15s】" in clip.prompt
+
+
+
 
