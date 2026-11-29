@@ -206,7 +206,14 @@ def inventory(script: ScriptResult) -> list[InventoryItem]:
         asset_clues = _sample_clues_round_robin(clues.get(asset_id, {}))
         if asset_id.startswith("C"):
             card = characters[asset_id]
-            profile = f"{card.role}；说话方式：{card.voice}" if card.voice else card.role
+            demo_parts: list[str] = []
+            if card.gender != "未知":
+                demo_parts.append(card.gender)
+            if card.age.strip():
+                demo_parts.append(card.age.strip())
+            demo_prefix = f"{'，'.join(demo_parts)}；" if demo_parts else ""
+            base_profile = f"{demo_prefix}{card.role}"
+            profile = f"{base_profile}；说话方式：{card.voice}" if card.voice else base_profile
             return InventoryItem(card.id, "character", card.name, profile, numbers, tuple(asset_clues))
         if asset_id.startswith("S"):
             card = scenes[asset_id]

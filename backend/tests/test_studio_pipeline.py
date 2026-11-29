@@ -366,8 +366,7 @@ async def test_append_assets_and_storyboard_pipeline_works_with_shared_usage():
     assert next(a for a in assets.assets if a.id == "C01").episodeNumbers == [1, 2]
 
     def sb_respond(messages, _info):
-        user = next(p for m in messages for p in m.parts if isinstance(p, UserPromptPart))
-        data = json.loads(user.content)
+        data = _last_user_json(messages)
         segs = []
         for seg in data["segments"]:
             segs.append(
@@ -514,8 +513,7 @@ async def test_analyze_assets_auto_variants_and_storyboard_variant_binding():
 
     def sb_respond_variants(messages, _info):
         nonlocal batch1_calls
-        user = next(p for m in messages for p in m.parts if isinstance(p, UserPromptPart))
-        data = json.loads(user.content)
+        data = _last_user_json(messages)
         is_first_batch = data["segments"][0]["id"] == 1
         if is_first_batch:
             batch1_calls += 1
@@ -660,8 +658,7 @@ async def test_storyboard_passes_director_feedback():
     captured_feedback: list[str] = []
 
     def sb_respond(messages, _info):
-        user = next(p for m in messages for p in m.parts if isinstance(p, UserPromptPart))
-        data = json.loads(user.content)
+        data = _last_user_json(messages)
         captured_feedback.append(data.get("directorFeedback", ""))
         segs = [
             {
@@ -1410,8 +1407,7 @@ async def test_storyboard_rejects_cross_clip_and_action_pollution_and_passes_sce
 
     def sb_respond(messages, _info):
         nonlocal batch1_attempts
-        user = next(p for m in messages for p in m.parts if isinstance(p, UserPromptPart))
-        data = json.loads(user.content)
+        data = _last_user_json(messages)
         is_first_batch = data["segments"][0]["id"] == 1
         if is_first_batch:
             batch1_attempts += 1
@@ -1675,5 +1671,595 @@ def test_60s_episode_budget_and_scene_count():
     assert budget["minSeconds"] == 51.0
     assert budget["maxSeconds"] == 69.0
     assert _recommended_scene_count(60) == {"min": 1, "max": 2}
+
+
+def test_text_quality_punctuation_world_taboos_and_cliches():
+    from app.modules.llm_engine.schema import World
+    from app.modules.llm_engine.text_quality import (
+        detect_ai_cliches,
+        detect_world_taboos,
+        normalize_zh_punctuation,
+    )
+    from app.modules.llm_engine.timing import line_chars
+
+    raw = "你先别急,把这1,000块收好;我@[图片1]等会过来?没问题!"
+    normalized = normalize_zh_punctuation(raw)
+    assert normalized == "你先别急，把这1,000块收好；我@[图片1]等会过来？没问题！"
+    assert line_chars(normalized) == line_chars(raw)
+
+    hist_world = World(
+        kind="historical",
+        era="1942 年，民国东北山村",
+        baseline="土坯房、煤油灯；无电灯、无塑料、无手电筒",
+    )
+    assert detect_world_taboos("他掏出手机拍下一张二维码。", hist_world) == ["手机", "二维码"]
+    assert detect_world_taboos("屋里没有电灯，只点着一盏煤油灯。", hist_world) == []
+    assert detect_world_taboos("墙角摆着一支手电筒。", hist_world) == ["手电筒"]
+
+    retro_world = World(
+        kind="modern",
+        era="1995 年夏天，南方纺织厂",
+        baseline="老厂房、绿皮火车、BP机；无智能手机",
+    )
+    assert "微信" in detect_world_taboos("她低头刷着微信朋友圈。", retro_world)
+    assert detect_ai_cliches("话音落下，空气仿佛凝固，他嘴角勾起一抹冷笑。") == [
+        "空气仿佛凝固",
+        "嘴角勾起一抹",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_character_gender_age_flows_to_assets_and_storyboard_appearance_without_variants():
+    outline_dict = _valid_outline(count=1)
+    outline_dict["characters"] = [
+        {
+            "id": "C01",
+            "name": "林晚",
+            "role": "主角，独居女程序员",
+            "gender": "女",
+            "age": "26岁",
+            "voice": "冷静短句",
+        }
+    ]
+    def gender_script_responder(messages, _info):
+        data = _last_user_json(messages)
+        task = data.get("task")
+        if task == "plan_episode_beats":
+            body = _valid_beat_sheet(int(data["episode"]["number"]), int(data["episodeSeconds"]))
+        elif task == "write_scene_group":
+            body = _valid_scene_group(
+                int(data["groupTargetSeconds"]), include_hook=(data["groupIndex"] == 1)
+            )
+        else:
+            body = outline_dict
+        return ModelResponse(parts=[TextPart(json.dumps(body, ensure_ascii=False))])
+
+    script = await generate_script(
+        FunctionModel(gender_script_responder),
+        ProjectSettings(
+            name="性别年龄透传测试",
+            ratio="16:9",
+            visualStyle="live-action",
+            episodeCount=1,
+            maxSegmentDuration=15,
+        ),
+        Source.from_text("story", "半夜敲墙声。"),
+    )
+
+    items = inventory(script)
+    char_item = next(item for item in items if item.id == "C01")
+    assert char_item.profile.startswith("女，26岁；主角")
+
+    assets = AssetResult(
+        settings=script.settings,
+        assets=[
+            Asset(
+                id="C01",
+                kind="character",
+                name="林晚",
+                description="二十六岁年轻女性，黑长直马尾，深灰针织开衫",
+                prompt="二十六岁女性",
+                episodeNumbers=[1],
+                voice="二十六岁女性；清冷女中音",
+            ),
+            Asset(
+                id="S01",
+                kind="scene",
+                name="302室卧室",
+                description="老式居民楼次卧，木门斑驳，暖黄台灯",
+                prompt="无人空景，老卧室",
+                episodeNumbers=[1],
+            ),
+            Asset(
+                id="P01",
+                kind="prop",
+                name="木质晾衣杆",
+                description="旧竹木长杆",
+                prompt="纯白背景，无手，手持级尺度，木杆",
+                episodeNumbers=[1],
+            ),
+        ],
+    )
+
+    seen_c01_entries: list[dict] = []
+
+    def sb_respond(messages, _info):
+        data = _last_user_json(messages)
+        for seg in data["segments"]:
+            for asset in seg["assets"]:
+                if asset["id"] == "C01":
+                    seen_c01_entries.append(asset)
+        segs = [
+            {
+                "id": seg["id"],
+                "references": ["S01", "C01"],
+                "sceneLayout": "深夜卧室，床铺在左侧，老旧墙面在右侧，冷色月光从左侧窗斜入",
+                "characterPositions": ["林晚：站在床边偏左，面朝右侧墙壁"],
+                "soundscape": "深夜微风",
+                "music": "",
+                "cuts": [
+                    {
+                        "index": cut["index"],
+                        "shotSize": "中景",
+                        "camera": "固定镜头",
+                        "lens": "35mm",
+                        "cameraPosition": "平视",
+                        "composition": "三分法",
+                        "shot": "二十六岁年轻女性穿深灰针织开衫站在床边侧听墙声。",
+                        "eyeline": "右侧墙面",
+                        "focus": "女性侧脸",
+                        "stability": "稳定",
+                        "framePrompt": "电影写实中景，深夜卧室，年轻女性侧耳听墙。",
+                    }
+                    for cut in seg["cuts"]
+                ],
+            }
+            for seg in data["segments"]
+        ]
+        return ModelResponse(parts=[TextPart(json.dumps({"segments": segs}, ensure_ascii=False))])
+
+    await storyboard(FunctionModel(sb_respond), script, assets, only_episode=1)
+    assert seen_c01_entries
+    assert seen_c01_entries[0]["gender"] == "女"
+    assert seen_c01_entries[0]["age"] == "26岁"
+    assert "二十六岁年轻女性" in seen_c01_entries[0]["description"]
+
+
+@pytest.mark.asyncio
+async def test_script_rejects_world_taboo_and_normalizes_punctuation_and_checks_outline_scene_bloat():
+    hist_outline = {
+        "continuity": "1942 年山村线索连续。",
+        "world": {
+            "kind": "historical",
+            "era": "1942 年，民国东北山村",
+            "baseline": "土坯房、松木梁、煤油灯；无电灯、无塑料",
+        },
+        "characters": [
+            {
+                "id": "C01",
+                "name": "陈九河",
+                "role": "主角",
+                "gender": "男",
+                "age": "45岁",
+                "voice": "沙哑短句",
+            }
+        ],
+        "scenes": [
+            {"id": "S01", "name": "老屋堂屋", "kind": "内景", "time": "夜", "note": "煤油灯"},
+            {"id": "S02", "name": "土路村口", "kind": "外景", "time": "夜", "note": "风雪"},
+            {"id": "S03", "name": "后院柴房", "kind": "内景", "time": "夜", "note": "柴堆"},
+            {"id": "S04", "name": "井台旁", "kind": "外景", "time": "夜", "note": "青石井"},
+            {"id": "S05", "name": "村西磨坊", "kind": "内景", "time": "夜", "note": "石磨"},
+            {"id": "S06", "name": "废置土地庙", "kind": "内景", "time": "夜", "note": "破神龛"},
+        ],
+        "props": [{"id": "P01", "name": "铜铃", "role": "信物"}],
+        "episodes": [
+            {
+                "number": 1,
+                "title": "第1集",
+                "summary": "夜探。",
+                "hook": "铜铃响。",
+                "suspense": "谁在敲门？",
+                "ending": "推开木门。",
+                "characterIds": ["C01"],
+                "sceneIds": ["S01"],
+                "propIds": ["P01"],
+            },
+            {
+                "number": 2,
+                "title": "第2集",
+                "summary": "追查。",
+                "hook": "雪地脚印。",
+                "suspense": "脚印断在墙根。",
+                "ending": "灯芯爆花。",
+                "characterIds": ["C01"],
+                "sceneIds": ["S01"],
+                "propIds": ["P01"],
+            },
+            {
+                "number": 3,
+                "title": "第3集",
+                "summary": "对峙。",
+                "hook": "井绳突然崩断。",
+                "suspense": "水底有人影。",
+                "ending": "铜铃落井。",
+                "characterIds": ["C01"],
+                "sceneIds": ["S01"],
+                "propIds": ["P01"],
+            },
+        ],
+    }
+
+    settings3 = ProjectSettings(
+        name="场景冗余测试",
+        ratio="16:9",
+        visualStyle="live-action",
+        episodeCount=3,
+        secondsPerEpisode=120,
+        maxSegmentDuration=15,
+    )
+    outline_attempts = 0
+
+    def outline_only_responder(messages, _info):
+        nonlocal outline_attempts
+        data = _last_user_json(messages)
+        if data.get("task") == "plan_episode_beats":
+            return ModelResponse(parts=[TextPart(json.dumps(_valid_beat_sheet(1, 120), ensure_ascii=False))])
+        if data.get("task") == "write_scene_group":
+            ep = _valid_episode(1)
+            return ModelResponse(
+                parts=[
+                    TextPart(
+                        json.dumps({"scenes": ep["scenes"], "hookBeat": [1, 1]}, ensure_ascii=False)
+                    )
+                ]
+            )
+        outline_attempts += 1
+        payload = json.loads(json.dumps(hist_outline))
+        if outline_attempts >= 2:
+            payload["scenes"] = [payload["scenes"][0]]
+        return ModelResponse(parts=[TextPart(json.dumps(payload, ensure_ascii=False))])
+
+    from app.modules.llm_engine.script_gen import plan_script_outline
+
+    cleaned_outline = await plan_script_outline(
+        FunctionModel(outline_only_responder),
+        settings3,
+        Source.from_text("story", "民国东北山村三集悬疑故事。"),
+    )
+    assert outline_attempts == 2
+    assert len(cleaned_outline.scenes) == 1
+
+    # 单集时代禁词拦截 + finalize 中文标点归一化
+    single_outline = json.loads(json.dumps(hist_outline))
+    single_outline["scenes"] = [single_outline["scenes"][0]]
+    single_outline["episodes"] = [single_outline["episodes"][0]]
+    writer_attempts = 0
+
+    def script_taboo_responder(messages, _info):
+        nonlocal writer_attempts
+        data = _last_user_json(messages)
+        task = data.get("task")
+        if task == "plan_episode_beats":
+            return ModelResponse(
+                parts=[
+                    TextPart(
+                        json.dumps(
+                            {
+                                "title": "夜探老屋",
+                                "summary": "陈九河点灯察看。",
+                                "hook": "铜铃无风自响。",
+                                "cliff": "门外传来脚步声。",
+                                "scenes": [
+                                    {
+                                        "index": 1,
+                                        "sceneId": "S01",
+                                        "lighting": "煤油灯昏黄微光",
+                                        "characters": ["C01"],
+                                        "props": ["P01"],
+                                        "goal": "察看铜铃异常",
+                                        "targetSeconds": 120,
+                                    }
+                                ],
+                            },
+                            ensure_ascii=False,
+                        )
+                    )
+                ]
+            )
+        if task == "write_scene_group":
+            writer_attempts += 1
+            flow = []
+            for idx in range(14):
+                action_text = (
+                    "陈九河掏出手机照亮堂屋门框。"
+                    if writer_attempts == 1 and idx == 0
+                    else "陈九河举起煤油灯贴近门框仔细查看,"
+                )
+                flow.append({"action": action_text})
+                flow.append(
+                    {
+                        "speaker": "C01",
+                        "delivery": "压低声音,目光警惕",
+                        "line": "这铜铃半夜自己响,院里肯定还藏着人?",
+                    }
+                )
+            return ModelResponse(
+                parts=[
+                    TextPart(
+                        json.dumps(
+                            {
+                                "hookBeat": [1, 1],
+                                "scenes": [
+                                    {
+                                        "sceneId": "S01",
+                                        "lighting": "煤油灯微光",
+                                        "characters": ["C01"],
+                                        "props": ["P01"],
+                                        "flow": flow,
+                                    }
+                                ],
+                            },
+                            ensure_ascii=False,
+                        )
+                    )
+                ]
+            )
+        return ModelResponse(parts=[TextPart(json.dumps(single_outline, ensure_ascii=False))])
+
+    script = await generate_script(
+        FunctionModel(script_taboo_responder),
+        ProjectSettings(
+            name="民国禁词测试",
+            ratio="16:9",
+            visualStyle="live-action",
+            episodeCount=1,
+            secondsPerEpisode=120,
+            maxSegmentDuration=15,
+        ),
+        Source.from_text("story", "民国山村夜半铃响。"),
+    )
+    assert writer_attempts == 2
+    first_beat = script.episodes[0].scenes[0].flow[0]
+    second_beat = script.episodes[0].scenes[0].flow[1]
+    assert first_beat.action and first_beat.action.endswith("，")
+    assert second_beat.line == "这铜铃半夜自己响，院里肯定还藏着人？"
+    assert second_beat.delivery == "压低声音，目光警惕"
+
+
+@pytest.mark.asyncio
+async def test_storyboard_auto_repairs_and_preserves_batch_history_and_variants():
+    outline_dict = {
+        "continuity": "主线连续。",
+        "world": {
+            "kind": "historical",
+            "era": "1942 年，民国东北山村",
+            "baseline": "土坯房、松木梁、煤油灯；无电灯、无塑料",
+        },
+        "characters": [
+            {
+                "id": "C01",
+                "name": "陈九河",
+                "role": "主角",
+                "gender": "男",
+                "age": "45岁",
+                "voice": "沙哑低沉",
+            },
+            {
+                "id": "C02",
+                "name": "阿青",
+                "role": "徒弟",
+                "gender": "男",
+                "age": "20岁",
+                "voice": "清亮急促",
+            },
+        ],
+        "scenes": [
+            {"id": "S01", "name": "老屋堂屋", "kind": "内景", "time": "夜", "note": "煤油灯"}
+        ],
+        "props": [{"id": "P01", "name": "铜铃", "role": "信物"}],
+        "episodes": [
+            {
+                "number": 1,
+                "title": "第1集",
+                "summary": "师徒夜探老屋。",
+                "hook": "铜铃突响。",
+                "suspense": "门后藏人。",
+                "ending": "推门对峙。",
+                "characterIds": ["C01", "C02"],
+                "sceneIds": ["S01"],
+                "propIds": ["P01"],
+            }
+        ],
+    }
+
+    settings = ProjectSettings(
+        name="分镜自动修补与多轮缓存测试",
+        ratio="16:9",
+        visualStyle="live-action",
+        episodeCount=1,
+        secondsPerEpisode=120,
+        maxSegmentDuration=15,
+    )
+
+    def multi_seg_script_responder(messages, _info):
+        data = _last_user_json(messages)
+        task = data.get("task")
+        if task == "plan_episode_beats":
+            return ModelResponse(parts=[TextPart(json.dumps(_valid_beat_sheet(1, 120), ensure_ascii=False))])
+        if task == "write_scene_group":
+            flow = []
+            for idx in range(14):
+                flow.append({"action": f"四十五岁男人第 {idx + 1} 次缓缓挑亮煤油灯芯。"})
+                speaker = "C01" if idx % 2 == 0 else "C02"
+                flow.append(
+                    {
+                        "speaker": speaker,
+                        "delivery": "低声警觉",
+                        "line": "别出声，门轴刚才自己动了一下，你盯着右窗根！",
+                    }
+                )
+            return ModelResponse(
+                parts=[
+                    TextPart(
+                        json.dumps(
+                            {
+                                "hookBeat": [1, 1],
+                                "scenes": [
+                                    {
+                                        "sceneId": "S01",
+                                        "lighting": "煤油灯微光",
+                                        "characters": ["C01", "C02"],
+                                        "props": ["P01"],
+                                        "flow": flow,
+                                    }
+                                ],
+                            },
+                            ensure_ascii=False,
+                        )
+                    )
+                ]
+            )
+        return ModelResponse(parts=[TextPart(json.dumps(outline_dict, ensure_ascii=False))])
+
+    script = await generate_script(
+        FunctionModel(multi_seg_script_responder),
+        settings,
+        Source.from_text("story", "民国师徒夜半探屋。"),
+    )
+
+    assets = AssetResult(
+        settings=settings,
+        assets=[
+            Asset(
+                id="C01",
+                kind="character",
+                name="陈九河",
+                description="四十五岁中年男子，青布长衫，鬓角微霜",
+                prompt="四十五岁中年男子",
+                episodeNumbers=[1],
+                voice="四十五岁男性；沙哑低沉",
+            ),
+            Asset(
+                id="C01_v1",
+                kind="character",
+                name="陈九河",
+                description="换穿黑色夜行短打的陈九河",
+                prompt="黑衣短打中年男子",
+                episodeNumbers=[1],
+                parentId="C01",
+                variantLabel="夜行短打",
+            ),
+            Asset(
+                id="C02",
+                kind="character",
+                name="阿青",
+                description="二十岁青年，灰色粗布短褂",
+                prompt="二十岁青年",
+                episodeNumbers=[1],
+                voice="二十岁男性；清亮急促",
+            ),
+            Asset(
+                id="S01",
+                kind="scene",
+                name="老屋堂屋",
+                description="土坯墙、八仙桌、煤油灯",
+                prompt="无人空景，老屋堂屋",
+                episodeNumbers=[1],
+            ),
+            Asset(
+                id="P01",
+                kind="prop",
+                name="铜铃",
+                description="暗绿铜铃",
+                prompt="纯白背景，无手，手持级尺度，铜铃",
+                episodeNumbers=[1],
+            ),
+        ],
+    )
+
+    batch1_attempts = 0
+    captured_batch_payloads: list[dict] = []
+    captured_message_counts: list[int] = []
+
+    def sb_respond(messages, _info):
+        nonlocal batch1_attempts
+        captured_message_counts.append(len(messages))
+        data = _last_user_json(messages)
+        is_first_batch = data["segments"][0]["id"] == 1
+        if is_first_batch:
+            batch1_attempts += 1
+        captured_batch_payloads.append(data)
+
+        segs = []
+        for seg in data["segments"]:
+            if is_first_batch and batch1_attempts == 1:
+                # 缺失有变体的说话人 C01 -> 应触发 ModelRetry
+                refs = ["S01", "C02"]
+                shot_text = "粗布短褂青年缓缓侧头望向门外。"
+            elif is_first_batch and batch1_attempts == 2:
+                # 漏掉无变体的 C02，且 shot 带「0-3秒，」和「手机」禁词 -> 应触发世界观禁词 ModelRetry
+                refs = ["S01", "C01_v1"]
+                shot_text = "0-3秒，黑衣短打中年男子掏出手机照向墙角。"
+            else:
+                # 仍漏掉无变体的 C02 且带「0-3秒，」时间污染 -> 自动补齐并剥离时间词，不再触发第 4 次重写
+                refs = ["S01", "C01_v1"]
+                shot_text = "0-3秒，黑衣短打中年男子挑亮桌角煤油灯,侧目看向粗布短褂青年。"
+
+            segs.append(
+                {
+                    "id": seg["id"],
+                    "references": refs,
+                    "sceneLayout": "土坯堂屋，木门在画面左侧，八仙桌与煤油灯在右侧，暖黄火光从右侧照亮桌角",
+                    "characterPositions": [
+                        "陈九河：站在八仙桌旁偏右，面朝左侧木门",
+                        "阿青：站在堂屋中段偏左，面朝右侧八仙桌",
+                    ],
+                    "soundscape": "夜风吹动窗纸声",
+                    "music": "",
+                    "cuts": [
+                        {
+                            "index": cut["index"],
+                            "shotSize": "中景",
+                            "camera": "固定镜头",
+                            "lens": "35mm",
+                            "cameraPosition": "双人 + 平视",
+                            "composition": "三分法",
+                            "shot": shot_text,
+                            "eyeline": "左侧木门",
+                            "focus": "中年男子手部煤油灯",
+                            "stability": "稳定",
+                            "framePrompt": "民国写实中景，堂屋内陈九河挑亮煤油灯。",
+                        }
+                        for cut in seg["cuts"]
+                    ],
+                }
+            )
+        return ModelResponse(parts=[TextPart(json.dumps({"segments": segs}, ensure_ascii=False))])
+
+    board = await storyboard(FunctionModel(sb_respond), script, assets, only_episode=1)
+    assert batch1_attempts == 3
+    # 多轮历史：第 2 批复用干净历史，省略稳定 settings 前缀并透传站位与变体
+    assert len(board.episodes[0].clips) >= 5
+    batch2_payload = next(p for p in captured_batch_payloads if p.get("batchIndex") == 2)
+    assert "settings" not in batch2_payload
+    assert batch2_payload["previousActiveVariants"] == {"C01": "C01_v1"}
+    assert batch2_payload["previousCharacterPositions"] == [
+        "陈九河：站在八仙桌旁偏右，面朝左侧木门",
+        "阿青：站在堂屋中段偏左，面朝右侧八仙桌",
+    ]
+    assert "previousSceneLayout" in batch2_payload
+    assert "陈九河" not in batch2_payload["previousSceneLayout"]["sceneLayout"]
+    assert captured_message_counts[-1] >= 3
+
+    first_clip = board.episodes[0].clips[0]
+    # 无变体的说话人 C02 被自动补齐，【角色音色】成功拿到 @[图片N] 绑定，时间词被静默剥离且中文标点已规范化
+    assert "C02" in first_clip.assetIds
+    assert "@[图片1] = 陈九河（夜行短打）" in first_clip.prompt
+    assert "@[图片2] = 阿青" in first_clip.prompt
+    assert "@[图片2] 阿青：" in first_clip.prompt
+    assert "0-3秒" not in first_clip.prompt
+    assert "挑亮桌角煤油灯，侧目看向粗布短褂青年" in first_clip.prompt
+
 
 

@@ -20,13 +20,17 @@ SHARED_USAGE_LIMITS = UsageLimits(request_limit=None)
 MODEL_SETTINGS = OpenRouterModelSettings(
     timeout=420,
     max_tokens=32768,
+    temperature=0.25,
     openrouter_reasoning={"enabled": False},
     openrouter_usage={"include": True},
 )
 
+STRICT_JSON_MODEL_SETTINGS = MODEL_SETTINGS
+
 PLANNING_MODEL_SETTINGS = OpenRouterModelSettings(
     timeout=420,
     max_tokens=32768,
+    temperature=0.45,
     openrouter_reasoning={"enabled": True, "effort": "medium"},
     openrouter_usage={"include": True},
 )
@@ -34,6 +38,15 @@ PLANNING_MODEL_SETTINGS = OpenRouterModelSettings(
 BEAT_SHEET_MODEL_SETTINGS = OpenRouterModelSettings(
     timeout=420,
     max_tokens=16384,
+    temperature=0.35,
+    openrouter_reasoning={"enabled": True, "effort": "low"},
+    openrouter_usage={"include": True},
+)
+
+WRITER_MODEL_SETTINGS = OpenRouterModelSettings(
+    timeout=420,
+    max_tokens=32768,
+    temperature=0.75,
     openrouter_reasoning={"enabled": True, "effort": "low"},
     openrouter_usage={"include": True},
 )

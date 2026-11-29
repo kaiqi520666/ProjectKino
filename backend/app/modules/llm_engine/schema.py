@@ -34,6 +34,8 @@ class Character(Record):
     id: CharacterId
     name: Text
     role: Text
+    gender: Literal["男", "女", "未知"] = "未知"
+    age: str = ""
     voice: str = ""
 
 

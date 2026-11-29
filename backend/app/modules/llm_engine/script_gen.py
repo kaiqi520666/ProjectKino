@@ -1,6 +1,7 @@
 import asyncio
 import json
 import re
+from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from math import ceil
@@ -18,6 +19,7 @@ from app.modules.llm_engine.provider import (
     MODEL_SETTINGS,
     PLANNING_MODEL_SETTINGS,
     SHARED_USAGE_LIMITS,
+    WRITER_MODEL_SETTINGS,
 )
 from app.modules.llm_engine.schema import (
     Character,
@@ -36,6 +38,11 @@ from app.modules.llm_engine.schema import (
     ScriptResult,
     Text,
     World,
+)
+from app.modules.llm_engine.text_quality import (
+    detect_ai_cliches,
+    detect_world_taboos,
+    normalize_zh_punctuation,
 )
 from app.modules.llm_engine.timing import (
     ACTION_SECONDS,
@@ -332,6 +339,26 @@ def verify_outline(ctx: RunContext[OutlineContext], outline: Outline) -> Outline
                 f"第 {plan.number} 集圈了 {covered} 行原文，超过单集 {MAX_SOURCE_LINES_PER_EPISODE} 行上限。"
             )
 
+    if count >= 3 and len(outline.scenes) >= 6:
+        scene_freq = Counter(sid for plan in outline.episodes for sid in plan.sceneIds)
+        unused_scenes = [card.id for card in outline.scenes if scene_freq[card.id] == 0]
+        if unused_scenes:
+            problems.append(
+                f"大纲场景表存在从未在任何分集出场的冗余场景：{unused_scenes}，请删除或合并以减少无效生图。"
+            )
+        total_refs = sum(scene_freq.values())
+        if len(outline.scenes) > max(6, count * 2) and total_refs > 0:
+            top3_ratio = sum(freq for _, freq in scene_freq.most_common(3)) / total_refs
+            single_use_ratio = sum(1 for card in outline.scenes if scene_freq[card.id] <= 1) / len(
+                outline.scenes
+            )
+            if top3_ratio < 0.35 or single_use_ratio > 0.70:
+                problems.append(
+                    f"全剧建了 {len(outline.scenes)} 个场景且碎片一次性场景过多"
+                    f"（前 3 主场景复用占比 {top3_ratio:.0%}，一次性场景占比 {single_use_ratio:.0%}），"
+                    "请合并仅出现 1 场的过场空间，提高核心主场景复用率。"
+                )
+
     if problems:
         record_gate("plan-episodes", False, problems, {"episodeCount": count})
         raise ModelRetry("分集大纲未通过检查：\n" + "\n".join(f"- {item}" for item in problems))
@@ -397,6 +424,7 @@ def _scenes_structural_problems(scenes: Sequence[Scene], outline: Outline) -> li
     valid_characters = {card.id for card in outline.characters}
     valid_scenes = {card.id for card in outline.scenes}
     valid_props = {prop.id for prop in outline.props}
+    group_cliches: list[str] = []
 
     for scene_index, scene in enumerate(scenes, 1):
         if scene.sceneId not in valid_scenes:
@@ -416,6 +444,15 @@ def _scenes_structural_problems(scenes: Sequence[Scene], outline: Outline) -> li
             if beat.action is not None:
                 if _ACTION_QUOTES.search(beat.action):
                     problems.append(f"{where}的动作里出现了引号台词，请拆成独立台词节拍。")
+                if outline.world is not None:
+                    taboos = detect_world_taboos(beat.action, outline.world)
+                    if taboos:
+                        problems.append(
+                            f"{where}出现了不符合世界观（{outline.world.era}）的时代外物件/用词「{'、'.join(taboos)}」，请改写。"
+                        )
+                for phrase in detect_ai_cliches(beat.action):
+                    if phrase not in group_cliches:
+                        group_cliches.append(phrase)
                 continue
             if beat.speaker != "VO" and beat.speaker not in scene.characters:
                 problems.append(
@@ -425,6 +462,21 @@ def _scenes_structural_problems(scenes: Sequence[Scene], outline: Outline) -> li
                 problems.append(
                     f"{where}的台词 {line_chars(beat.line or '')} 字，超过单句 {MAX_LINE_CHARS} 字上限。"
                 )
+            if outline.world is not None and beat.line:
+                taboos = detect_world_taboos(beat.line, outline.world)
+                if taboos:
+                    problems.append(
+                        f"{where}的台词出现了不符合世界观（{outline.world.era}）的时代外物件/用词「{'、'.join(taboos)}」，请改写。"
+                    )
+            for text in (beat.line or "", beat.delivery or ""):
+                for phrase in detect_ai_cliches(text):
+                    if phrase not in group_cliches:
+                        group_cliches.append(phrase)
+    if len(group_cliches) >= 3:
+        problems.append(
+            f"本组剧本出现过多书面 AI 套话（{'、'.join(group_cliches[:4])}），"
+            "请改写为具体可拍的动作与自然口语。"
+        )
     return problems
 
 
@@ -579,13 +631,31 @@ def verify_scene_group(ctx: RunContext[SceneGroupContext], draft: SceneGroupDraf
     return draft
 
 
+def _normalize_draft_punctuation(draft: EpisodeDraft) -> EpisodeDraft:
+    normalized_scenes = []
+    for scene in draft.scenes:
+        normalized_flow = []
+        for beat in scene.flow:
+            updates: dict[str, str] = {}
+            if beat.action is not None:
+                updates["action"] = normalize_zh_punctuation(beat.action)
+            if beat.line is not None:
+                updates["line"] = normalize_zh_punctuation(beat.line)
+            if beat.delivery is not None:
+                updates["delivery"] = normalize_zh_punctuation(beat.delivery)
+            normalized_flow.append(beat.model_copy(update=updates) if updates else beat)
+        normalized_scenes.append(scene.model_copy(update={"flow": normalized_flow}))
+    return draft.model_copy(update={"scenes": normalized_scenes})
+
+
 def finalize(draft: EpisodeDraft, outline: Outline, target: int) -> Episode:
+    cleaned = _normalize_draft_punctuation(draft)
     return Episode(
-        **draft.model_dump(),
+        **cleaned.model_dump(),
         targetSeconds=target,
-        seconds=episode_seconds(draft),
-        script=render_script(draft, outline),
-        warnings=episode_warnings(draft, target),
+        seconds=episode_seconds(cleaned),
+        script=render_script(cleaned, outline),
+        warnings=episode_warnings(cleaned, target),
     )
 
 
@@ -664,7 +734,7 @@ def _build_group_writer(model: Model, source: Source | None) -> Agent[SceneGroup
         deps_type=SceneGroupContext,
         output_type=PromptedOutput(SceneGroupDraft),
         instructions=skill_instructions("write-episode"),
-        model_settings=MODEL_SETTINGS,
+        model_settings=WRITER_MODEL_SETTINGS,
         retries=3,
     )
     writer.output_validator(verify_scene_group)

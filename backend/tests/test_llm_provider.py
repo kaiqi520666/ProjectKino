@@ -9,6 +9,8 @@ from app.modules.llm_engine.provider import (
     BEAT_SHEET_MODEL_SETTINGS,
     MODEL_SETTINGS,
     PLANNING_MODEL_SETTINGS,
+    STRICT_JSON_MODEL_SETTINGS,
+    WRITER_MODEL_SETTINGS,
     resolve_text_model,
 )
 
@@ -72,9 +74,15 @@ async def test_resolve_text_model_uses_openrouter_preset_and_disables_reasoning(
     assert model_id == "or-ds-baidu"
     assert model.model_name == "@preset/ds-baidu"
     assert MODEL_SETTINGS.get("max_tokens") == 32768
+    assert MODEL_SETTINGS.get("temperature") == 0.25
+    assert STRICT_JSON_MODEL_SETTINGS is MODEL_SETTINGS
     assert MODEL_SETTINGS.get("openrouter_reasoning") == {"enabled": False}
+    assert PLANNING_MODEL_SETTINGS.get("temperature") == 0.45
     assert PLANNING_MODEL_SETTINGS.get("openrouter_reasoning") == {"enabled": True, "effort": "medium"}
+    assert BEAT_SHEET_MODEL_SETTINGS.get("temperature") == 0.35
     assert BEAT_SHEET_MODEL_SETTINGS.get("openrouter_reasoning") == {"enabled": True, "effort": "low"}
+    assert WRITER_MODEL_SETTINGS.get("temperature") == 0.75
+    assert WRITER_MODEL_SETTINGS.get("openrouter_reasoning") == {"enabled": True, "effort": "low"}
     assert MODEL_SETTINGS.get("openrouter_usage") == {"include": True}
 
 

@@ -1,10 +1,11 @@
 import re
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated, Literal
 
 from pydantic import Field
 from pydantic_ai import Agent, ModelRetry, PromptedOutput, RunContext, RunUsage
+from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, UserPromptPart
 from pydantic_ai.models import Model
 
 from app.modules.llm_engine.gates import record_gate
@@ -25,8 +26,10 @@ from app.modules.llm_engine.schema import (
     StoryboardReference,
     StoryboardResult,
     Text,
+    World,
 )
 from app.modules.llm_engine.script_gen import ProgressCallback, _notify, prompt, skill_instructions
+from app.modules.llm_engine.text_quality import detect_world_taboos, normalize_zh_punctuation
 from app.modules.llm_engine.timing import beat_seconds
 
 MIN_CUT_SECONDS = 2.0
@@ -153,6 +156,24 @@ class DesignContext:
     root_by_id: dict[str, str]
     kind_by_id: dict[str, Literal["character", "scene", "prop"]]
     episode: int = 0
+    required_speakers: dict[int, tuple[str, ...]] = field(default_factory=dict)
+    variants_by_parent: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    world: World | None = None
+
+
+def _clip_text(text: str, limit: int = 100) -> str:
+    cleaned = " ".join((text or "").split())
+    if len(cleaned) <= limit:
+        return cleaned
+    return cleaned[: max(1, limit - 1)].rstrip() + "…"
+
+
+def _strip_shot_time_pollution(shot: str) -> str:
+    cleaned = _SHOT_TIME_POLLUTION.sub("", shot or "")
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip()
+    cleaned = re.sub(r"^[，,、；;：:\s]+", "", cleaned)
+    cleaned = re.sub(r"([，,、；;：:])\1+", r"\1", cleaned)
+    return cleaned.strip()
 
 
 class CutDesign(Record):
@@ -421,6 +442,30 @@ def verify_designs(ctx: RunContext[DesignContext], design: StoryboardDesign) -> 
             for asset_id in segment.references
         ):
             _retry(f"第 {segment.id} 段的 references 必须包含场景。", meta)
+
+        segment.sceneLayout = normalize_zh_punctuation(segment.sceneLayout)
+        segment.characterPositions = [
+            normalize_zh_punctuation(pos) for pos in segment.characterPositions
+        ]
+        covered_roots = {ctx.deps.root_by_id.get(aid, aid) for aid in segment.references}
+        required = ctx.deps.required_speakers.get(segment.id, ())
+        missing_speakers: list[str] = []
+        for speaker_id in required:
+            if speaker_id not in available or speaker_id in covered_roots:
+                continue
+            has_variants = bool(ctx.deps.variants_by_parent.get(speaker_id))
+            if not has_variants and len(segment.references) < 6:
+                segment.references.append(speaker_id)
+                covered_roots.add(speaker_id)
+            else:
+                missing_speakers.append(speaker_id)
+        if missing_speakers and len(required) <= 5:
+            _retry(
+                f"第 {segment.id} 段有台词说话人 {missing_speakers} 未选入 references，"
+                "请补充对应角色或最贴合当前状态的变体（否则【角色音色】无法绑定 @[图片N]）。",
+                meta,
+            )
+
         has_character = any(
             ctx.deps.kind_by_id.get(asset_id, _asset_kind(asset_id)) == "character"
             for asset_id in segment.references
@@ -441,13 +486,14 @@ def verify_designs(ctx: RunContext[DesignContext], design: StoryboardDesign) -> 
                         "请改成身份或外观描述。",
                         meta,
                     )
-            bad_time = _SHOT_TIME_POLLUTION.search(cut.shot)
-            if bad_time:
-                _retry(
-                    f"第 {segment.id} 段镜头 {cut.index} 的「画面」里出现了时间/秒数"
-                    f"「{bad_time.group(0)}」，请删掉。",
-                    meta,
-                )
+            if _SHOT_TIME_POLLUTION.search(cut.shot):
+                stripped = _strip_shot_time_pollution(cut.shot)
+                if not stripped or _SHOT_TIME_POLLUTION.search(stripped):
+                    _retry(
+                        f"第 {segment.id} 段镜头 {cut.index} 的「画面」里出现了时间/秒数，请删掉。",
+                        meta,
+                    )
+                cut.shot = stripped
             bad_proto = _SHOT_PROTOCOL_POLLUTION.search(cut.shot)
             if bad_proto:
                 _retry(
@@ -455,6 +501,16 @@ def verify_designs(ctx: RunContext[DesignContext], design: StoryboardDesign) -> 
                     f"「{bad_proto.group(0)}」，请删掉。",
                     meta,
                 )
+            if ctx.deps.world is not None:
+                taboos = detect_world_taboos(cut.shot, ctx.deps.world)
+                if taboos:
+                    _retry(
+                        f"第 {segment.id} 段镜头 {cut.index} 的「画面」出现了不符合世界观"
+                        f"（{ctx.deps.world.era}）的时代外物件「{'、'.join(taboos)}」，请改写。",
+                        meta,
+                    )
+            cut.shot = normalize_zh_punctuation(cut.shot)
+            cut.framePrompt = normalize_zh_punctuation(cut.framePrompt)
     record_gate("plan-storyboard", True, meta=meta)
     return design
 
@@ -610,10 +666,14 @@ async def write_designs(
     outline_names = {**names, **scene_names, **prop_names}
 
     catalog: dict[str, Asset] = {asset.id: asset for asset in assets.assets} if assets else {}
+    characters_by_id = {card.id: card for card in script.outline.characters}
     variants_by_parent: dict[str, list[Asset]] = {}
     for asset in catalog.values():
         if asset.parentId:
             variants_by_parent.setdefault(asset.parentId, []).append(asset)
+    variants_ids_by_parent: dict[str, tuple[str, ...]] = {
+        parent_id: tuple(v.id for v in items) for parent_id, items in variants_by_parent.items()
+    }
     root_by_id: dict[str, str] = {aid: _root_id(aid, catalog) for aid in catalog}
     kind_by_id: dict[str, Literal["character", "scene", "prop"]] = {
         aid: _asset_kind(aid, catalog) for aid in catalog
@@ -633,10 +693,17 @@ async def write_designs(
                 "name": outline_names.get(root_id, root_asset.name if root_asset else root_id),
                 "kind": root_kind,
             }
+            if root_kind == "character":
+                char_card = characters_by_id.get(root_id)
+                if char_card is not None:
+                    if char_card.gender != "未知":
+                        entry["gender"] = char_card.gender
+                    if char_card.age.strip():
+                        entry["age"] = char_card.age.strip()
+            if root_asset and root_asset.description:
+                entry["description"] = _clip_text(root_asset.description, 100)
             if variants:
                 entry["state"] = "默认主造型"
-                if root_asset and root_asset.description:
-                    entry["description"] = root_asset.description
             options.append(entry)
             allowed.append(root_id)
             for variant in variants:
@@ -649,7 +716,7 @@ async def write_designs(
                         "name": variant.name,
                         "variantLabel": variant.variantLabel,
                         "kind": variant.kind,
-                        "description": variant.description,
+                        "description": _clip_text(variant.description, 100),
                     }
                 )
                 allowed.append(variant.id)
@@ -667,6 +734,12 @@ async def write_designs(
 
     designs: dict[int, SegmentDesign] = {}
     previous_blocking: dict | None = initial_blocking
+    history: list[ModelMessage] = []
+    active_variants: dict[str, str] = {}
+    if isinstance(initial_blocking, dict) and isinstance(initial_blocking.get("activeVariants"), dict):
+        for root_k, var_v in initial_blocking["activeVariants"].items():
+            if isinstance(root_k, str) and isinstance(var_v, str) and var_v in catalog:
+                active_variants[root_k] = var_v
     total_batches = (len(segments) + DESIGN_BATCH_SEGMENTS - 1) // DESIGN_BATCH_SEGMENTS
     for batch_idx, start in enumerate(range(0, len(segments), DESIGN_BATCH_SEGMENTS), 1):
         if batch_idx < start_batch_index:
@@ -682,9 +755,23 @@ async def write_designs(
         )
         batch_segments_payload: list[dict] = []
         batch_available: dict[int, frozenset[str]] = {}
+        batch_required_speakers: dict[int, tuple[str, ...]] = {}
+        batch_allowed_union: set[str] = set()
         for segment in batch:
             seg_assets, seg_allowed = build_segment_asset_options(segment)
             batch_available[segment.index] = seg_allowed
+            batch_allowed_union.update(seg_allowed)
+            speakers: list[str] = []
+            for cut in segment.cuts:
+                for beat in cut.beats:
+                    if (
+                        beat.line is not None
+                        and beat.speaker
+                        and beat.speaker != "VO"
+                        and beat.speaker not in speakers
+                    ):
+                        speakers.append(beat.speaker)
+            batch_required_speakers[segment.index] = tuple(speakers)
             seg_payload: dict = {
                 "id": segment.index,
                 "sceneId": segment.scene.sceneId,
@@ -706,16 +793,26 @@ async def write_designs(
                 seg_payload["lighting"] = segment.scene.lighting.strip()
             batch_segments_payload.append(seg_payload)
 
-        payload: dict = {
-            "episode": episode.number,
-            "settings": {
-                **script.settings.llm_dump(),
-                "world": script.outline.world.model_dump() if script.outline.world else None,
-            },
-            "maxSegmentDuration": script.settings.maxSegmentDuration,
-            "cutSeconds": {"min": MIN_CUT_SECONDS, "max": MAX_CUT_SECONDS},
-            "segments": batch_segments_payload,
-        }
+        if not history:
+            payload: dict = {
+                "episode": episode.number,
+                "batchIndex": batch_idx,
+                "batchTotal": total_batches,
+                "settings": {
+                    **script.settings.llm_dump(),
+                    "world": script.outline.world.model_dump() if script.outline.world else None,
+                },
+                "maxSegmentDuration": script.settings.maxSegmentDuration,
+                "cutSeconds": {"min": MIN_CUT_SECONDS, "max": MAX_CUT_SECONDS},
+                "segments": batch_segments_payload,
+            }
+        else:
+            payload = {
+                "episode": episode.number,
+                "batchIndex": batch_idx,
+                "batchTotal": total_batches,
+                "segments": batch_segments_payload,
+            }
         if previous_blocking is not None:
             prev_layout = str(
                 previous_blocking.get("sceneLayout")
@@ -727,10 +824,30 @@ async def write_designs(
                     "scene": previous_blocking.get("scene", ""),
                     "sceneLayout": prev_layout,
                 }
+            if previous_blocking.get("sceneId") == batch[0].scene.sceneId and isinstance(
+                previous_blocking.get("characterPositions"), list
+            ):
+                prev_positions = [
+                    str(pos).strip()
+                    for pos in previous_blocking["characterPositions"]
+                    if str(pos).strip()
+                ]
+                if prev_positions:
+                    payload["previousCharacterPositions"] = prev_positions
+        if active_variants:
+            relevant_variants = {
+                root_k: var_v
+                for root_k, var_v in active_variants.items()
+                if var_v in batch_allowed_union
+            }
+            if relevant_variants:
+                payload["previousActiveVariants"] = relevant_variants
         if feedback.strip():
             payload["directorFeedback"] = feedback.strip()
+
+        turn_prompt_str = prompt(payload)
         result = await agent.run(
-            prompt(payload),
+            turn_prompt_str,
             deps=DesignContext(
                 {s.index: tuple(c.index for c in s.cuts) for s in batch},
                 batch_available,
@@ -738,18 +855,42 @@ async def write_designs(
                 root_by_id=root_by_id,
                 kind_by_id=kind_by_id,
                 episode=episode.number,
+                required_speakers=batch_required_speakers,
+                variants_by_parent=variants_ids_by_parent,
+                world=script.outline.world,
             ),
+            message_history=history or None,
             usage=usage,
             usage_limits=SHARED_USAGE_LIMITS,
         )
+        new_msgs = result.new_messages()
+        if len(new_msgs) == 2:
+            history = list(result.all_messages())
+        else:
+            history = [
+                *history,
+                ModelRequest(parts=[UserPromptPart(content=turn_prompt_str)]),
+                ModelResponse(parts=[TextPart(content=result.output.model_dump_json())]),
+            ]
+
         batch_designs = {segment.id: segment for segment in result.output.segments}
         designs.update(batch_designs)
+        for seg_design in result.output.segments:
+            for aid in seg_design.references:
+                root = root_by_id.get(aid, aid)
+                if root != aid:
+                    active_variants[root] = aid
+                else:
+                    active_variants.pop(root, None)
         last_segment = batch[-1]
+        last_design = designs[last_segment.index]
         previous_blocking = {
             "segmentId": last_segment.index,
             "sceneId": last_segment.scene.sceneId,
             "scene": scene_names.get(last_segment.scene.sceneId, last_segment.scene.sceneId),
-            "sceneLayout": designs[last_segment.index].sceneLayout,
+            "sceneLayout": last_design.sceneLayout,
+            "characterPositions": list(last_design.characterPositions),
+            "activeVariants": dict(active_variants),
         }
         if on_batch_complete is not None:
             await on_batch_complete(
@@ -921,6 +1062,7 @@ class FreeformClipContext:
     forbidden_names: tuple[str, ...]
     min_cuts: int
     max_cuts: int
+    world: World | None = None
 
 
 _FREEFORM_CLIP_INSTRUCTIONS = (
@@ -979,14 +1121,28 @@ def _verify_freeform_clip(
             f"镜头数量（cuts）需在 {ctx.deps.min_cuts}–{ctx.deps.max_cuts} 之间以匹配目标时长，"
             f"当前为 {len(design.cuts)}。"
         )
+    design.sceneLayout = normalize_zh_punctuation(design.sceneLayout)
+    design.characterPositions = [normalize_zh_punctuation(pos) for pos in design.characterPositions]
     for cut in design.cuts:
         for name in ctx.deps.forbidden_names:
             if name and name in cut.shot:
                 raise ModelRetry(f"镜头 {cut.index} 的 shot 中出现了角色名「{name}」，请改成身份或外观描述。")
         if _SHOT_TIME_POLLUTION.search(cut.shot):
-            raise ModelRetry(f"镜头 {cut.index} 的 shot 中出现了时间/秒数，请删掉。")
+            stripped = _strip_shot_time_pollution(cut.shot)
+            if not stripped or _SHOT_TIME_POLLUTION.search(stripped):
+                raise ModelRetry(f"镜头 {cut.index} 的 shot 中出现了时间/秒数，请删掉。")
+            cut.shot = stripped
         if _SHOT_PROTOCOL_POLLUTION.search(cut.shot):
             raise ModelRetry(f"镜头 {cut.index} 的 shot 中出现了协议标记，请删掉。")
+        if ctx.deps.world is not None:
+            taboos = detect_world_taboos(cut.shot, ctx.deps.world)
+            if taboos:
+                raise ModelRetry(
+                    f"镜头 {cut.index} 的 shot 中出现了不符合世界观（{ctx.deps.world.era}）的时代外物件"
+                    f"「{'、'.join(taboos)}」，请改写。"
+                )
+        cut.shot = normalize_zh_punctuation(cut.shot)
+        cut.framePrompt = normalize_zh_punctuation(cut.framePrompt)
     return design
 
 
@@ -1086,6 +1242,7 @@ def _build_all_asset_options(
         **{card.id: card.name for card in script.outline.scenes},
         **{prop.id: prop.name for prop in script.outline.props},
     }
+    characters_by_id = {card.id: card for card in script.outline.characters}
     catalog = {a.id: a for a in assets.assets}
     root_by_id = {a.id: _root_id(a.id, catalog) for a in assets.assets}
     options: list[dict] = []
@@ -1094,8 +1251,15 @@ def _build_all_asset_options(
             "id": a.id,
             "name": outline_names.get(a.parentId or a.id, a.name),
             "kind": a.kind,
-            "description": a.description,
+            "description": _clip_text(a.description, 100),
         }
+        if a.kind == "character" and not a.parentId:
+            char_card = characters_by_id.get(a.id)
+            if char_card is not None:
+                if char_card.gender != "未知":
+                    entry["gender"] = char_card.gender
+                if char_card.age.strip():
+                    entry["age"] = char_card.age.strip()
         if a.parentId:
             entry["parentId"] = a.parentId
             entry["variantLabel"] = a.variantLabel
@@ -1219,6 +1383,7 @@ async def _run_freeform_clip_agent(
             forbidden_names=tuple(c.name for c in script.outline.characters),
             min_cuts=min_cuts,
             max_cuts=max_cuts,
+            world=script.outline.world,
         ),
         usage=usage,
         usage_limits=SHARED_USAGE_LIMITS,

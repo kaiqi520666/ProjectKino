@@ -2,6 +2,7 @@ import re
 from math import ceil
 
 from app.modules.llm_engine.schema import Beat, EpisodeDraft, EpisodePlan, Outline
+from app.modules.llm_engine.text_quality import detect_ai_cliches, detect_world_taboos
 
 CHARS_PER_SECOND = 4.5
 ACTION_SECONDS = 2.5
@@ -127,6 +128,12 @@ def episode_problems(
             if beat.action is not None:
                 if _QUOTES.search(beat.action):
                     problems.append(f"{where}的动作描写里出现了引号台词，请拆成独立台词节拍。")
+                if outline.world is not None:
+                    taboos = detect_world_taboos(beat.action, outline.world)
+                    if taboos:
+                        problems.append(
+                            f"{where}出现了不符合世界观（{outline.world.era}）的时代外物件/用词「{'、'.join(taboos)}」，请改写。"
+                        )
                 continue
             if beat.speaker != "VO" and beat.speaker not in scene.characters:
                 problems.append(
@@ -136,6 +143,12 @@ def episode_problems(
                 problems.append(
                     f"{where}的台词 {line_chars(beat.line or '')} 字，超过单句 {MAX_LINE_CHARS} 字上限。"
                 )
+            if outline.world is not None and beat.line:
+                taboos = detect_world_taboos(beat.line, outline.world)
+                if taboos:
+                    problems.append(
+                        f"{where}的台词出现了不符合世界观（{outline.world.era}）的时代外物件/用词「{'、'.join(taboos)}」，请改写。"
+                    )
 
     if not used_planned_scene:
         problems.append(f"一场戏都没用到大纲给本集安排的场景 {sorted(planned_scenes)}。")
@@ -166,6 +179,17 @@ def episode_warnings(episode: EpisodeDraft, target: int) -> list[str]:
     if position is not None and position > HOOK_WINDOW:
         warnings.append(
             f"开场钩子落在全集第 {position} 拍（建议在前 {HOOK_WINDOW} 拍内），建议审校第 1 场开场或重写本集"
+        )
+    cliches: list[str] = []
+    for scene in episode.scenes:
+        for beat in scene.flow:
+            for text in (beat.action or "", beat.line or "", beat.delivery or ""):
+                for phrase in detect_ai_cliches(text):
+                    if phrase not in cliches:
+                        cliches.append(phrase)
+    if cliches:
+        warnings.append(
+            f"剧本含书面 AI 套话（{'、'.join(cliches[:4])}），建议人工润色为口语或具象动作"
         )
     return warnings
 
