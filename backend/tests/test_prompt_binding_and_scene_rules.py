@@ -427,13 +427,15 @@ def test_thirty_second_segments_tighten_to_five_to_seven_cuts():
 
 
 def test_hongguo_scene_limits_min_scene_duration_and_in_scene_cut_guard():
-    assert _recommended_scene_count(90, 15) == {"min": 1, "max": 2}
-    assert _recommended_scene_count(120, 30) == {"min": 1, "max": 3}
-    assert _recommended_scene_count(120, 15) == {"min": 1, "max": 3}
+    from pydantic import ValidationError
+
+    assert _recommended_scene_count(90, 15) == {"min": 1, "max": 4}
+    assert _recommended_scene_count(120, 30) == {"min": 1, "max": 6}
+    assert _recommended_scene_count(120, 15) == {"min": 1, "max": 6}
     assert _recommended_scene_count(600, 30)["max"] >= 4
 
-    # 1) verify_outline: 120s 剧集挂 4 个场景被打回；300s 剧集放行
-    outline_4scenes = Outline.model_validate(
+    # 1) verify_outline: 90s 放行 3 场景但拒收 4 场景；120s 放行 4 场景但拒收 5 场景；300s 放行 5 场景
+    outline_5scenes = Outline.model_validate(
         {
             "continuity": "连续。",
             "world": {
@@ -447,6 +449,7 @@ def test_hongguo_scene_limits_min_scene_duration_and_in_scene_cut_guard():
                 {"id": "S02", "name": "大院石桌旁", "kind": "外景", "time": "夜"},
                 {"id": "S03", "name": "阿公修表摊", "kind": "外景", "time": "夜"},
                 {"id": "S04", "name": "老街巷口", "kind": "外景", "time": "夜"},
+                {"id": "S05", "name": "海港码头仓库", "kind": "外景", "time": "夜"},
             ],
             "props": [{"id": "P01", "name": "旧怀表", "role": "信物"}],
             "episodes": [
@@ -472,55 +475,98 @@ def test_hongguo_scene_limits_min_scene_duration_and_in_scene_cut_guard():
         secondsPerEpisode=120,
         maxSegmentDuration=30,
     )
-    with pytest.raises(ModelRetry, match="红果场景上限 3 个"):
+    # 120s 放行 4 个独立场景，满足不同空间拆场
+    verify_outline(
+        _dummy_run_ctx(OutlineContext(settings_120, Source.from_text("story", "测试"))),
+        outline_5scenes,
+    )
+
+    # 90s 上限 3 个独立场景，挂 4 个被打回
+    settings_90 = settings_120.model_copy(update={"secondsPerEpisode": 90})
+    with pytest.raises(ModelRetry, match="场景上限 3 个"):
+        verify_outline(
+            _dummy_run_ctx(OutlineContext(settings_90, Source.from_text("story", "测试"))),
+            outline_5scenes,
+        )
+
+    # 120s 上限 4 个独立场景，挂 5 个被打回；300s 放行
+    outline_with_5 = outline_5scenes.model_copy(
+        update={
+            "episodes": [
+                outline_5scenes.episodes[0].model_copy(
+                    update={"sceneIds": ["S01", "S02", "S03", "S04", "S05"]}
+                )
+            ]
+        }
+    )
+    with pytest.raises(ModelRetry, match="场景上限 4 个"):
         verify_outline(
             _dummy_run_ctx(OutlineContext(settings_120, Source.from_text("story", "测试"))),
-            outline_4scenes,
+            outline_with_5,
         )
 
     settings_300 = settings_120.model_copy(update={"secondsPerEpisode": 300})
     verify_outline(
         _dummy_run_ctx(OutlineContext(settings_300, Source.from_text("story", "测试"))),
-        outline_4scenes,
+        outline_with_5,
     )
 
-    # 2) verify_beat_sheet: 30s 档拒收 20s 碎场，也拒收 4 场
-    sheet_short_scene = EpisodeBeatSheet(
-        title="第1集",
-        summary="碎场测试。",
-        hook="开场钩子。",
-        cliff="结尾悬念。",
-        scenes=[
-            SceneBeatPlan(index=1, sceneId="S01", characters=["C01"], goal="主场景冲突", targetSeconds=100),
-            SceneBeatPlan(index=2, sceneId="S03", characters=["C01"], goal="尾声", targetSeconds=20),
-        ],
-    )
+    # 2) verify_beat_sheet: 30s 档允许 12s 短切场与 S01->S02->S01 来回对切；但 <8s 或 >6 场次被打回
+    with pytest.raises(ValidationError):
+        SceneBeatPlan(index=1, sceneId="S01", characters=["C01"], goal="过短碎场", targetSeconds=5)
+
     beat_ctx = BeatSheetContext(
-        plan=outline_4scenes.episodes[0],
-        outline=outline_4scenes,
+        plan=outline_5scenes.episodes[0],
+        outline=outline_5scenes,
         source=None,
         settings=settings_120,
     )
-    with pytest.raises(ModelRetry, match="时长过短（< 30 秒"):
-        verify_beat_sheet(_dummy_run_ctx(beat_ctx), sheet_short_scene)
-
-    valid_30s_sheet = EpisodeBeatSheet(
+    crosscut_sheet = EpisodeBeatSheet(
         title="第1集",
-        summary="扎实三场。",
+        summary="双空间平行对切。",
         hook="开场钩子。",
         cliff="结尾悬念。",
         scenes=[
-            SceneBeatPlan(index=1, sceneId="S01", characters=["C01"], goal="夜市开场冲突", targetSeconds=30),
-            SceneBeatPlan(index=2, sceneId="S02", characters=["C01"], goal="大院对峙反转", targetSeconds=60),
             SceneBeatPlan(
-                index=3, sceneId="S03", characters=["C01"], goal="修表摊真相揭晓", targetSeconds=30
+                index=1, sceneId="S01", characters=["C01"], goal="夜市发现异常", targetSeconds=30
+            ),
+            SceneBeatPlan(
+                index=2, sceneId="S02", characters=["C01"], goal="大院对手戏切场", targetSeconds=12
+            ),
+            SceneBeatPlan(
+                index=3, sceneId="S01", characters=["C01"], goal="切回夜市追踪", targetSeconds=30
+            ),
+            SceneBeatPlan(
+                index=4, sceneId="S02", characters=["C01"], goal="大院再次呼应", targetSeconds=12
+            ),
+            SceneBeatPlan(
+                index=5, sceneId="S03", characters=["C01"], goal="修表摊真相揭晓", targetSeconds=36
             ),
         ],
     )
-    assert len(verify_beat_sheet(_dummy_run_ctx(beat_ctx), valid_30s_sheet).scenes) == 3
+    assert len(verify_beat_sheet(_dummy_run_ctx(beat_ctx), crosscut_sheet).scenes) == 5
+
+    sheet_too_many_turns = EpisodeBeatSheet(
+        title="第1集",
+        summary="过度碎片切场。",
+        hook="开场钩子。",
+        cliff="结尾悬念。",
+        scenes=[
+            SceneBeatPlan(
+                index=i,
+                sceneId="S01" if i % 2 else "S02",
+                characters=["C01"],
+                goal=f"碎场 {i}",
+                targetSeconds=17,
+            )
+            for i in range(1, 8)
+        ],
+    )
+    with pytest.raises(ModelRetry, match="场次上限 6 场"):
+        verify_beat_sheet(_dummy_run_ctx(beat_ctx), sheet_too_many_turns)
 
     # 3) detect_in_scene_location_cut & episode_problems: 抓场内偷切地点，但不误伤镜头切特写或目光望向远处
-    scenes_cards = outline_4scenes.scenes
+    scenes_cards = outline_5scenes.scenes
     assert detect_in_scene_location_cut("画面切回阿公修表摊，众人围拢。", "S02", scenes_cards) is not None
     assert detect_in_scene_location_cut("镜头切到室外街道，霓虹闪烁。", "S01", scenes_cards) is not None
     assert (
@@ -552,7 +598,7 @@ def test_hongguo_scene_limits_min_scene_duration_and_in_scene_cut_guard():
         ],
     )
     problems = episode_problems(
-        ep_bad_cut, outline_4scenes.episodes[0], outline_4scenes, 120, check_duration=False
+        ep_bad_cut, outline_5scenes.episodes[0], outline_5scenes, 120, check_duration=False
     )
     assert any("严禁在同一场内用动作描写偷换物理地点" in item for item in problems)
 

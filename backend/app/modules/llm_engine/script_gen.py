@@ -74,6 +74,7 @@ MAX_SOURCE_LINES_PER_EPISODE = 4000
 MAX_SOURCE_EXCERPT_CHARS_PER_EPISODE = 30_000
 MAX_GROUP_SECONDS = 180
 GROUP_DURATION_TOLERANCE = 0.30
+MIN_BEAT_SCENE_SECONDS = 8
 
 _ACTION_QUOTES = re.compile(r"[「」『』“”\"]")
 
@@ -181,7 +182,7 @@ class SceneBeatPlan(Record):
     characters: list[CharacterId] = Field(default_factory=list)
     props: list[PropId] = Field(default_factory=list)
     goal: Text
-    targetSeconds: Annotated[int, Field(ge=15, le=MAX_GROUP_SECONDS)]
+    targetSeconds: Annotated[int, Field(ge=MIN_BEAT_SCENE_SECONDS, le=MAX_GROUP_SECONDS)]
 
 
 class EpisodeBeatSheet(Record):
@@ -316,20 +317,16 @@ def verify_outline(ctx: RunContext[OutlineContext], outline: Outline) -> Outline
     if len(prop_ids) != len(outline.props):
         problems.append("道具编号重复。")
 
-    max_ep_scenes = _max_scenes_for_short_episode(
-        ctx.deps.settings.secondsPerEpisode,
-        ctx.deps.settings.maxSegmentDuration,
-    )
+    max_ep_scenes = _max_unique_scenes_for_short_episode(ctx.deps.settings.secondsPerEpisode)
     for plan in outline.episodes:
         if not plan.characterIds or not plan.sceneIds:
             problems.append(f"第 {plan.number} 集必须列出本集角色和场景。")
         unique_scenes = list(dict.fromkeys(plan.sceneIds))
         if max_ep_scenes is not None and len(unique_scenes) > max_ep_scenes:
             problems.append(
-                f"第 {plan.number} 集安排了 {len(unique_scenes)} 个场景 {unique_scenes}，"
-                f"超过单集 {ctx.deps.settings.secondsPerEpisode} 秒"
-                f"（单段 {ctx.deps.settings.maxSegmentDuration} 秒）的红果场景上限 {max_ep_scenes} 个；"
-                "请合并碎片过场或 3–5 秒尾声场景，保持单集 1–2 个扎实主场景。"
+                f"第 {plan.number} 集安排了 {len(unique_scenes)} 个独立场景 {unique_scenes}，"
+                f"超过单集 {ctx.deps.settings.secondsPerEpisode} 秒的场景上限 {max_ep_scenes} 个；"
+                "请合并无意义的碎片过场场景，保留核心叙事空间。"
             )
         problems.extend(
             f"第 {plan.number} 集引用了不存在的角色 {v}。"
@@ -556,12 +553,18 @@ def verify_beat_sheet(ctx: RunContext[BeatSheetContext], sheet: EpisodeBeatSheet
     if not used_planned:
         structural.append(f"节拍表未包含本集计划场景 {sorted(planned_scenes)} 中的任何一场。")
 
-    seg_cap = ctx.deps.settings.maxSegmentDuration
-    max_ep_scenes = _max_scenes_for_short_episode(target, seg_cap)
-    if max_ep_scenes is not None and len(sheet.scenes) > max_ep_scenes:
+    max_unique_scenes = _max_unique_scenes_for_short_episode(target)
+    unique_sheet_scenes = list(dict.fromkeys(scene.sceneId for scene in sheet.scenes))
+    if max_unique_scenes is not None and len(unique_sheet_scenes) > max_unique_scenes:
         structural.append(
-            f"本集安排了 {len(sheet.scenes)} 场，超过单集 {target} 秒（单段 {seg_cap} 秒）的"
-            f"红果场景上限 {max_ep_scenes} 场；请合并过短或碎片尾声场次，单集控制在 1–{max_ep_scenes} 场。"
+            f"本集共使用了 {len(unique_sheet_scenes)} 个独立场景 {unique_sheet_scenes}，"
+            f"超过单集 {target} 秒的场景上限 {max_unique_scenes} 个；请合并无意义的碎片过场场景。"
+        )
+    max_entries = _max_scene_entries_for_short_episode(target)
+    if max_entries is not None and len(sheet.scenes) > max_entries:
+        structural.append(
+            f"本集安排了 {len(sheet.scenes)} 场，超过单集 {target} 秒的场次上限 {max_entries} 场；"
+            f"请合并过碎的来回切场，单集控制在 1–{max_entries} 场。"
         )
 
     total_planned = sum(scene.targetSeconds for scene in sheet.scenes)
@@ -571,8 +574,8 @@ def verify_beat_sheet(ctx: RunContext[BeatSheetContext], sheet: EpisodeBeatSheet
         duration_err.append(
             f"各场 targetSeconds 总和为 {total_planned} 秒，偏离目标 {target} 秒（建议 {low}–{high} 秒）。"
         )
-    min_scene_seconds = max(15, seg_cap)
-    if target >= seg_cap and len(sheet.scenes) > 1:
+    min_scene_seconds = MIN_BEAT_SCENE_SECONDS
+    if target >= min_scene_seconds and len(sheet.scenes) > 1:
         short_scenes = [
             f"第{scene.index}场({scene.targetSeconds}s)"
             for scene in sheet.scenes
@@ -580,9 +583,9 @@ def verify_beat_sheet(ctx: RunContext[BeatSheetContext], sheet: EpisodeBeatSheet
         ]
         if short_scenes:
             duration_err.append(
-                f"以下场次时长过短（< {min_scene_seconds} 秒，按当前单段 {seg_cap} 秒切段"
-                f"会产生碎尾或空等补镜）：{'、'.join(short_scenes)}，"
-                f"请将过短碎场合并或充实冲突到至少 {min_scene_seconds} 秒以上。"
+                f"以下场次时长过短（< {min_scene_seconds} 秒，过短极易拍成碎镜头）："
+                f"{'、'.join(short_scenes)}，"
+                f"请将过短碎场合并或充实动作台词到至少 {min_scene_seconds} 秒以上。"
             )
 
     meta = {"episode": plan.number, "retry": ctx.retry}
@@ -791,17 +794,27 @@ def _build_group_writer(model: Model, source: Source | None) -> Agent[SceneGroup
     return writer
 
 
-def _max_scenes_for_short_episode(target: int, seg_cap: int) -> int | None:
+def _max_unique_scenes_for_short_episode(target: int) -> int | None:
     if target > 150:
         return None
-    hongguo_cap = 2 if target <= 90 else 3
-    cap_limit = max(1, target // max(1, seg_cap))
-    return min(hongguo_cap, cap_limit)
+    return 3 if target <= 90 else 4
+
+
+def _max_scene_entries_for_short_episode(target: int) -> int | None:
+    if target > 150:
+        return None
+    return 4 if target <= 90 else 6
+
+
+def _max_scenes_for_short_episode(target: int, seg_cap: int = 15) -> int | None:
+    _ = seg_cap
+    return _max_unique_scenes_for_short_episode(target)
 
 
 def _recommended_scene_count(target: int, cap: int = 15) -> dict[str, int]:
+    _ = cap
     if target <= 150:
-        high = _max_scenes_for_short_episode(target, cap) or 2
+        high = _max_scene_entries_for_short_episode(target) or 4
         return {"min": 1, "max": max(1, high)}
     low = max(1, round(target / 130))
     high = max(low + 1, min(14, round(target / 60)))
@@ -927,6 +940,16 @@ def _episode_payload(
         "episodeSeconds": target,
         "segmentDurationSeconds": settings.maxSegmentDuration,
         "recommendedSceneCount": _recommended_scene_count(target, settings.maxSegmentDuration),
+        **(
+            {
+                "recommendedUniqueSceneCount": {
+                    "min": 1,
+                    "max": _max_unique_scenes_for_short_episode(target) or 4,
+                }
+            }
+            if target <= 150
+            else {}
+        ),
         "continuity": outline.continuity,
         "episode": plan.model_dump(),
         **_cards(outline, plan),

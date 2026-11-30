@@ -39,6 +39,7 @@ logger = structlog.get_logger(__name__)
 MIN_CUT_SECONDS = 2.0
 MAX_CUT_SECONDS = 5.0
 CUT_LENGTH_LIMIT = MAX_CUT_SECONDS + 1.0
+MIN_SEGMENT_SECONDS = 5
 DESIGN_BATCH_SEGMENTS = 4
 MAX_VISUAL_REF_IMAGES = 16
 BatchReadyCallback = Callable[[int, int, list[StoryboardClip], dict], Awaitable[None]]
@@ -804,16 +805,36 @@ def split_cuts(numbered: list[tuple[Beat, int]], *, cap: int = 15) -> tuple[Cut,
     )
 
 
+def _resolve_segment_target_seconds(real_total: float, cap: int) -> int:
+    """分档智能吸附：主戏吃满 30s/15s 一口价，11–15s 中短戏吸附整 15s，短切场保留自然秒数。"""
+    if cap <= 15:
+        if real_total >= 10.0:
+            return cap
+        return max(MIN_SEGMENT_SECONDS, min(cap, round(real_total)))
+
+    if real_total >= 20.0:
+        return cap
+    if 11.0 <= real_total <= 15.0:
+        return 15
+    if 15.0 < real_total < 20.0:
+        return min(cap, round(real_total))
+    return max(MIN_SEGMENT_SECONDS, round(real_total))
+
+
 def _pad_cuts_to_cap(cuts: tuple[Cut, ...], cap: int) -> tuple[Cut, ...]:
-    """当单段节拍不足 cap 时，按电影叙事节奏插入无台词视觉补镜以配满完整生成时长。"""
+    """当单段节拍不足目标秒数时，按电影叙事节奏插入无台词视觉补镜配齐完整生成时长。"""
     items = list(cuts)
     if not items or cap <= 0:
         return cuts
 
     real_total = sum(c.seconds for c in items)
     deficit = cap - real_total
-    max_cuts = 4 if cap <= 15 else 7
-    min_pad, max_pad = (3.0, 4.5) if cap <= 15 else (4.0, 5.5)
+    max_cuts = 2 if cap <= 8 else (4 if cap <= 15 else 7)
+    min_pad, max_pad = (
+        (2.5, 4.0)
+        if cap <= 10
+        else ((3.0, 4.5) if cap <= 15 else (4.0, 5.5))
+    )
     pad_count = 0
 
     while deficit > 2.5 and len(items) < max_cuts:
@@ -936,13 +957,15 @@ def _partition_scene_beats(
 
 
 def _segment(scene: Scene, numbered: list[tuple[Beat, int]], index: int, cap: int) -> Segment:
-    raw_cuts = split_cuts(numbered, cap=cap)
-    cuts = _pad_cuts_to_cap(raw_cuts, cap)
+    real_total = sum(beat_seconds(beat) for beat, _ in numbered)
+    target_sec = _resolve_segment_target_seconds(real_total, cap)
+    raw_cuts = split_cuts(numbered, cap=target_sec)
+    cuts = _pad_cuts_to_cap(raw_cuts, target_sec)
     return Segment(
         index=index,
         scene=scene,
         cuts=cuts,
-        seconds=cap,
+        seconds=target_sec,
         beat_range=(numbered[0][1], numbered[-1][1]),
     )
 

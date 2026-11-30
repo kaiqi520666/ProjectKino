@@ -1672,12 +1672,17 @@ async def test_design_kind_allows_character_names_on_props_but_blocks_on_scenes(
 
 
 def test_60s_episode_budget_and_scene_count():
-    from app.modules.llm_engine.script_gen import _episode_budget, _recommended_scene_count
+    from app.modules.llm_engine.script_gen import (
+        _episode_budget,
+        _max_unique_scenes_for_short_episode,
+        _recommended_scene_count,
+    )
 
     budget = _episode_budget(60)
     assert budget["minSeconds"] == 51.0
     assert budget["maxSeconds"] == 69.0
-    assert _recommended_scene_count(60) == {"min": 1, "max": 2}
+    assert _recommended_scene_count(60) == {"min": 1, "max": 4}
+    assert _max_unique_scenes_for_short_episode(60) == 3
 
 
 def test_text_quality_punctuation_world_taboos_and_cliches():
@@ -2434,7 +2439,16 @@ async def test_continuity_ledger_tracks_prop_trail_and_hard_facts_across_episode
 
 @pytest.mark.asyncio
 async def test_split_episode_packs_full_cap_15s_and_30s_and_rejects_lazy_filler():
-    from app.modules.llm_engine.storyboard_gen import split_episode
+    from app.modules.llm_engine.storyboard_gen import _resolve_segment_target_seconds, split_episode
+
+    # 分档智能吸附：主戏吃满 30s/15s，11-15s 中短戏吸附整 15s，极短切场保留自然整数秒
+    assert _resolve_segment_target_seconds(24.0, 30) == 30
+    assert _resolve_segment_target_seconds(12.5, 30) == 15
+    assert _resolve_segment_target_seconds(17.0, 30) == 17
+    assert _resolve_segment_target_seconds(8.2, 30) == 8
+    assert _resolve_segment_target_seconds(3.0, 30) == 5
+    assert _resolve_segment_target_seconds(11.0, 15) == 15
+    assert _resolve_segment_target_seconds(7.4, 15) == 7
 
     outline_dict = _valid_outline(count=1)
     script_15 = await generate_script(
@@ -2457,7 +2471,38 @@ async def test_split_episode_packs_full_cap_15s_and_30s_and_rejects_lazy_filler(
     assert all(seg.seconds == 30 for seg in segs_30)
     assert all(len(seg.cuts) <= 7 for seg in segs_30)
 
-    # 极短一场（~8.3s）在 15s 档下必须自动插视觉补镜配满 15s，且禁止补镜写「原地发呆」
+    # 8s 短切场在 30s 档下保持 8s，不会硬灌 22 秒空镜
+    quick_cut_ep = SchemaEpisode.model_validate(
+        {
+            "number": 1,
+            "title": "短切场不灌水",
+            "summary": "敌方指挥部短切。",
+            "hook": "望远镜观察。",
+            "cliff": "下令开炮。",
+            "hookBeat": [1, 1],
+            "scenes": [
+                {
+                    "sceneId": "S01",
+                    "lighting": "昏黄台灯",
+                    "characters": ["C01"],
+                    "props": ["P01"],
+                    "flow": [
+                        {"action": "年轻女性拉开窗帘望向街口。"},
+                        {"speaker": "C01", "delivery": "压低声音", "line": "他们已经摸到街尾了。"},
+                        {"action": "手指扣紧木杆，转身走向门口。"},
+                    ],
+                }
+            ],
+            "targetSeconds": 10,
+            "seconds": 7.7,
+            "script": "短切正文",
+        }
+    )
+    quick_segs = split_episode(quick_cut_ep, 30)
+    assert len(quick_segs) == 1
+    assert quick_segs[0].seconds == 7
+
+    # 中短主戏（~11s）在 15s 档下自动吸附并插视觉补镜配满 15s，且禁止补镜写「原地发呆」
     short_ep = SchemaEpisode.model_validate(
         {
             "number": 1,
@@ -2474,12 +2519,14 @@ async def test_split_episode_packs_full_cap_15s_and_30s_and_rejects_lazy_filler(
                     "props": ["P01"],
                     "flow": [
                         {"action": "年轻女性缓缓举起木质晾衣杆对准墙壁。"},
-                        {"speaker": "C01", "delivery": "压低声音", "line": "隔壁到底是谁？"},
+                        {"speaker": "C01", "delivery": "压低声音", "line": "隔壁到底是谁？立刻停手！"},
+                        {"action": "墙面震落灰尘，她屏住呼吸贴近木门侧耳倾听。"},
+                        {"speaker": "C01", "delivery": "沉声试探", "line": "屋里有人吗？出来说话！"},
                     ],
                 }
             ],
             "targetSeconds": 15,
-            "seconds": 4.3,
+            "seconds": 10.6,
             "script": "短场正文",
         }
     )
