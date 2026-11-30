@@ -2,7 +2,11 @@ import re
 from math import ceil
 
 from app.modules.llm_engine.schema import Beat, EpisodeDraft, EpisodePlan, Outline
-from app.modules.llm_engine.text_quality import detect_ai_cliches, detect_world_taboos
+from app.modules.llm_engine.text_quality import (
+    detect_ai_cliches,
+    detect_in_scene_location_cut,
+    detect_world_taboos,
+)
 
 CHARS_PER_SECOND = 4.5
 ACTION_SECONDS = 2.5
@@ -134,6 +138,12 @@ def episode_problems(
                         problems.append(
                             f"{where}出现了不符合世界观（{outline.world.era}）的时代外物件/用词「{'、'.join(taboos)}」，请改写。"
                         )
+                loc_cut = detect_in_scene_location_cut(beat.action, scene.sceneId, outline.scenes)
+                if loc_cut:
+                    problems.append(
+                        f"{where}：{loc_cut}。当前场锁定场景 {scene.sceneId}，"
+                        "严禁在同一场内用动作描写偷换物理地点，如需换景请拆成独立场次并保证足够时长。"
+                    )
                 continue
             if beat.speaker != "VO" and beat.speaker not in scene.characters:
                 problems.append(

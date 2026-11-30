@@ -342,11 +342,13 @@ function openDetail(job: AdminJobItem) {
       v-model:open="imagePreviewOpen"
       :src="imagePreviewSrc"
       :title="imagePreviewTitle"
+      :collectable="false"
     />
     <VideoPreview
       v-model:open="videoPreviewOpen"
       :src="videoPreviewSrc"
       :title="videoPreviewTitle"
+      :collectable="false"
       autoplay
     />
 

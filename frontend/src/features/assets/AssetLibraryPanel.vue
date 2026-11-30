@@ -253,12 +253,14 @@ defineExpose({ resetState, stopAudio })
       v-model:open="previewOpen"
       :src="previewItem.mediaUrl"
       :title="previewItem.title"
+      :collectable="false"
     />
     <VideoPreview
       v-else-if="previewItem?.kind === 'video' && previewItem.mediaUrl"
       v-model:open="previewOpen"
       :src="previewItem.mediaUrl"
       :title="previewItem.title"
+      :collectable="false"
       autoplay
     />
   </div>

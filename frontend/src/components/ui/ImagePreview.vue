@@ -1,13 +1,36 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { ChevronLeft, ChevronRight, Download, ImageOff, Loader2, Maximize, Minus, Plus, Scan } from 'lucide-vue-next'
+import { Bookmark, ChevronLeft, ChevronRight, Download, ImageOff, Loader2, Maximize, Minus, Plus, Scan } from 'lucide-vue-next'
+import { isCollectableMediaUrl } from '@/features/assets/user-assets-helpers'
+import { useUserAssetsStore } from '@/features/assets/user-assets-store'
+import { apiErrorMessage } from '@/lib/api-error'
 import { downloadMediaUrl } from '@/lib/media-download'
+import { useAuthStore } from '@/stores/auth'
+import { useUiStore } from '@/stores/ui'
 import MediaPreviewDialog from './MediaPreviewDialog.vue'
 import UiIconButton from './UiIconButton.vue'
 
 type PreviewImage = { src: string; title: string }
-const props = defineProps<PreviewImage & { items?: PreviewImage[] }>()
+const props = withDefaults(
+  defineProps<
+    PreviewImage & {
+      items?: PreviewImage[]
+      collectable?: boolean
+      librarySourceType?: 'studio' | 'canvas' | 'upload'
+      librarySourceId?: string | null
+    }
+  >(),
+  {
+    items: undefined,
+    collectable: true,
+    librarySourceType: 'studio',
+    librarySourceId: null,
+  },
+)
 const open = defineModel<boolean>('open', { default: false })
+const auth = useAuthStore()
+const ui = useUiStore()
+const userAssets = useUserAssetsStore()
 const viewport = ref<HTMLElement>()
 const image = ref<HTMLImageElement>()
 const size = ref({ width: 0, height: 0 })
@@ -16,12 +39,15 @@ const failed = ref(false)
 const manualScale = ref<number>()
 const index = ref(0)
 const downloading = ref(false)
+const togglingLibrary = ref(false)
 const drag = ref<{ id: number; x: number; y: number; left: number; top: number; moved: boolean }>()
 let suppressCloseClick = false
 
 const items = computed(() => props.items?.some(item => item.src === props.src && item.title === props.title)
   ? props.items : [{ src: props.src, title: props.title }])
 const current = computed(() => items.value[index.value] ?? items.value[0]!)
+const canCollect = computed(() => props.collectable && auth.isAuthenticated && isCollectableMediaUrl(current.value.src))
+const isSavedInLibrary = computed(() => canCollect.value && userAssets.isSaved('image', current.value.src))
 const fit = computed(() => natural.value.width && natural.value.height
   ? Math.min(1, size.value.width / natural.value.width, size.value.height / natural.value.height)
   : 0)
@@ -51,6 +77,16 @@ watch([open, () => current.value.src], () => {
   drag.value = undefined
   viewport.value?.scrollTo(0, 0)
 })
+
+watch(
+  open,
+  (visible) => {
+    if (visible && props.collectable && auth.isAuthenticated) {
+      void userAssets.ensureLoaded().catch(() => {})
+    }
+  },
+  { immediate: true },
+)
 
 function loaded(event: Event) {
   const target = event.currentTarget as HTMLImageElement
@@ -134,6 +170,32 @@ async function downloadImage() {
     downloading.value = false
   }
 }
+
+async function toggleLibrary() {
+  if (!canCollect.value || togglingLibrary.value) return
+  togglingLibrary.value = true
+  const title = current.value.title.trim() || '图片素材'
+  const mediaName = title.replace(/[\\/:*?"<>|]+/g, '_')
+  try {
+    const result = await userAssets.toggleMediaAsset({
+      kind: 'image',
+      title,
+      mediaUrl: current.value.src,
+      mediaKey: null,
+      mediaName,
+      sourceType: props.librarySourceType,
+      sourceId: props.librarySourceId ?? null,
+    })
+    ui.notify(
+      result.saved ? '已保存到素材库' : '已从素材库移出',
+      result.saved ? 'success' : 'info',
+    )
+  } catch (error) {
+    ui.notify(apiErrorMessage(error), 'error')
+  } finally {
+    togglingLibrary.value = false
+  }
+}
 </script>
 
 <template>
@@ -170,6 +232,16 @@ async function downloadImage() {
         <UiIconButton v-if="ready" label="下载图片" :disabled="downloading" @click="downloadImage">
           <Loader2 v-if="downloading" class="image-preview-spin" :size="18" aria-hidden="true" />
           <Download v-else :size="18" aria-hidden="true" />
+        </UiIconButton>
+        <UiIconButton
+          v-if="canCollect"
+          :label="isSavedInLibrary ? '已在素材库（点击移出）' : '保存到素材库'"
+          :active="isSavedInLibrary"
+          :disabled="togglingLibrary"
+          @click="toggleLibrary"
+        >
+          <Loader2 v-if="togglingLibrary" class="image-preview-spin" :size="18" aria-hidden="true" />
+          <Bookmark v-else :size="18" :fill="isSavedInLibrary ? 'currentColor' : 'none'" aria-hidden="true" />
         </UiIconButton>
       </div>
     </template>

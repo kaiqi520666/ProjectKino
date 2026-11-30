@@ -172,7 +172,13 @@ async function handleDownloadComposed() {
     <div v-if="episode" class="episode-actions">
       <span v-if="clipCount" class="episode-meta">{{ readyCount }}/{{ clipCount }} 片段已有视频</span>
       <template v-if="episode.composedVideoUrl">
-        <VideoPreview :src="episode.composedVideoUrl" :title="`${episodeIndex} 完整成片`" autoplay>
+        <VideoPreview
+          :src="episode.composedVideoUrl"
+          :title="`${projectName} · 第${episode.number}集成片`"
+          :collectable="persisted"
+          :library-source-id="projectId"
+          autoplay
+        >
           <template #trigger>
             <UiButton variant="outline" size="sm">
               <template #leading><Play :size="14" aria-hidden="true" /></template>

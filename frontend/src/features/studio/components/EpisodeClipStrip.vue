@@ -17,7 +17,6 @@ import {
 } from 'lucide-vue-next'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiIconButton from '@/components/ui/UiIconButton.vue'
-import { isCollectableMediaUrl } from '@/features/assets/user-assets-helpers'
 import { fallbackImgToOriginal, ossImageUrl, ossVideoSnapshotUrl } from '@/lib/oss-media'
 import type { StoryboardClip } from '../studio-storyboard'
 
@@ -37,8 +36,6 @@ const props = defineProps<{
   isClipGenerating: (clip: StoryboardClip) => boolean
   clipJobProgress: (clip: StoryboardClip) => string
   clipFailedReason: (clip: StoryboardClip) => string
-  isClipInLibrary?: (clip: StoryboardClip) => boolean
-  isClipLibraryBusy?: (clip: StoryboardClip) => boolean
 }>()
 
 const emit = defineEmits<{
@@ -48,7 +45,6 @@ const emit = defineEmits<{
   toggleCheck: [clip: StoryboardClip]
   openBatchFromSelection: []
   collectSelection: []
-  toggleClipLibrary: [clip: StoryboardClip]
   preview: [clip: StoryboardClip]
   delete: [clipId: number, event: MouseEvent]
   add: []
@@ -262,21 +258,6 @@ defineExpose({ scrollToEnd, focusSelectedOrAdd })
           <Play :size="15" fill="currentColor" aria-hidden="true" />
         </button>
 
-        <button
-          v-if="persisted && !selectMode && isCollectableMediaUrl(item.videoUrl) && !isClipBusy(item)"
-          type="button"
-          class="episode-clip-bookmark"
-          :class="{ 'is-saved': isClipInLibrary?.(item) }"
-          :disabled="isClipLibraryBusy?.(item)"
-          :aria-pressed="isClipInLibrary?.(item)"
-          :aria-label="isClipInLibrary?.(item) ? `从素材库移除片段 ${item.id}` : `将片段 ${item.id} 加入素材库`"
-          :title="isClipInLibrary?.(item) ? '已在素材库（点击取消收藏）' : '加入素材库'"
-          @click.stop="emit('toggleClipLibrary', item)"
-        >
-          <Loader2 v-if="isClipLibraryBusy?.(item)" class="is-spin" :size="12" aria-hidden="true" />
-          <Bookmark v-else :size="12" :fill="isClipInLibrary?.(item) ? 'currentColor' : 'none'" aria-hidden="true" />
-        </button>
-
         <UiIconButton
           v-if="!selectMode && !locked && !isClipBusy(item)"
           class="episode-clip-delete"
@@ -476,34 +457,8 @@ defineExpose({ scrollToEnd, focusSelectedOrAdd })
   border-color: var(--color-error);
   color: var(--color-error);
 }
-.episode-clip-bookmark {
-  position: absolute;
-  right: 5px;
-  bottom: 34px;
-  z-index: 2;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 1px solid var(--border-control);
-  border-radius: 6px;
-  background: rgb(9 10 13 / 82%);
-  color: var(--color-text);
-  cursor: pointer;
-  transition: opacity .15s, border-color .15s, background-color .15s, color .15s;
-}
-.episode-clip-bookmark:is(:hover, :focus-visible) {
-  border-color: var(--color-gold);
-  color: var(--color-gold-soft);
-}
-.episode-clip-bookmark.is-saved {
-  border-color: rgb(240 184 75 / 55%);
-  background: rgb(26 22 14 / 92%);
-  color: var(--color-gold-soft);
-}
 @media (hover: hover) and (pointer: fine) {
-  .episode-clips > li:not(:hover):not(:focus-within) :deep(.episode-clip-delete),
-  .episode-clips > li:not(:hover):not(:focus-within) .episode-clip-bookmark:not(.is-saved) {
+  .episode-clips > li:not(:hover):not(:focus-within) :deep(.episode-clip-delete) {
     opacity: 0;
     pointer-events: none;
   }

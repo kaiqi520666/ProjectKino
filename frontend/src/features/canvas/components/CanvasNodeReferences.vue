@@ -74,8 +74,8 @@ function show(node: CanvasNode) {
       <button type="button" class="canvas-reference-remove" :title="'移除引用 ' + name(node)" :aria-label="'移除引用 ' + name(node)" @click="emit('remove', node.id)"><X :size="12" /></button>
     </div>
   </div>
-  <ImagePreview v-if="previewKind === 'image' && preview?.data.media" v-model:open="open" :src="preview.data.media.url" :title="name(preview)" :items="images" />
-  <VideoPreview v-else-if="previewKind === 'video' && preview?.data.media" v-model:open="open" :src="preview.data.media.url" :title="name(preview)" />
+  <ImagePreview v-if="previewKind === 'image' && preview?.data.media" v-model:open="open" :src="preview.data.media.url" :title="name(preview)" :items="images" library-source-type="canvas" />
+  <VideoPreview v-else-if="previewKind === 'video' && preview?.data.media" v-model:open="open" :src="preview.data.media.url" :title="name(preview)" library-source-type="canvas" />
   <UiDialog v-else v-model:open="open" :title="preview ? name(preview) : '引用预览'" size="wide">
     <CanvasMarkdown v-if="preview?.data.text" :value="preview.data.text" />
     <MediaPlayer v-else-if="previewKind === 'audio' && preview?.data.media" :key="preview.data.media.url"

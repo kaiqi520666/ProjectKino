@@ -203,8 +203,8 @@ def upsert_storyboard_grid_prompt(
         lines = [header_line, "", *lines] if lines else [header_line]
     with_header = "\n".join(lines)
 
-    # 优先插入在【人物关系与构图逻辑】前，其次第一个【镜头前，否则附在末尾。
-    anchor_match = re.search(r"(?=\n【人物关系与构图逻辑】)", with_header)
+    # 优先插入在【场景空间与光影锚点】（兼容旧版【人物关系与构图逻辑】）前，其次第一个【镜头前，否则附在末尾。
+    anchor_match = re.search(r"(?=\n【(?:场景空间与光影锚点|人物关系与构图逻辑)】)", with_header)
     if anchor_match is None:
         anchor_match = re.search(r"(?=\n【镜头)", with_header)
     if anchor_match is not None:

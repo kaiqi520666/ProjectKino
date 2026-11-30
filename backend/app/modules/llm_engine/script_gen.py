@@ -41,6 +41,7 @@ from app.modules.llm_engine.schema import (
 )
 from app.modules.llm_engine.text_quality import (
     detect_ai_cliches,
+    detect_in_scene_location_cut,
     detect_world_taboos,
     normalize_zh_punctuation,
 )
@@ -180,7 +181,7 @@ class SceneBeatPlan(Record):
     characters: list[CharacterId] = Field(default_factory=list)
     props: list[PropId] = Field(default_factory=list)
     goal: Text
-    targetSeconds: Annotated[int, Field(ge=20, le=MAX_GROUP_SECONDS)]
+    targetSeconds: Annotated[int, Field(ge=15, le=MAX_GROUP_SECONDS)]
 
 
 class EpisodeBeatSheet(Record):
@@ -315,9 +316,21 @@ def verify_outline(ctx: RunContext[OutlineContext], outline: Outline) -> Outline
     if len(prop_ids) != len(outline.props):
         problems.append("道具编号重复。")
 
+    max_ep_scenes = _max_scenes_for_short_episode(
+        ctx.deps.settings.secondsPerEpisode,
+        ctx.deps.settings.maxSegmentDuration,
+    )
     for plan in outline.episodes:
         if not plan.characterIds or not plan.sceneIds:
             problems.append(f"第 {plan.number} 集必须列出本集角色和场景。")
+        unique_scenes = list(dict.fromkeys(plan.sceneIds))
+        if max_ep_scenes is not None and len(unique_scenes) > max_ep_scenes:
+            problems.append(
+                f"第 {plan.number} 集安排了 {len(unique_scenes)} 个场景 {unique_scenes}，"
+                f"超过单集 {ctx.deps.settings.secondsPerEpisode} 秒"
+                f"（单段 {ctx.deps.settings.maxSegmentDuration} 秒）的红果场景上限 {max_ep_scenes} 个；"
+                "请合并碎片过场或 3–5 秒尾声场景，保持单集 1–2 个扎实主场景。"
+            )
         problems.extend(
             f"第 {plan.number} 集引用了不存在的角色 {v}。"
             for v in plan.characterIds
@@ -453,6 +466,12 @@ def _scenes_structural_problems(scenes: Sequence[Scene], outline: Outline) -> li
                         problems.append(
                             f"{where}出现了不符合世界观（{outline.world.era}）的时代外物件/用词「{'、'.join(taboos)}」，请改写。"
                         )
+                loc_cut = detect_in_scene_location_cut(beat.action, scene.sceneId, outline.scenes)
+                if loc_cut:
+                    problems.append(
+                        f"{where}：{loc_cut}。当前场锁定场景 {scene.sceneId}，"
+                        "严禁在同一场内用动作描写偷换物理地点，如需换景请拆成独立场次并保证足够时长。"
+                    )
                 for phrase in detect_ai_cliches(beat.action):
                     if phrase not in group_cliches:
                         group_cliches.append(phrase)
@@ -529,8 +548,21 @@ def verify_beat_sheet(ctx: RunContext[BeatSheetContext], sheet: EpisodeBeatSheet
         for prop_id in scene.props:
             if prop_id not in valid_props:
                 structural.append(f"节拍表第 {idx} 场引用了不存在的道具 {prop_id}。")
+        loc_cut = detect_in_scene_location_cut(scene.goal, scene.sceneId, outline.scenes)
+        if loc_cut:
+            structural.append(
+                f"节拍表第 {idx} 场（{scene.sceneId}）的 goal：{loc_cut}，请拆分为独立场次或删除跨景描写。"
+            )
     if not used_planned:
         structural.append(f"节拍表未包含本集计划场景 {sorted(planned_scenes)} 中的任何一场。")
+
+    seg_cap = ctx.deps.settings.maxSegmentDuration
+    max_ep_scenes = _max_scenes_for_short_episode(target, seg_cap)
+    if max_ep_scenes is not None and len(sheet.scenes) > max_ep_scenes:
+        structural.append(
+            f"本集安排了 {len(sheet.scenes)} 场，超过单集 {target} 秒（单段 {seg_cap} 秒）的"
+            f"红果场景上限 {max_ep_scenes} 场；请合并过短或碎片尾声场次，单集控制在 1–{max_ep_scenes} 场。"
+        )
 
     total_planned = sum(scene.targetSeconds for scene in sheet.scenes)
     low, high = seconds_range(target, 0.15)
@@ -539,8 +571,7 @@ def verify_beat_sheet(ctx: RunContext[BeatSheetContext], sheet: EpisodeBeatSheet
         duration_err.append(
             f"各场 targetSeconds 总和为 {total_planned} 秒，偏离目标 {target} 秒（建议 {low}–{high} 秒）。"
         )
-    seg_cap = ctx.deps.settings.maxSegmentDuration
-    min_scene_seconds = max(15, round(seg_cap * 0.75))
+    min_scene_seconds = max(15, seg_cap)
     if target >= seg_cap and len(sheet.scenes) > 1:
         short_scenes = [
             f"第{scene.index}场({scene.targetSeconds}s)"
@@ -760,7 +791,18 @@ def _build_group_writer(model: Model, source: Source | None) -> Agent[SceneGroup
     return writer
 
 
-def _recommended_scene_count(target: int) -> dict[str, int]:
+def _max_scenes_for_short_episode(target: int, seg_cap: int) -> int | None:
+    if target > 150:
+        return None
+    hongguo_cap = 2 if target <= 90 else 3
+    cap_limit = max(1, target // max(1, seg_cap))
+    return min(hongguo_cap, cap_limit)
+
+
+def _recommended_scene_count(target: int, cap: int = 15) -> dict[str, int]:
+    if target <= 150:
+        high = _max_scenes_for_short_episode(target, cap) or 2
+        return {"min": 1, "max": max(1, high)}
     low = max(1, round(target / 130))
     high = max(low + 1, min(14, round(target / 60)))
     return {"min": low, "max": high}
@@ -884,7 +926,7 @@ def _episode_payload(
         "mode": source.mode if source is not None else "story",
         "episodeSeconds": target,
         "segmentDurationSeconds": settings.maxSegmentDuration,
-        "recommendedSceneCount": _recommended_scene_count(target),
+        "recommendedSceneCount": _recommended_scene_count(target, settings.maxSegmentDuration),
         "continuity": outline.continuity,
         "episode": plan.model_dump(),
         **_cards(outline, plan),
@@ -1129,7 +1171,16 @@ def _outline_scale_guide(settings: ProjectSettings, mode: Literal["story", "uplo
                 )
             ),
         }
-    if settings.secondsPerEpisode >= 300:
+    if settings.secondsPerEpisode <= 150:
+        max_sc = _max_scenes_for_short_episode(
+            settings.secondsPerEpisode, settings.maxSegmentDuration
+        ) or 2
+        guide["scenesPerEpisodeHint"] = (
+            f"对齐红果竖屏短剧制片标准：本剧单集 {settings.secondsPerEpisode} 秒、"
+            f"单段 {settings.maxSegmentDuration} 秒，每集默认安排 1–2 个扎实主场景（硬上限 {max_sc} 个）；"
+            "3–5 秒尾声或悬念钩子留在当前主场景用特写/道具完成，严禁为了几秒尾声单开新场景。"
+        )
+    elif settings.secondsPerEpisode >= 300:
         guide["scenesPerEpisodeHint"] = (
             "单集达到 5 分钟以上，每集建议安排 3–6 个独立场次切换与多轮冲突递进，避免整集困在单一房间纯对话。"
         )

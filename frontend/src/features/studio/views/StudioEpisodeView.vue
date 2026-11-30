@@ -76,7 +76,7 @@ const selectMode = ref(false)
 const checkedClipIds = ref<string[]>([])
 const submittingAction = ref(false)
 const reorderingClips = ref(false)
-const previewClip = ref<{ id: number; src: string; poster?: string; title?: string } | null>(null)
+const previewClip = ref<{ id: number; src: string; poster?: string; title?: string; sourceId?: string | null } | null>(null)
 const previewOpen = computed({
   get: () => previewClip.value !== null,
   set: (value: boolean) => {
@@ -357,10 +357,16 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleEpisodeKeydown)
 })
 
-function openClipPreview(item: { id: number; videoUrl?: string; previewUrl?: string }) {
+function openClipPreview(item: { id: number; backendId?: string; videoUrl?: string; previewUrl?: string }) {
   if (!item.videoUrl) return
   selectedId.value = item.id
-  previewClip.value = { id: item.id, src: item.videoUrl, poster: item.previewUrl }
+  previewClip.value = {
+    id: item.id,
+    src: item.videoUrl,
+    poster: item.previewUrl,
+    title: `${projectName.value} · 第${number.value}集 片段${item.id}`,
+    sourceId: item.backendId ?? null,
+  }
 }
 
 function openRefVideoPreview(url: string, previewTitle: string) {
@@ -515,15 +521,12 @@ function openBatchFromSelection() {
           :is-clip-generating="isClipGenerating"
           :clip-job-progress="clipJobProgress"
           :clip-failed-reason="clipFailedReason"
-          :is-clip-in-library="isClipInLibrary"
-          :is-clip-library-busy="isClipLibraryBusy"
           @select="selectedId = $event"
           @move="moveClipOrder"
           @toggle-select-mode="toggleSelectMode"
           @toggle-check="toggleClipCheck"
           @open-batch-from-selection="openBatchFromSelection"
           @collect-selection="collectSelectedClips"
-          @toggle-clip-library="toggleClipLibrary"
           @preview="openClipPreview"
           @delete="confirmClipDeletion"
           @add="addClip"
@@ -593,6 +596,8 @@ function openBatchFromSelection() {
       :src="previewClip.src"
       :poster="previewClip.poster"
       :title="previewClip.title || `片段 ${previewClip.id}`"
+      :collectable="project.persisted"
+      :library-source-id="previewClip.sourceId ?? null"
       autoplay
     />
 

@@ -499,8 +499,8 @@ onBeforeUnmount(() => {
       @select="useLibraryItem"
     />
 
-    <ImagePreview v-if="previewMedia?.kind === 'image'" v-model:open="previewOpen" :src="previewMedia.media.url" :title="previewMedia.media.name" />
-    <VideoPreview v-else-if="previewMedia" v-model:open="previewOpen" :src="previewMedia.media.url" :title="previewMedia.media.name" />
+    <ImagePreview v-if="previewMedia?.kind === 'image'" v-model:open="previewOpen" :src="previewMedia.media.url" :title="previewMedia.media.name" library-source-type="canvas" />
+    <VideoPreview v-else-if="previewMedia" v-model:open="previewOpen" :src="previewMedia.media.url" :title="previewMedia.media.name" library-source-type="canvas" />
   </main>
 </template>
 

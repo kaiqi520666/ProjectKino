@@ -109,6 +109,17 @@ def test_upsert_and_remove_storyboard_grid_prompt_preserves_cuts_cleanly():
     restored = remove_storyboard_grid_prompt(redrawn)
     assert restored == original
 
+    # New header 【场景空间与光影锚点】 is also anchored before cuts
+    new_header_prompt = original.replace("【人物关系与构图逻辑】", "【场景空间与光影锚点】")
+    with_grid_new = upsert_storyboard_grid_prompt(
+        new_header_prompt,
+        slot_index=3,
+        grid_layout="2x2",
+        cell_mapping=mapping,
+    )
+    assert with_grid_new.index("【分镜宫格驱动】") < with_grid_new.index("【场景空间与光影锚点】")
+    assert remove_storyboard_grid_prompt(with_grid_new) == new_header_prompt
+
 
 @pytest.mark.asyncio
 async def test_plan_keyframe_grid_validates_pollution_and_builds_borderless_prompt():
