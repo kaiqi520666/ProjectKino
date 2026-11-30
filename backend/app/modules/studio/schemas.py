@@ -22,9 +22,9 @@ class ProjectSettingsIn(CamelModel):
     visual_style: str = Field(min_length=1, max_length=80)
     visual_style_label: str = Field(default="", max_length=500)
     episode_count: int = Field(ge=1, le=MAX_INITIAL_EPISODES)
-    max_segment_duration: Literal[15, 30] = 15
+    max_segment_duration: Literal[15, 30] = 30
     seconds_per_episode: int = Field(default=60, ge=MIN_EPISODE_SECONDS, le=MAX_EPISODE_SECONDS)
-    background_music: bool = True
+    background_music: bool = False
     image_model_id: str | None = Field(default=None, max_length=48)
     image_tier: Literal["web", "1k", "2k", "4k"] | None = None
     video_model_id: str | None = Field(default=None, max_length=48)

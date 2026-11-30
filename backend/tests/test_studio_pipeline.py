@@ -1106,6 +1106,8 @@ def test_project_settings_duration_total_cap_and_upload_limit():
     )
     assert ok_60.seconds_per_episode == 60
     assert ok_60.episode_count == 30
+    assert ok_60.max_segment_duration == 30
+    assert ok_60.background_music is False
 
     ok_90 = ProjectSettingsIn(
         name="一分半短剧",

@@ -4,7 +4,7 @@ import { defaultArtStyle } from './art-styles.ts'
 export const videoRatios: readonly ImageAspectRatio[] = ['9:16', '16:9', '1:1', '4:3', '3:4']
 export const segmentDurations = [15, 30] as const
 export type SegmentDuration = typeof segmentDurations[number]
-export const defaultSegmentDuration: SegmentDuration = 15
+export const defaultSegmentDuration: SegmentDuration = 30
 export const episodeDurationPresets = [60, 90, 120, 180, 300] as const
 export const minEpisodeDuration = 60
 export const maxEpisodeDuration = 600
@@ -78,7 +78,7 @@ export function initialDramaSettings(): DramaSettingsDraft {
     episodeCount: 5,
     maxSegmentDuration: defaultSegmentDuration,
     secondsPerEpisode: defaultEpisodeDuration,
-    backgroundMusic: true,
+    backgroundMusic: false,
     imageModelId: undefined,
     imageTier: '1k',
     videoModelId: undefined,

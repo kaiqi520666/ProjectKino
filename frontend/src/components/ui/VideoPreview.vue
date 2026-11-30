@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Bookmark, Download, Loader2 } from 'lucide-vue-next'
 import { isCollectableMediaUrl } from '@/features/assets/user-assets-helpers'
 import { useUserAssetsStore } from '@/features/assets/user-assets-store'
 import { apiErrorMessage } from '@/lib/api-error'
@@ -97,36 +96,20 @@ async function toggleLibrary() {
 </script>
 
 <template>
-  <MediaPreviewDialog v-model:open="open" :title="title" @keydown="player?.handlePreviewKey($event)">
+  <MediaPreviewDialog
+    v-model:open="open"
+    :title="title"
+    :can-collect="canCollect"
+    :is-saved-in-library="isSavedInLibrary"
+    :toggling-library="togglingLibrary"
+    :can-download="Boolean(src)"
+    :downloading="downloading"
+    download-label="下载视频"
+    @toggle-library="toggleLibrary"
+    @download="downloadVideo"
+    @keydown="player?.handlePreviewKey($event)"
+  >
     <template v-if="$slots.trigger" #trigger><slot name="trigger" /></template>
-    <template #header-actions>
-      <button
-        v-if="canCollect"
-        type="button"
-        class="ui-icon-button video-preview-action"
-        :class="{ 'is-saved': isSavedInLibrary }"
-        :disabled="togglingLibrary"
-        :aria-pressed="isSavedInLibrary"
-        :aria-label="isSavedInLibrary ? '已在素材库（点击移出）' : '保存到素材库'"
-        :title="isSavedInLibrary ? '已在素材库（点击移出）' : '保存到素材库'"
-        @click="toggleLibrary"
-      >
-        <Loader2 v-if="togglingLibrary" class="video-preview-spin" :size="18" aria-hidden="true" />
-        <Bookmark v-else :size="18" :fill="isSavedInLibrary ? 'currentColor' : 'none'" aria-hidden="true" />
-      </button>
-      <button
-        v-if="src"
-        type="button"
-        class="ui-icon-button video-preview-action"
-        :disabled="downloading"
-        aria-label="下载视频"
-        title="下载视频"
-        @click="downloadVideo"
-      >
-        <Loader2 v-if="downloading" class="video-preview-spin" :size="18" aria-hidden="true" />
-        <Download v-else :size="18" aria-hidden="true" />
-      </button>
-    </template>
     <MediaPlayer
       v-if="open"
       :key="src"
@@ -140,29 +123,3 @@ async function toggleLibrary() {
     />
   </MediaPreviewDialog>
 </template>
-
-<style scoped>
-.video-preview-action {
-  width: 40px;
-  height: 40px;
-  color: var(--color-text);
-  background: var(--color-elevated);
-  border-color: var(--border-control);
-}
-.video-preview-action:is(:hover, :focus-visible):not(:disabled) {
-  border-color: rgb(240 184 75 / 45%);
-  color: var(--color-gold-soft);
-}
-.video-preview-action.is-saved {
-  border-color: rgb(240 184 75 / 55%);
-  background: rgb(26 22 14 / 92%);
-  color: var(--color-gold-soft);
-}
-.video-preview-spin {
-  animation: video-preview-spin 1s linear infinite;
-}
-@keyframes video-preview-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-</style>

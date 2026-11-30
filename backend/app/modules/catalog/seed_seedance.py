@@ -1,15 +1,24 @@
-"""初始化上游 CC 全部 20 个 Seedance 视频模型（1 元 = 10 积分，全部启用）。"""
+"""初始化上游 CC 全部 26 个在售 Seedance 视频模型与校准积分定价（1 元 = 10 积分），并停用已下线渠道。"""
 
+import asyncio
 from dataclasses import dataclass
 from decimal import Decimal
 
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core.config import Settings
+from app.db.session import create_engine, dispose_engine
 from app.modules.catalog.models import AiModel, AiProvider, VideoModelPrice
 
 ALL_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]
 BASIC_RATIOS = ["1:1", "16:9", "9:16"]
+
+RETIRED_SEEDANCE_IDS: tuple[str, ...] = (
+    "sd-2.5-d1-480",
+    "sd-2.5-d1-720",
+    "seedance-2.5",
+)
 
 
 @dataclass(frozen=True)
@@ -31,9 +40,10 @@ class SeedanceSpec:
     max_prompt_chars: int = 5000
     sort: int = 100
     is_default: bool = False
+    is_default_long: bool = False
 
 
-# 全部 20 个 Seedance 型号：复用原有 seedance-2.0 (-> sd-2-c4) 与 seedance-2.5 (-> sd-2.5-c3) 主键
+# 全部 26 个在售 Seedance 型号：复用原有 seedance-2.0 (-> sd-2-c4) 主键，按 1 元 = 10 积分校准
 SEEDANCE_SPECS: list[SeedanceSpec] = [
     # ---- Seedance 2.0（10 个，按条计费，1 元 = 10 积分） ----
     SeedanceSpec(
@@ -62,7 +72,7 @@ SEEDANCE_SPECS: list[SeedanceSpec] = [
         description="标清极速特惠渠道，适合快速验证镜头节奏",
         resolutions=["480p"],
         unit="call",
-        credit_price=Decimal("9.0000"),
+        credit_price=Decimal("13.0000"),
         min_duration=4,
         max_duration=15,
         ratios=ALL_RATIOS,
@@ -79,7 +89,7 @@ SEEDANCE_SPECS: list[SeedanceSpec] = [
         description="最低成本试片档位，适合草稿预览与大批量测试",
         resolutions=["480p"],
         unit="call",
-        credit_price=Decimal("6.0000"),
+        credit_price=Decimal("9.0000"),
         min_duration=4,
         max_duration=15,
         ratios=ALL_RATIOS,
@@ -96,7 +106,7 @@ SEEDANCE_SPECS: list[SeedanceSpec] = [
         description="高清轻量特惠版，兼顾清晰度与低成本",
         resolutions=["720p"],
         unit="call",
-        credit_price=Decimal("9.0000"),
+        credit_price=Decimal("12.0000"),
         min_duration=4,
         max_duration=15,
         ratios=ALL_RATIOS,
@@ -113,7 +123,7 @@ SEEDANCE_SPECS: list[SeedanceSpec] = [
         description="标准画质特惠渠道，原生真人不卡脸",
         resolutions=["480p"],
         unit="call",
-        credit_price=Decimal("21.0000"),
+        credit_price=Decimal("18.0000"),
         min_duration=4,
         max_duration=15,
         ratios=ALL_RATIOS,
@@ -130,7 +140,7 @@ SEEDANCE_SPECS: list[SeedanceSpec] = [
         description="标准高清特惠渠道，人物表现与细节更均衡",
         resolutions=["720p"],
         unit="call",
-        credit_price=Decimal("28.0000"),
+        credit_price=Decimal("29.0000"),
         min_duration=4,
         max_duration=15,
         ratios=ALL_RATIOS,
@@ -154,6 +164,7 @@ SEEDANCE_SPECS: list[SeedanceSpec] = [
         max_ref_images=9,
         max_ref_videos=3,
         max_ref_audios=3,
+        max_prompt_chars=15000,
         sort=16,
     ),
     SeedanceSpec(
@@ -188,6 +199,7 @@ SEEDANCE_SPECS: list[SeedanceSpec] = [
         max_ref_images=9,
         max_ref_videos=3,
         max_ref_audios=3,
+        max_prompt_chars=15000,
         sort=18,
     ),
     SeedanceSpec(
@@ -207,7 +219,7 @@ SEEDANCE_SPECS: list[SeedanceSpec] = [
         max_ref_audios=3,
         sort=19,
     ),
-    # ---- Seedance 2.5（10 个：6 个按秒 + 4 个按条，1 元 = 10 积分） ----
+    # ---- Seedance 2.5（10 个：5 个按秒 + 5 个按条，1 元 = 10 积分） ----
     SeedanceSpec(
         model_id="cc-sd2.5-480",
         upstream_model_id="cc-sd2.5-480",
@@ -216,13 +228,14 @@ SEEDANCE_SPECS: list[SeedanceSpec] = [
         description="2.5 特惠标清按秒计费，适合短中时长低成本试片",
         resolutions=["480p"],
         unit="second",
-        credit_price=Decimal("1.9000"),
+        credit_price=Decimal("1.8000"),
         min_duration=5,
         max_duration=30,
         ratios=ALL_RATIOS,
         max_ref_images=30,
         max_ref_videos=10,
         max_ref_audios=10,
+        max_prompt_chars=15000,
         sort=20,
     ),
     SeedanceSpec(
@@ -233,14 +246,33 @@ SEEDANCE_SPECS: list[SeedanceSpec] = [
         description="2.5 特惠高清按秒计费，支持 30s 长镜头与多素材参考",
         resolutions=["720p"],
         unit="second",
-        credit_price=Decimal("3.6000"),
+        credit_price=Decimal("2.4000"),
         min_duration=5,
         max_duration=30,
         ratios=ALL_RATIOS,
         max_ref_images=30,
         max_ref_videos=10,
         max_ref_audios=10,
+        max_prompt_chars=15000,
         sort=21,
+    ),
+    SeedanceSpec(
+        model_id="cc-sd2.5-1080",
+        upstream_model_id="cc-sd2.5-1080",
+        category="Seedance 2.5",
+        display_name="Seedance 2.5 1080p 按秒",
+        description="2.5 满血超清 1080p 按秒计费，支持 5–30s 与 30 图 / 10 音视频参考",
+        resolutions=["1080p"],
+        unit="second",
+        credit_price=Decimal("3.0000"),
+        min_duration=5,
+        max_duration=30,
+        ratios=ALL_RATIOS,
+        max_ref_images=30,
+        max_ref_videos=10,
+        max_ref_audios=10,
+        max_prompt_chars=15000,
+        sort=22,
     ),
     SeedanceSpec(
         model_id="sd-2.5-d2",
@@ -250,14 +282,15 @@ SEEDANCE_SPECS: list[SeedanceSpec] = [
         description="标准标清按秒通道，支持 30 图与 10 音视频参考",
         resolutions=["480p"],
         unit="second",
-        credit_price=Decimal("2.9000"),
+        credit_price=Decimal("2.5000"),
         min_duration=5,
         max_duration=30,
         ratios=ALL_RATIOS,
         max_ref_images=30,
         max_ref_videos=10,
         max_ref_audios=10,
-        sort=22,
+        max_prompt_chars=15000,
+        sort=23,
     ),
     SeedanceSpec(
         model_id="sd-2.5-d3",
@@ -267,82 +300,87 @@ SEEDANCE_SPECS: list[SeedanceSpec] = [
         description="标准高清按秒通道，适合 5–16 秒中短镜头",
         resolutions=["720p"],
         unit="second",
-        credit_price=Decimal("3.9000"),
+        credit_price=Decimal("3.1000"),
         min_duration=5,
         max_duration=30,
         ratios=ALL_RATIOS,
         max_ref_images=30,
         max_ref_videos=10,
         max_ref_audios=10,
-        sort=23,
-    ),
-    SeedanceSpec(
-        model_id="sd-2.5-d1-480",
-        upstream_model_id="sd-2.5-d1-480",
-        category="Seedance 2.5",
-        display_name="Seedance 2.5 D1 480p 按秒",
-        description="全天稳定按秒通道，支持 4 秒起生成",
-        resolutions=["480p"],
-        unit="second",
-        credit_price=Decimal("4.7000"),
-        min_duration=4,
-        max_duration=30,
-        ratios=ALL_RATIOS,
-        max_ref_images=30,
-        max_ref_videos=10,
-        max_ref_audios=10,
+        max_prompt_chars=15000,
         sort=24,
     ),
     SeedanceSpec(
-        model_id="sd-2.5-d1-720",
-        upstream_model_id="sd-2.5-d1-720",
+        model_id="cc-sd2.5-t2-720",
+        upstream_model_id="cc-sd2.5-t2-720",
         category="Seedance 2.5",
-        display_name="Seedance 2.5 D1 720p 按秒",
-        description="全天稳定高清按秒通道，支持 4–30 秒全范围",
+        display_name="Seedance 2.5 T2 720p 按条",
+        description="2.5 满血特惠高清按条低价通道，支持 5–30s 与 30 图 / 10 音视频参考",
         resolutions=["720p"],
-        unit="second",
-        credit_price=Decimal("5.4000"),
-        min_duration=4,
-        max_duration=30,
-        ratios=ALL_RATIOS,
-        max_ref_images=30,
-        max_ref_videos=10,
-        max_ref_audios=10,
-        sort=25,
-    ),
-    SeedanceSpec(
-        model_id="sd-2.5-f2-480",
-        upstream_model_id="sd-2.5-f2-480",
-        category="Seedance 2.5",
-        display_name="Seedance 2.5 F2 480p 按条",
-        description="长镜头按条计费更省钱（约 300s 出片，不支持视频参考）",
-        resolutions=["480p"],
         unit="call",
         credit_price=Decimal("42.0000"),
         min_duration=5,
         max_duration=30,
         ratios=ALL_RATIOS,
-        max_ref_images=10,
-        max_ref_videos=0,
-        max_ref_audios=5,
-        sort=26,
+        max_ref_images=30,
+        max_ref_videos=10,
+        max_ref_audios=10,
+        max_prompt_chars=15000,
+        sort=25,
     ),
     SeedanceSpec(
-        model_id="sd-2.5-f2-720",
-        upstream_model_id="sd-2.5-f2-720",
+        model_id="cc-sd2.5-t-480",
+        upstream_model_id="cc-sd2.5-t-480",
         category="Seedance 2.5",
-        display_name="Seedance 2.5 F2 720p 按条",
-        description="高清长镜头按条一口价（不支持参考视频）",
-        resolutions=["720p"],
+        display_name="Seedance 2.5 T 480p 按条",
+        description="2.5 满血特惠标清按条一口价，支持 5–30s 与 30 图 / 10 音视频参考",
+        resolutions=["480p"],
         unit="call",
-        credit_price=Decimal("59.0000"),
+        credit_price=Decimal("45.0000"),
         min_duration=5,
         max_duration=30,
         ratios=ALL_RATIOS,
-        max_ref_images=10,
-        max_ref_videos=0,
-        max_ref_audios=5,
+        max_ref_images=30,
+        max_ref_videos=10,
+        max_ref_audios=10,
+        max_prompt_chars=15000,
+        sort=26,
+    ),
+    SeedanceSpec(
+        model_id="cc-sd2.5-t-720",
+        upstream_model_id="cc-sd2.5-t-720",
+        category="Seedance 2.5",
+        display_name="Seedance 2.5 T 720p 按条",
+        description="2.5 满血特惠高清按条一口价，支持 5–30s 与 30 图 / 10 音视频参考",
+        resolutions=["720p"],
+        unit="call",
+        credit_price=Decimal("49.0000"),
+        min_duration=5,
+        max_duration=30,
+        ratios=ALL_RATIOS,
+        max_ref_images=30,
+        max_ref_videos=10,
+        max_ref_audios=10,
+        max_prompt_chars=15000,
         sort=27,
+    ),
+    SeedanceSpec(
+        model_id="cc-sd2.5-t-1080",
+        upstream_model_id="cc-sd2.5-t-1080",
+        category="Seedance 2.5",
+        display_name="Seedance 2.5 T 1080p 按条",
+        description="2.5 满血超清 1080p 按条一口价，支持 5–30s 与 30 图 / 10 音视频参考",
+        resolutions=["1080p"],
+        unit="call",
+        credit_price=Decimal("74.0000"),
+        min_duration=5,
+        max_duration=30,
+        ratios=ALL_RATIOS,
+        max_ref_images=30,
+        max_ref_videos=10,
+        max_ref_audios=10,
+        max_prompt_chars=15000,
+        sort=28,
     ),
     SeedanceSpec(
         model_id="sd-2.5-c2",
@@ -359,34 +397,19 @@ SEEDANCE_SPECS: list[SeedanceSpec] = [
         max_ref_images=30,
         max_ref_videos=10,
         max_ref_audios=10,
-        sort=28,
-    ),
-    SeedanceSpec(
-        model_id="seedance-2.5",
-        upstream_model_id="sd-2.5-c3",
-        category="Seedance 2.5",
-        display_name="Seedance 2.5 C3 720p 按条",
-        description="2.5 全比例全功能按条通道，支持 4–30 秒长镜头",
-        resolutions=["720p"],
-        unit="call",
-        credit_price=Decimal("77.0000"),
-        min_duration=4,
-        max_duration=30,
-        ratios=ALL_RATIOS,
-        max_ref_images=30,
-        max_ref_videos=10,
-        max_ref_audios=10,
+        max_prompt_chars=15000,
         sort=29,
     ),
+    # ---- Seedance 2.5 Flash（6 个：2 个按秒 + 4 个按条，1 元 = 10 积分） ----
     SeedanceSpec(
-        model_id="cc-sd2.5-flash-t-480",
-        upstream_model_id="cc-sd2.5-flash-t-480",
+        model_id="cc-sd2.5-flash-480",
+        upstream_model_id="cc-sd2.5-flash-480",
         category="Seedance 2.5 Flash",
-        display_name="Seedance 2.5 Flash T 480p 按条",
-        description="特惠快速按条通道，5–30s 标清，支持 10 图 / 5 音频 / 5 视频参考",
+        display_name="Seedance 2.5 Flash 480p 按秒",
+        description="特惠快速按秒通道，5–30s 标清，支持 10 图 / 5 音频 / 5 视频参考",
         resolutions=["480p"],
-        unit="call",
-        credit_price=Decimal("24.0000"),
+        unit="second",
+        credit_price=Decimal("1.4000"),
         min_duration=5,
         max_duration=30,
         ratios=ALL_RATIOS,
@@ -397,74 +420,123 @@ SEEDANCE_SPECS: list[SeedanceSpec] = [
         sort=30,
     ),
     SeedanceSpec(
-        model_id="cc-sd2.5-t-480",
-        upstream_model_id="cc-sd2.5-t-480",
-        category="Seedance 2.5",
-        display_name="Seedance 2.5 T 480p 按条",
-        description="2.5 满血特惠标清按条一口价，支持 5–30s 与 30 图 / 10 音视频参考",
-        resolutions=["480p"],
-        unit="call",
-        credit_price=Decimal("32.0000"),
+        model_id="cc-sd2.5-flash-720",
+        upstream_model_id="cc-sd2.5-flash-720",
+        category="Seedance 2.5 Flash",
+        display_name="Seedance 2.5 Flash 720p 按秒",
+        description="特惠快速按秒高清通道，5–30s，支持 10 图 / 5 音频（不支持视频参考）",
+        resolutions=["720p"],
+        unit="second",
+        credit_price=Decimal("2.0000"),
         min_duration=5,
         max_duration=30,
         ratios=ALL_RATIOS,
-        max_ref_images=30,
-        max_ref_videos=10,
-        max_ref_audios=10,
-        max_prompt_chars=15000,
+        max_ref_images=10,
+        max_ref_videos=0,
+        max_ref_audios=5,
+        max_prompt_chars=10000,
         sort=31,
     ),
     SeedanceSpec(
-        model_id="cc-sd2.5-t2-720",
-        upstream_model_id="cc-sd2.5-t2-720",
-        category="Seedance 2.5",
-        display_name="Seedance 2.5 T2 720p 按条",
-        description="2.5 满血特惠高清按条低价通道，支持 5–30s 与 30 图 / 10 音视频参考",
-        resolutions=["720p"],
+        model_id="cc-sd2.5-flash-t-480",
+        upstream_model_id="cc-sd2.5-flash-t-480",
+        category="Seedance 2.5 Flash",
+        display_name="Seedance 2.5 Flash T 480p 按条",
+        description="特惠快速按条通道，5–30s 标清，约 300s 出片（不支持视频参考）",
+        resolutions=["480p"],
         unit="call",
-        credit_price=Decimal("35.0000"),
+        credit_price=Decimal("40.0000"),
         min_duration=5,
         max_duration=30,
         ratios=ALL_RATIOS,
-        max_ref_images=30,
-        max_ref_videos=10,
-        max_ref_audios=10,
-        max_prompt_chars=15000,
+        max_ref_images=10,
+        max_ref_videos=0,
+        max_ref_audios=5,
+        max_prompt_chars=10000,
         sort=32,
     ),
     SeedanceSpec(
-        model_id="cc-sd2.5-t-720",
-        upstream_model_id="cc-sd2.5-t-720",
-        category="Seedance 2.5",
-        display_name="Seedance 2.5 T 720p 按条",
-        description="2.5 满血特惠高清按条一口价，支持 5–30s 与 30 图 / 10 音视频参考",
+        model_id="cc-sd2.5-flash-t-720",
+        upstream_model_id="cc-sd2.5-flash-t-720",
+        category="Seedance 2.5 Flash",
+        display_name="Seedance 2.5 Flash T 720p 按条",
+        description="特惠快速按条高清通道，5–30s，支持 10 图 / 5 音频（不支持视频参考）",
         resolutions=["720p"],
         unit="call",
-        credit_price=Decimal("52.0000"),
+        credit_price=Decimal("44.0000"),
         min_duration=5,
         max_duration=30,
         ratios=ALL_RATIOS,
-        max_ref_images=30,
-        max_ref_videos=10,
-        max_ref_audios=10,
-        max_prompt_chars=15000,
+        max_ref_images=10,
+        max_ref_videos=0,
+        max_ref_audios=5,
+        max_prompt_chars=10000,
         sort=33,
+    ),
+    SeedanceSpec(
+        model_id="sd-2.5-f2-480",
+        upstream_model_id="sd-2.5-f2-480",
+        category="Seedance 2.5 Flash",
+        display_name="Seedance 2.5 Flash 480p 按条",
+        description="长镜头按条计费更省钱（约 300s 出片，不支持视频参考）",
+        resolutions=["480p"],
+        unit="call",
+        credit_price=Decimal("42.0000"),
+        min_duration=5,
+        max_duration=30,
+        ratios=ALL_RATIOS,
+        max_ref_images=10,
+        max_ref_videos=0,
+        max_ref_audios=5,
+        max_prompt_chars=10000,
+        sort=34,
+        is_default_long=True,
+    ),
+    SeedanceSpec(
+        model_id="sd-2.5-f2-720",
+        upstream_model_id="sd-2.5-f2-720",
+        category="Seedance 2.5 Flash",
+        display_name="Seedance 2.5 Flash 720p 按条",
+        description="高清长镜头按条一口价（不支持参考视频）",
+        resolutions=["720p"],
+        unit="call",
+        credit_price=Decimal("54.0000"),
+        min_duration=5,
+        max_duration=30,
+        ratios=ALL_RATIOS,
+        max_ref_images=10,
+        max_ref_videos=0,
+        max_ref_audios=5,
+        max_prompt_chars=10000,
+        sort=35,
     ),
 ]
 
 
 async def seed_all_seedance_models(session: AsyncSession) -> dict[str, int]:
-    """幂等写入/更新全部 20 个 Seedance 模型与初始积分定价（1 元 = 10 积分）。"""
+    """幂等写入/更新全部 26 个在售 Seedance 模型与校准定价（1 元 = 10 积分），并停用下线渠道。"""
     provider = await session.scalar(select(AiProvider).where(AiProvider.key == "cc"))
     if provider is None:
         raise RuntimeError("CC provider (key='cc') not found in ai_providers")
 
-    # 先清理原有视频默认标记，避免触发 uq_ai_models_default_media 冲突
+    # 先清理原有视频默认标记，避免触发 uq_ai_models_default_media / uq_ai_models_default_video_long 冲突
     existing_videos = list(
         await session.scalars(select(AiModel).where(AiModel.media_type == "video"))
     )
     for row in existing_videos:
         row.is_default = False
+        row.is_default_long = False
+    await session.flush()
+
+    disabled = 0
+    for retired_id in RETIRED_SEEDANCE_IDS:
+        retired = await session.scalar(select(AiModel).where(AiModel.id == retired_id))
+        if retired is not None:
+            retired.enabled = False
+            retired.upstream_available = False
+            retired.is_default = False
+            retired.is_default_long = False
+            disabled += 1
     await session.flush()
 
     created = 0
@@ -495,6 +567,7 @@ async def seed_all_seedance_models(session: AsyncSession) -> dict[str, int]:
                 enabled=True,
                 upstream_available=True,
                 is_default=spec.is_default,
+                is_default_long=spec.is_default_long,
                 sort=spec.sort,
                 capabilities=caps,
                 defaults=defaults,
@@ -509,6 +582,7 @@ async def seed_all_seedance_models(session: AsyncSession) -> dict[str, int]:
             model.enabled = True
             model.upstream_available = True
             model.is_default = spec.is_default
+            model.is_default_long = spec.is_default_long
             model.sort = spec.sort
             model.capabilities = caps
             model.defaults = defaults
@@ -536,4 +610,24 @@ async def seed_all_seedance_models(session: AsyncSession) -> dict[str, int]:
             price.credit_price = spec.credit_price
 
     await session.commit()
-    return {"created": created, "updated": updated, "total": len(SEEDANCE_SPECS)}
+    return {
+        "created": created,
+        "updated": updated,
+        "disabled": disabled,
+        "total": len(SEEDANCE_SPECS),
+    }
+
+
+async def _main() -> None:
+    engine = create_engine(Settings())
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with sessions() as session:
+            summary = await seed_all_seedance_models(session)
+        print(summary)
+    finally:
+        await dispose_engine(engine)
+
+
+if __name__ == "__main__":
+    asyncio.run(_main())

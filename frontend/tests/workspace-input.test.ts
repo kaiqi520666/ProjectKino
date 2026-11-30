@@ -46,10 +46,12 @@ test('short drama requires valid project settings', () => {
   assert.equal(resolveDramaSettings({ ...draft, visualStyle: '' }), null)
 })
 
-test('short drama defaults to a 15-second segment cap and supports 30 seconds', () => {
+test('short drama defaults to a 30-second segment cap and backgroundMusic false, and supports 15s / BGM true', () => {
   const draft = { ...initialDramaSettings(), name: 'Night Files' }
-  assert.equal(resolveDramaSettings(draft)?.maxSegmentDuration, 15)
-  assert.equal(resolveDramaSettings({ ...draft, maxSegmentDuration: 30 })?.maxSegmentDuration, 30)
+  assert.equal(resolveDramaSettings(draft)?.maxSegmentDuration, 30)
+  assert.equal(resolveDramaSettings(draft)?.backgroundMusic, false)
+  assert.equal(resolveDramaSettings({ ...draft, maxSegmentDuration: 15 })?.maxSegmentDuration, 15)
+  assert.equal(resolveDramaSettings({ ...draft, backgroundMusic: true })?.backgroundMusic, true)
   assert.equal(resolveDramaSettings({ ...draft, maxSegmentDuration: 20 as typeof draft.maxSegmentDuration }), null)
 })
 

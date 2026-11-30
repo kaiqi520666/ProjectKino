@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { Bookmark, ChevronLeft, ChevronRight, Download, ImageOff, Loader2, Maximize, Minus, Plus, Scan } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, ImageOff, Maximize, Minus, Plus, Scan } from 'lucide-vue-next'
 import { isCollectableMediaUrl } from '@/features/assets/user-assets-helpers'
 import { useUserAssetsStore } from '@/features/assets/user-assets-store'
 import { apiErrorMessage } from '@/lib/api-error'
@@ -199,7 +199,19 @@ async function toggleLibrary() {
 </script>
 
 <template>
-  <MediaPreviewDialog v-model:open="open" :title="current.title" @keydown="handleKey">
+  <MediaPreviewDialog
+    v-model:open="open"
+    :title="current.title"
+    :can-collect="canCollect"
+    :is-saved-in-library="isSavedInLibrary"
+    :toggling-library="togglingLibrary"
+    :can-download="ready"
+    :downloading="downloading"
+    download-label="下载图片"
+    @toggle-library="toggleLibrary"
+    @download="downloadImage"
+    @keydown="handleKey"
+  >
     <template v-if="$slots.trigger" #trigger><slot name="trigger" /></template>
     <div ref="viewport" class="image-preview-viewport" :class="{ 'is-pannable': pannable, 'is-dragging': drag }"
       role="region" aria-label="图片查看区域" tabindex="0" @wheel.prevent="zoomWheel"
@@ -229,20 +241,6 @@ async function toggleLibrary() {
         <span class="image-preview-divider" aria-hidden="true" />
         <UiIconButton label="适应窗口" :disabled="!ready" :active="ready && manualScale === undefined" @click="setScale()"><Maximize :size="18" aria-hidden="true" /></UiIconButton>
         <UiIconButton label="原始尺寸" :disabled="!ready" :active="ready && manualScale === 1" @click="setScale(1)"><Scan :size="18" aria-hidden="true" /></UiIconButton>
-        <UiIconButton v-if="ready" label="下载图片" :disabled="downloading" @click="downloadImage">
-          <Loader2 v-if="downloading" class="image-preview-spin" :size="18" aria-hidden="true" />
-          <Download v-else :size="18" aria-hidden="true" />
-        </UiIconButton>
-        <UiIconButton
-          v-if="canCollect"
-          :label="isSavedInLibrary ? '已在素材库（点击移出）' : '保存到素材库'"
-          :active="isSavedInLibrary"
-          :disabled="togglingLibrary"
-          @click="toggleLibrary"
-        >
-          <Loader2 v-if="togglingLibrary" class="image-preview-spin" :size="18" aria-hidden="true" />
-          <Bookmark v-else :size="18" :fill="isSavedInLibrary ? 'currentColor' : 'none'" aria-hidden="true" />
-        </UiIconButton>
       </div>
     </template>
   </MediaPreviewDialog>
@@ -273,8 +271,6 @@ async function toggleLibrary() {
 }
 .image-preview-nav.is-previous { left: 4px; }
 .image-preview-nav.is-next { right: 4px; }
-.image-preview-spin { animation: image-preview-spin 1s linear infinite; }
-@keyframes image-preview-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 @media (max-width: 380px) {
   .image-preview-tools { gap: 1px; }
   .image-preview-tools :deep(.ui-icon-button) { width: 30px; }
