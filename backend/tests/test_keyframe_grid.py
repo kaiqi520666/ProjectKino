@@ -5,6 +5,7 @@ from pydantic_ai.messages import ModelResponse, TextPart, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
 
 from app.modules.llm_engine.keyframe_grid_gen import (
+    _extract_shot_excerpts_from_prompt,
     allocate_cut_cells,
     plan_keyframe_grid,
     remove_storyboard_grid_prompt,
@@ -72,14 +73,12 @@ def test_allocate_cut_cells_fills_grid_with_zero_black_cells():
 
 def test_upsert_and_remove_storyboard_grid_prompt_preserves_cuts_cleanly():
     original = (
-        "@[图片1] = 林晚\n"
-        "@[图片2] = 美术教室\n\n"
-        "【人物关系与构图逻辑】\n"
-        "美术教室，大窗在左侧晨光斜入。林晚：站在讲台左侧，面朝学生席。\n\n"
-        "【镜头1｜0-5s】\n"
-        "画面：穿针织开衫的女教师翻动教案。\n\n"
-        "【镜头2｜5-10s】\n"
-        "画面：教室坐满学生。"
+        "角色外观参考：@[图片1]\n"
+        "场景环境参考：@[图片2]\n\n"
+        "视觉风格与场景基调：电影写实。@[图片2]大窗在左侧晨光斜入。\n\n"
+        "分镜时间轴：\n"
+        "[0-5s] 中景，35mm，缓慢推镜。@[图片1]翻动教案。无台词。\n"
+        "[5-10s] 全景，35mm，固定镜头。教室坐满学生。无台词。"
     )
     mapping = [{"cutIndex": 1, "cells": [1, 2]}, {"cutIndex": 2, "cells": [3, 4]}]
 
@@ -89,36 +88,64 @@ def test_upsert_and_remove_storyboard_grid_prompt_preserves_cuts_cleanly():
         grid_layout="2x2",
         cell_mapping=mapping,
     )
-    assert "@[图片3] = 分镜宫格（2×2）" in with_grid
-    assert "【分镜宫格驱动】\n@[图片3] 为 2×2 无字分镜宫格图" in with_grid
-    assert "镜头1=格1–格2；镜头2=格3–格4。" in with_grid
-    assert "【镜头1｜0-5s】" in with_grid
-    assert with_grid.index("【分镜宫格驱动】") < with_grid.index("【人物关系与构图逻辑】")
+    assert (
+        "分镜构图参考：@[图片3]（2×2 无字分镜宫格，按格1至格4依次对应：镜头1=格1–格2；镜头2=格3–格4；"
+        "仅输出单画幅全屏连续画面，严禁分屏、黑边或画中画）"
+    ) in with_grid
+    assert "【" not in with_grid and " = " not in with_grid
+    assert with_grid.index("分镜构图参考：@[图片3]") < with_grid.index("视觉风格与场景基调：")
 
-    # Re-upserting (e.g. redraw) replaces cleanly without duplicating block or header
+    # Re-upserting (e.g. redraw) replaces cleanly without duplicating
     redrawn = upsert_storyboard_grid_prompt(
         with_grid,
         slot_index=3,
         grid_layout="2x2",
         cell_mapping=mapping,
     )
-    assert redrawn.count("【分镜宫格驱动】") == 1
-    assert redrawn.count("分镜宫格（2×2）") == 1
+    assert redrawn.count("分镜构图参考：@[图片3]") == 1
 
     # Removing restores original cleanly
-    restored = remove_storyboard_grid_prompt(redrawn)
-    assert restored == original
+    assert remove_storyboard_grid_prompt(redrawn) == original
 
-    # New header 【场景空间与光影锚点】 is also anchored before cuts
-    new_header_prompt = original.replace("【人物关系与构图逻辑】", "【场景空间与光影锚点】")
-    with_grid_new = upsert_storyboard_grid_prompt(
-        new_header_prompt,
-        slot_index=3,
-        grid_layout="2x2",
-        cell_mapping=mapping,
+    # Backwards compatibility: strips legacy 【分镜宫格驱动】 + @[图片3] = 分镜宫格 cleanly
+    legacy_with_grid = (
+        "@[图片1] = 林晚\n"
+        "@[图片2] = 美术教室\n"
+        "@[图片3] = 分镜宫格（2×2）\n\n"
+        "【分镜宫格驱动】\n"
+        "@[图片3] 为 2×2 无字分镜宫格图，按从左到右、从上到下（格1→格4）依次对应本段各镜头构图：\n"
+        "镜头1=格1–格2；镜头2=格3–格4。\n"
+        "全程仅输出单画幅全屏连续镜头，严禁出现宫格分屏、黑边或画中画。\n\n"
+        "【场景空间与光影锚点】\n"
+        "美术教室，大窗在左侧晨光斜入。\n\n"
+        "【镜头1｜0-5s】\n"
+        "画面：穿针织开衫的女教师翻动教案。"
     )
-    assert with_grid_new.index("【分镜宫格驱动】") < with_grid_new.index("【场景空间与光影锚点】")
-    assert remove_storyboard_grid_prompt(with_grid_new) == new_header_prompt
+    stripped_legacy = remove_storyboard_grid_prompt(legacy_with_grid)
+    assert "分镜宫格" not in stripped_legacy
+    assert "【分镜宫格驱动】" not in stripped_legacy
+    assert "【镜头1｜0-5s】" in stripped_legacy
+
+
+def test_extract_shot_excerpts_supports_new_and_legacy_formats():
+    new_prompt = (
+        "分镜时间轴：\n"
+        "[0-4s] 中景，35mm，缓慢推镜。@[图片1]推门走入@[图片2]。无台词。<木门轻响>\n"
+        "[4-9s] 近景，50mm，固定镜头。@[图片1]抬头看他。@[图片1] 轻笑：{好久不见。}<雨声>"
+    )
+    assert _extract_shot_excerpts_from_prompt(new_prompt) == {
+        1: "中景，35mm，缓慢推镜。@[图片1]推门走入@[图片2]。",
+        2: "近景，50mm，固定镜头。@[图片1]抬头看他。",
+    }
+
+    legacy_prompt = (
+        "【镜头1｜0-5s】\n画面：穿针织开衫的女教师翻动教案。\n\n"
+        "【镜头2｜5-10s】\n画面：教室坐满学生。"
+    )
+    assert _extract_shot_excerpts_from_prompt(legacy_prompt) == {
+        1: "穿针织开衫的女教师翻动教案。",
+        2: "教室坐满学生。",
+    }
 
 
 @pytest.mark.asyncio

@@ -258,8 +258,8 @@ def verify_designs(ctx: RunContext[DesignContext], batch: DesignBatch) -> Design
                     voice = design.voice
                 else:
                     fail(f"角色 {design.id} 缺少 voice：请写一条静态音色，描述这把嗓子本身。")
-            if len(voice) > 160:
-                fail(f"角色 {design.id} 的 voice 超过 160 字，请压缩成参数串。")
+            if len(voice) > 80:
+                fail(f"角色 {design.id} 的 voice 超过 80 字，请压缩成 20–45 字的自然音色短句。")
         elif voice:
             fail(f"只有角色需要 voice，{design.id} 是 {ctx.deps.kind}，请把 voice 留空。")
         if ctx.deps.kind == "scene" and not _SCENE_EMPTY.search(design.prompt):

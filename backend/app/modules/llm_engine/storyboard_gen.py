@@ -39,11 +39,10 @@ DESIGN_BATCH_SEGMENTS = 4
 BatchReadyCallback = Callable[[int, int, list[StoryboardClip], dict], Awaitable[None]]
 
 CameraMove = Literal["固定镜头", "缓慢推镜", "快速推镜", "缓慢拉镜", "平稳横移", "跟拍", "摇镜", "手持跟随"]
-Stability = Literal["稳定", "微晃", "晃动"]
 
 CONSTRAINTS = (
-    "保持无字幕，避免生成任何文字或字幕",
-    "视频全程禁止出现外形、着装、配饰完全一致的人物",
+    "全程无字幕、无屏幕文字",
+    "人物外观与服装全程一致，禁止出现重复分身",
 )
 _CLAUSE = re.compile(r"[；;。]")
 _NEGATION = re.compile(r"(无|没有|禁)")
@@ -73,11 +72,14 @@ _LAZY_FILLER_SHOT_RE = re.compile(r"(?:原地发呆|静止不动|毫无变化|�
 _GENERIC_PERSON_RE = re.compile(
     r"(?:男人|女人|男子|女子|男性|女性|中年男|中年女|年轻男|年轻女|老人|老汉|老妇|老头|老太太|老奶奶)"
 )
-_ROLE_LABEL_BY_KIND: dict[str, str] = {
-    "character": "角色外观参考",
-    "scene": "场景环境参考",
-    "prop": "关键道具参考",
-}
+_GROUP_LABEL_BY_KIND: tuple[tuple[str, str], ...] = (
+    ("character", "角色外观参考"),
+    ("scene", "场景环境参考"),
+    ("prop", "关键道具参考"),
+    ("other", "参考素材"),
+    ("video", "参考视频"),
+    ("audio", "参考音频"),
+)
 
 
 def _find_generic_person_ref(text: str, bound_names: Sequence[str]) -> str | None:
@@ -90,9 +92,7 @@ def _find_generic_person_ref(text: str, bound_names: Sequence[str]) -> str | Non
     return match.group(0) if match else None
 
 
-def _render_spatial_composition(
-    scene_layout: str, _character_positions: list[str] | None = None
-) -> str:
+def _render_spatial_composition(scene_layout: str) -> str:
     layout = scene_layout.strip().rstrip("。；; ")
     return f"{layout}。" if layout else ""
 
@@ -107,19 +107,10 @@ def _extract_scene_layout_anchor(raw_blocking: str) -> str:
 
 def _validate_static_spatial_fields(
     scene_layout: str,
-    character_positions: list[str] | None = None,
     *,
-    require_positions: bool = False,
     prefix: str = "",
 ) -> str | None:
-    non_empty_positions = [item.strip() for item in (character_positions or []) if item.strip()]
-    if require_positions and not non_empty_positions:
-        return (
-            f"{prefix}包含出镜角色，characterPositions 至少需要填写 1 条纯静态站位关系"
-            "（格式：角色名：位置与静态姿态，面朝方向）。"
-        )
     fields: list[tuple[str, str]] = [("sceneLayout", scene_layout)]
-    fields.extend((f"characterPositions[{idx}]", pos) for idx, pos in enumerate(non_empty_positions, 1))
     for field_name, value in fields:
         bad_cross = _CROSS_CLIP_REF_POLLUTION.search(value)
         if bad_cross:
@@ -200,51 +191,27 @@ class CutDesign(Record):
     index: int
     shotSize: ShotSize
     camera: CameraMove
-    lens: Text
-    cameraPosition: Text
-    composition: Text
+    lens: str = ""
     shot: Text
-    eyeline: Text
-    focus: Text
-    stability: Stability
-    framePrompt: Text
     sfx: str = ""
-    lighting: str = ""
+    framePrompt: Text
 
 
 class SegmentDesign(Record):
     id: int
     references: Annotated[list[str], Field(min_length=1, max_length=6)]
     sceneLayout: Text
-    characterPositions: Annotated[list[Text], Field(max_length=8)] = Field(default_factory=list)
     soundscape: str = ""
     music: str = ""
     cuts: list[CutDesign]
 
     @property
     def blocking(self) -> str:
-        return _render_spatial_composition(self.sceneLayout, self.characterPositions)
+        return _render_spatial_composition(self.sceneLayout)
 
 
 class StoryboardDesign(Record):
     segments: list[SegmentDesign]
-
-
-def _world_line(world) -> str:
-    positive: list[str] = []
-    total = 0
-    for clause in _CLAUSE.split(world.baseline):
-        clause = clause.strip()
-        if not clause or _NEGATION.search(clause):
-            continue
-        if total + len(clause) > 60:
-            if not positive:
-                positive.append(clause[:60])
-            break
-        positive.append(clause)
-        total += len(clause)
-    detail = "；".join(positive) or world.baseline.strip()[:60]
-    return f"世界观：{world.era}；{detail}"
 
 
 def _world_exclusions(world) -> list[str]:
@@ -276,9 +243,9 @@ def _dialogue(
             speaker_id = beat.speaker or ""
             slot_num = slot_by_speaker_id.get(speaker_id) if slot_by_speaker_id else None
             name = f"@[图片{slot_num}]" if slot_num is not None else names.get(speaker_id, speaker_id)
-            tag = f"{name}，{emotion}" if emotion else name
-        parts.append(f"台词（{tag}）：{{{beat.line}}}")
-    return "；".join(parts) if parts else "台词：{}"
+            tag = f"{name} {emotion}" if emotion else name
+        parts.append(f"{tag}：{{{beat.line}}}")
+    return "；".join(parts) if parts else "无台词。"
 
 
 def _asset_kind(
@@ -343,15 +310,17 @@ def _reference_order(ids: list[str], catalog: dict[str, Asset] | None = None) ->
     )
 
 
-def _format_slot_header(
-    number: int,
-    asset_id: str,
-    catalog: dict[str, Asset],
-    outline_names: dict[str, str],
-) -> str:
-    display = _display_asset_name(asset_id, catalog, outline_names)
-    role = _ROLE_LABEL_BY_KIND.get(_asset_kind(asset_id, catalog), "素材参考")
-    return f"@[图片{number}] = {display} · {role}"
+def _format_grouped_slot_headers(entries: Sequence[tuple[str, str]]) -> list[str]:
+    grouped: dict[str, list[str]] = {}
+    for slot_token, category in entries:
+        cat = category if any(k == category for k, _ in _GROUP_LABEL_BY_KIND) else "other"
+        grouped.setdefault(cat, []).append(slot_token)
+    lines: list[str] = []
+    for cat, label in _GROUP_LABEL_BY_KIND:
+        tokens = grouped.get(cat)
+        if tokens:
+            lines.append(f"{label}：{'、'.join(tokens)}")
+    return lines
 
 
 def _build_slot_name_map(
@@ -390,19 +359,65 @@ def _bind_slot_tokens(text: str, name_to_slot: Sequence[tuple[str, str]]) -> str
     )
 
 
+_LEGACY_DIALOGUE_TAG_RE = re.compile(r"^台词（([^）]+)）[：:]\s*")
+
+
 def _bind_freeform_dialogue_line(
     dialogue_line: str, name_to_slot: Sequence[tuple[str, str]]
 ) -> str:
-    if not dialogue_line or not name_to_slot:
-        return dialogue_line
-    if "{" in dialogue_line:
-        head, tail = dialogue_line.split("{", 1)
+    cleaned = (dialogue_line or "").strip()
+    if not cleaned or cleaned in ("{}", "台词：{}", "台词:{}"):
+        return "无台词。"
+    m = _LEGACY_DIALOGUE_TAG_RE.match(cleaned)
+    if m:
+        tag_inner = m.group(1).strip()
+        rest = cleaned[m.end() :].strip()
+        parts = [p.strip() for p in tag_inner.split("，", 1)]
+        if len(parts) == 2 and parts[0] and parts[1]:
+            tag = f"{parts[0]}，{parts[1]}" if parts[0] == "画外音" else f"{parts[0]} {parts[1]}"
+        else:
+            tag = tag_inner
+        cleaned = f"{tag}：{rest}"
+    elif cleaned.startswith(("台词：", "台词:")):
+        cleaned = cleaned[3:].strip()
+    if not name_to_slot:
+        return cleaned
+    if "{" in cleaned:
+        head, tail = cleaned.split("{", 1)
         return f"{_bind_slot_tokens(head, name_to_slot)}{{{tail}"
     for sep in ("：", ":"):
-        if sep in dialogue_line:
-            head, tail = dialogue_line.split(sep, 1)
+        if sep in cleaned:
+            head, tail = cleaned.split(sep, 1)
             return f"{_bind_slot_tokens(head, name_to_slot)}{sep}{tail}"
-    return _bind_slot_tokens(dialogue_line, name_to_slot)
+    return _bind_slot_tokens(cleaned, name_to_slot)
+
+
+def _format_style_and_scene_line(style: str, scene_anchor: str) -> str:
+    style_clean = (style or "").strip().rstrip("。；; ")
+    anchor_clean = (scene_anchor or "").strip().rstrip("。；; ")
+    parts = [part for part in (style_clean, anchor_clean) if part]
+    if not parts:
+        return "视觉风格与场景基调："
+    return f"视觉风格与场景基调：{'。'.join(parts)}。"
+
+
+def _format_cut_line(
+    start_s: int,
+    end_s: int,
+    shot_size: str,
+    camera: str,
+    lens: str,
+    bound_shot: str,
+    dialogue_segment: str,
+    sfx: str,
+) -> str:
+    lens_clean = (lens or "").strip().rstrip("，,。；; ")
+    head = f"{shot_size}，{lens_clean}，{camera}" if lens_clean else f"{shot_size}，{camera}"
+    body = (bound_shot or "").strip().rstrip("。；; ")
+    body_text = f"{body}。" if body else ""
+    sfx_clean = (sfx or "").strip().strip("<>《》").rstrip("。；; ")
+    sfx_part = f"<{sfx_clean}>" if sfx_clean else ""
+    return f"[{start_s}-{end_s}s] {head}。{body_text}{dialogue_segment}{sfx_part}"
 
 
 def compose_seedance(
@@ -415,10 +430,14 @@ def compose_seedance(
     catalog = {asset.id: asset for asset in assets.assets}
 
     ordered = _reference_order(design.references, catalog)
-    blocks: list[str] = [
-        _format_slot_header(number, asset_id, catalog, names)
-        for number, asset_id in enumerate(ordered, 1)
-    ]
+    blocks: list[str] = _format_grouped_slot_headers(
+        [(f"@[图片{number}]", _asset_kind(asset_id, catalog)) for number, asset_id in enumerate(ordered, 1)]
+    )
+
+    name_to_slot = _build_slot_name_map(ordered, catalog, names)
+    style = script.settings.visualStyleLabel or script.settings.visualStyle
+    scene_anchor = _bind_slot_tokens(design.blocking, name_to_slot)
+    blocks.extend(["", _format_style_and_scene_line(style, scene_anchor)])
 
     voices = {asset.id: asset.voice for asset in assets.assets if asset.voice}
     ordered_slot_by_root: dict[str, tuple[int, str]] = {}
@@ -447,13 +466,10 @@ def compose_seedance(
         else:
             voiced.append(f"{names.get(speaker_id, speaker_id)}：{voice_text}")
     if voiced:
-        blocks.extend(["", "【角色音色】", *voiced])
+        blocks.extend(["", "角色音色：", *voiced])
 
-    name_to_slot = _build_slot_name_map(ordered, catalog, names)
     slot_by_root_num = {root: num for root, (num, _) in ordered_slot_by_root.items()}
-
-    blocks.extend(["", "【场景空间与光影锚点】", _bind_slot_tokens(design.blocking, name_to_slot)])
-
+    blocks.extend(["", "分镜时间轴："])
     time_ranges = _cut_time_ranges(
         [cut.seconds for cut in segment.cuts],
         total_seconds=int(round(segment.seconds)),
@@ -463,41 +479,37 @@ def compose_seedance(
         time_ranges,
         strict=False,
     ):
-        blocks.extend(
-            [
-                "",
-                f"【镜头{cut.index}｜{start_s}-{end_s}s】",
-                f"焦距：{shot.lens}",
-                f"机位：{_bind_slot_tokens(shot.cameraPosition, name_to_slot)}",
-                f"构图：{shot.composition}",
-                f"运镜：{shot.camera}",
-                f"景别：{shot.shotSize}",
-                f"画面：{_bind_slot_tokens(shot.shot, name_to_slot)}",
+        blocks.append(
+            _format_cut_line(
+                start_s,
+                end_s,
+                shot.shotSize,
+                shot.camera,
+                shot.lens,
+                _bind_slot_tokens(shot.shot, name_to_slot),
                 _dialogue(cut, character_names, slot_by_speaker_id=slot_by_root_num),
-                f"视线落点：{_bind_slot_tokens(shot.eyeline, name_to_slot)}",
-                f"焦点：{_bind_slot_tokens(shot.focus, name_to_slot)}",
-                f"稳定性：{shot.stability}",
-            ]
+                shot.sfx,
+            )
         )
-        if shot.sfx:
-            blocks.append(f"音效：{shot.sfx}")
-        if shot.lighting:
-            blocks.append(f"光影：{_bind_slot_tokens(shot.lighting, name_to_slot)}")
 
-    if design.soundscape:
-        blocks.extend(["", f"<{design.soundscape}>"])
-    if design.music and script.settings.backgroundMusic:
-        blocks.extend(["", f"（{design.music}）"])
+    tail_lines: list[str] = []
+    if design.soundscape.strip():
+        sound_clean = design.soundscape.strip().strip("<>《》").rstrip("。；; ")
+        if sound_clean:
+            tail_lines.append(f"环境声：<{sound_clean}>")
+    if design.music.strip() and script.settings.backgroundMusic:
+        music_clean = design.music.strip().strip("()（）").rstrip("。；; ")
+        if music_clean:
+            tail_lines.append(f"背景音乐：({music_clean})")
     world = script.outline.world
     constraints = list(CONSTRAINTS)
     if not script.settings.backgroundMusic:
-        constraints.append("不生成背景音乐；只保留对白、环境音与动作音效")
+        constraints.append("不生成背景音乐，仅保留对白、环境音与动作音效")
     if world:
-        blocks.extend(["", _world_line(world)])
         constraints.extend(_world_exclusions(world))
-    style = script.settings.visualStyleLabel or script.settings.visualStyle
-    blocks.extend(["", f"视觉风格：{style}", "", "【约束】"])
-    blocks.extend(f"{number}. {line}" for number, line in enumerate(dict.fromkeys(constraints), 1))
+    unique_constraints = [c.strip().rstrip("。；; ") for c in dict.fromkeys(constraints) if c and c.strip()]
+    tail_lines.append(f"约束：{'；'.join(unique_constraints)}。")
+    blocks.extend(["", *tail_lines])
     return "\n".join(blocks)
 
 
@@ -537,9 +549,6 @@ def verify_designs(ctx: RunContext[DesignContext], design: StoryboardDesign) -> 
             _retry(f"第 {segment.id} 段的 references 必须包含场景。", meta)
 
         segment.sceneLayout = normalize_zh_punctuation(segment.sceneLayout)
-        segment.characterPositions = [
-            normalize_zh_punctuation(pos) for pos in segment.characterPositions
-        ]
         covered_roots = {ctx.deps.root_by_id.get(aid, aid) for aid in segment.references}
         required = ctx.deps.required_speakers.get(segment.id, ())
         missing_speakers: list[str] = []
@@ -555,7 +564,7 @@ def verify_designs(ctx: RunContext[DesignContext], design: StoryboardDesign) -> 
         if missing_speakers and len(required) <= 5:
             _retry(
                 f"第 {segment.id} 段有台词说话人 {missing_speakers} 未选入 references，"
-                "请补充对应角色或最贴合当前状态的变体（否则【角色音色】无法绑定 @[图片N]）。",
+                "请补充对应角色或最贴合当前状态的变体（否则角色音色无法绑定 @[图片N]）。",
                 meta,
             )
 
@@ -565,8 +574,6 @@ def verify_designs(ctx: RunContext[DesignContext], design: StoryboardDesign) -> 
         )
         spatial_err = _validate_static_spatial_fields(
             segment.sceneLayout,
-            segment.characterPositions,
-            require_positions=False,
             prefix=f"第 {segment.id} 段的 ",
         )
         if spatial_err:
@@ -585,20 +592,14 @@ def verify_designs(ctx: RunContext[DesignContext], design: StoryboardDesign) -> 
 
         for cut in segment.cuts:
             if has_character and bound_char_names:
-                for label, value in (
-                    ("画面", cut.shot),
-                    ("视线落点", cut.eyeline),
-                    ("焦点", cut.focus),
-                    ("光影", cut.lighting),
-                ):
-                    bad_generic = _find_generic_person_ref(value, bound_all_names)
-                    if bad_generic:
-                        _retry(
-                            f"第 {segment.id} 段镜头 {cut.index} 的「{label}」使用了泛称「{bad_generic}」，"
-                            f"请直接写本段已绑定角色的精确姓名（{'、'.join(bound_char_names)}），"
-                            "不要用「男人/女人/老人」等泛称让视频模型猜测。",
-                            meta,
-                        )
+                bad_generic = _find_generic_person_ref(cut.shot, bound_all_names)
+                if bad_generic:
+                    _retry(
+                        f"第 {segment.id} 段镜头 {cut.index} 的「画面」使用了泛称「{bad_generic}」，"
+                        f"请直接写本段已绑定角色的精确姓名（{'、'.join(bound_char_names)}），"
+                        "不要用「男人/女人/老人」等泛称让视频模型猜测。",
+                        meta,
+                    )
             if _SHOT_TIME_POLLUTION.search(cut.shot):
                 stripped = _strip_shot_time_pollution(cut.shot)
                 if not stripped or _SHOT_TIME_POLLUTION.search(stripped):
@@ -609,9 +610,8 @@ def verify_designs(ctx: RunContext[DesignContext], design: StoryboardDesign) -> 
                 cut.shot = stripped
             for label, value in (
                 ("画面", cut.shot),
-                ("视线落点", cut.eyeline),
-                ("焦点", cut.focus),
-                ("光影", cut.lighting),
+                ("焦距", cut.lens),
+                ("音效", cut.sfx),
             ):
                 bad_proto = _SHOT_PROTOCOL_POLLUTION.search(value)
                 if bad_proto:
@@ -638,31 +638,44 @@ def verify_designs(ctx: RunContext[DesignContext], design: StoryboardDesign) -> 
                         meta,
                     )
             cut.shot = normalize_zh_punctuation(cut.shot)
-            cut.eyeline = normalize_zh_punctuation(cut.eyeline)
-            cut.focus = normalize_zh_punctuation(cut.focus)
-            cut.lighting = normalize_zh_punctuation(cut.lighting)
-            cut.cameraPosition = normalize_zh_punctuation(cut.cameraPosition)
+            cut.lens = normalize_zh_punctuation(cut.lens)
+            cut.sfx = normalize_zh_punctuation(cut.sfx)
             cut.framePrompt = normalize_zh_punctuation(cut.framePrompt)
     record_gate("plan-storyboard", True, meta=meta)
     return design
 
 
-def split_cuts(numbered: list[tuple[Beat, int]]) -> tuple[Cut, ...]:
+def split_cuts(numbered: list[tuple[Beat, int]], *, cap: int = 15) -> tuple[Cut, ...]:
+    if cap > 15:
+        max_cut_sec, min_cut_sec, cut_limit, max_buckets = 6.0, 2.5, 7.0, 7
+    else:
+        max_cut_sec = MAX_CUT_SECONDS
+        min_cut_sec = MIN_CUT_SECONDS
+        cut_limit = CUT_LENGTH_LIMIT
+        max_buckets = 5
+
     buckets: list[list[tuple[Beat, int]]] = []
     totals: list[float] = []
     for beat, number in numbered:
         seconds = beat_seconds(beat)
-        if not buckets or totals[-1] + seconds > MAX_CUT_SECONDS:
+        if not buckets or totals[-1] + seconds > max_cut_sec:
             buckets.append([])
             totals.append(0.0)
         buckets[-1].append((beat, number))
         totals[-1] += seconds
 
-    if len(buckets) > 1 and totals[-1] < MIN_CUT_SECONDS and totals[-2] + totals[-1] <= CUT_LENGTH_LIMIT:
+    if len(buckets) > 1 and totals[-1] < min_cut_sec and totals[-2] + totals[-1] <= cut_limit:
         buckets[-2].extend(buckets[-1])
         totals[-2] += totals[-1]
         buckets.pop()
         totals.pop()
+
+    while len(buckets) > max_buckets:
+        best_idx = min(range(len(buckets) - 1), key=lambda i: totals[i] + totals[i + 1])
+        buckets[best_idx].extend(buckets[best_idx + 1])
+        totals[best_idx] += totals[best_idx + 1]
+        buckets.pop(best_idx + 1)
+        totals.pop(best_idx + 1)
 
     return tuple(
         Cut(
@@ -676,18 +689,19 @@ def split_cuts(numbered: list[tuple[Beat, int]]) -> tuple[Cut, ...]:
 
 
 def _pad_cuts_to_cap(cuts: tuple[Cut, ...], cap: int) -> tuple[Cut, ...]:
-    """当单段节拍不足 cap 时，按电影叙事节奏插入 3–4.5s 无台词视觉补镜以配满完整生成时长。"""
+    """当单段节拍不足 cap 时，按电影叙事节奏插入无台词视觉补镜以配满完整生成时长。"""
     items = list(cuts)
     if not items or cap <= 0:
         return cuts
 
     real_total = sum(c.seconds for c in items)
     deficit = cap - real_total
-    max_cuts = 5 if cap <= 15 else 9
+    max_cuts = 4 if cap <= 15 else 7
+    min_pad, max_pad = (3.0, 4.5) if cap <= 15 else (4.0, 5.5)
     pad_count = 0
 
     while deficit > 2.5 and len(items) < max_cuts:
-        pad_sec = round(min(4.5, max(3.0, deficit)), 1)
+        pad_sec = round(min(max_pad, max(min_pad, deficit)), 1)
         if pad_count == 0:
             items.append(
                 Cut(
@@ -806,7 +820,7 @@ def _partition_scene_beats(
 
 
 def _segment(scene: Scene, numbered: list[tuple[Beat, int]], index: int, cap: int) -> Segment:
-    raw_cuts = split_cuts(numbered)
+    raw_cuts = split_cuts(numbered, cap=cap)
     cuts = _pad_cuts_to_cap(raw_cuts, cap)
     return Segment(
         index=index,
@@ -1067,7 +1081,11 @@ async def write_designs(
                     "world": script.outline.world.model_dump() if script.outline.world else None,
                 },
                 "maxSegmentDuration": script.settings.maxSegmentDuration,
-                "cutSeconds": {"min": MIN_CUT_SECONDS, "max": MAX_CUT_SECONDS},
+                "cutSeconds": (
+                    {"min": 2.5, "max": 6.0}
+                    if script.settings.maxSegmentDuration > 15
+                    else {"min": MIN_CUT_SECONDS, "max": MAX_CUT_SECONDS}
+                ),
                 "segments": batch_segments_payload,
             }
         else:
@@ -1282,30 +1300,23 @@ class FreeformCutDesign(Record):
     seconds: Annotated[float, Field(gt=0, le=10)]
     shotSize: ShotSize
     camera: CameraMove
-    lens: Text
-    cameraPosition: Text
-    composition: Text
+    lens: str = ""
     shot: Text
     dialogue: str = ""
-    eyeline: Text
-    focus: Text
-    stability: Stability
-    framePrompt: Text
     sfx: str = ""
-    lighting: str = ""
+    framePrompt: Text
 
 
 class FreeformClipDesign(Record):
     references: list[str] = Field(default_factory=list, max_length=6)
     sceneLayout: Text
-    characterPositions: Annotated[list[Text], Field(max_length=8)] = Field(default_factory=list)
     soundscape: str = ""
     music: str = ""
     cuts: Annotated[list[FreeformCutDesign], Field(min_length=1, max_length=12)]
 
     @property
     def blocking(self) -> str:
-        return _render_spatial_composition(self.sceneLayout, self.characterPositions)
+        return _render_spatial_composition(self.sceneLayout)
 
 
 @dataclass(frozen=True)
@@ -1332,19 +1343,20 @@ _FREEFORM_CLIP_INSTRUCTIONS = (
     "- 若输入提供了 lockedReferenceSlots（锁定当前参考素材），则 references 留空数组 []，"
     "画面与人物调度必须严格围绕已锁定的参考素材展开。\n"
     "- sceneLayout 只写本段场景的纯静态固定空间格局与主光方向"
-    "（门窗、家具、地标的左右前后关系及主光源方向），程序会将其渲染为【场景空间与光影锚点】以防多镜头跳轴或镜像翻转。\n"
-    "- 不在顶部写静态人物站位（characterPositions 留空 []）；人物出场位置、走位轨迹、坐立变化与朝向"
-    "全部动态写在各镜头的 shot、cameraPosition 与 eyeline 中，避免与推门入场、起身走动等动作矛盾。\n"
+    "（门窗、家具、地标的左右前后关系及主光源方向），程序会把它和视觉风格合并放到顶部锚点以防跳轴。\n"
     "- 视频模型在独立片段间无状态，完全看不到前后片段的画面："
     "sceneLayout 必须 100% 独立自洽，"
     "严禁出现「承接上段 / 紧接前段 / 上一段 / 刚才」等跨段元指代，"
-    "也严禁写时间推进词（随后/接着/之后）与人物动态过程。\n"
-    "- cuts 数量必须在 cutCountRange 内，各镜 seconds 之和应接近 durationSeconds（每镜约 2–5 秒）。\n"
-    "- shot（画面）、cameraPosition、eyeline、focus、lighting 中涉及已选资产时，"
-    "必须直接写精确角色名/道具名/场景名（程序会自动绑定为 @[图片N]），"
-    "严禁使用「男人/女人/男子/女子/老人」等泛称，也不要重复编造参考图已锁定的外貌服装细节；"
-    "仍严禁手写秒数/时间范围、镜头编号或 @[图片N] 标记。\n"
-    "- 若本镜有对白，在 dialogue 填「台词（角色，情绪）：{对白内容}」；无对白则 dialogue 留空字符串。\n"
+    "也严禁写时间推进词（随后/接着/之后）与人物站位/移动动态。\n"
+    "- cuts 数量必须在 cutCountRange 内（30 秒推荐 5–7 镜，每镜约 4–6 秒；15 秒约 3–4 镜），"
+    "各镜 seconds 之和应接近 durationSeconds。\n"
+    "- lens 填简洁焦段与景深（如 35mm 广角、50mm 标准、85mm 浅景深）；shot 写成自然流畅的导演句，"
+    "融合主体动作、机位视角/视线落点与必要局部光影变化。涉及已选资产时必须直接写精确角色名/道具名/场景名"
+    "（程序会自动绑定为 @[图片N]），严禁使用「男人/女人/男子/女子/老人」等泛称，"
+    "也不要重复编造参考图已锁定的外貌服装细节；仍严禁手写秒数/时间范围、镜头编号或 @[图片N] 标记。\n"
+    "- 若本镜有对白，在 dialogue 填「角色 情绪：{对白内容}」（无情绪写「角色：{对白内容}」，"
+    "画外音写「画外音，情绪：{对白内容}」）；"
+    "无对白则 dialogue 留空字符串；sfx 填简洁动作音效（不带 <>）；soundscape 填整段环境声（不带 <>）。\n"
     "- 若存在 prevClip / nextClip，仅用于参考同场景的固定空间朝向"
     "（如门窗与主光方向不镜像翻转）及保持剧情走向连贯，绝不在输出文本中提及前后片段。\n"
     "- 若输入有 directorFeedback，必须优先落实其中的构图、运镜、光影、节奏或服装/变体要求。"
@@ -1365,11 +1377,7 @@ def _verify_freeform_clip(
         roots = [ctx.deps.root_by_id.get(aid, aid) for aid in design.references]
         if len(set(roots)) != len(roots):
             raise ModelRetry("同一角色/场景/道具在单段内只能选 1 个版本（主图或其中一个变体），不能同时选。")
-    spatial_err = _validate_static_spatial_fields(
-        design.sceneLayout,
-        design.characterPositions,
-        require_positions=False,
-    )
+    spatial_err = _validate_static_spatial_fields(design.sceneLayout)
     if spatial_err:
         raise ModelRetry(spatial_err)
     if not (ctx.deps.min_cuts <= len(design.cuts) <= ctx.deps.max_cuts):
@@ -1378,7 +1386,6 @@ def _verify_freeform_clip(
             f"当前为 {len(design.cuts)}。"
         )
     design.sceneLayout = normalize_zh_punctuation(design.sceneLayout)
-    design.characterPositions = [normalize_zh_punctuation(pos) for pos in design.characterPositions]
 
     if ctx.deps.require_refs:
         bound_char_names: list[str] = []
@@ -1398,19 +1405,13 @@ def _verify_freeform_clip(
 
     for cut in design.cuts:
         if bound_char_names:
-            for label, value in (
-                ("画面", cut.shot),
-                ("视线落点", cut.eyeline),
-                ("焦点", cut.focus),
-                ("光影", cut.lighting),
-            ):
-                bad_generic = _find_generic_person_ref(value, bound_all_names)
-                if bad_generic:
-                    raise ModelRetry(
-                        f"镜头 {cut.index} 的「{label}」使用了泛称「{bad_generic}」，"
-                        f"请直接写已绑定角色的精确姓名（{'、'.join(bound_char_names)}），"
-                        "不要用「男人/女人/老人」等泛称。"
-                    )
+            bad_generic = _find_generic_person_ref(cut.shot, bound_all_names)
+            if bad_generic:
+                raise ModelRetry(
+                    f"镜头 {cut.index} 的「画面」使用了泛称「{bad_generic}」，"
+                    f"请直接写已绑定角色的精确姓名（{'、'.join(bound_char_names)}），"
+                    "不要用「男人/女人/老人」等泛称。"
+                )
         if _SHOT_TIME_POLLUTION.search(cut.shot):
             stripped = _strip_shot_time_pollution(cut.shot)
             if not stripped or _SHOT_TIME_POLLUTION.search(stripped):
@@ -1418,9 +1419,8 @@ def _verify_freeform_clip(
             cut.shot = stripped
         for label, value in (
             ("画面", cut.shot),
-            ("视线落点", cut.eyeline),
-            ("焦点", cut.focus),
-            ("光影", cut.lighting),
+            ("焦距", cut.lens),
+            ("音效", cut.sfx),
         ):
             if _SHOT_PROTOCOL_POLLUTION.search(value):
                 raise ModelRetry(
@@ -1435,19 +1435,23 @@ def _verify_freeform_clip(
                     f"「{'、'.join(taboos)}」，请改写。"
                 )
         cut.shot = normalize_zh_punctuation(cut.shot)
-        cut.eyeline = normalize_zh_punctuation(cut.eyeline)
-        cut.focus = normalize_zh_punctuation(cut.focus)
-        cut.lighting = normalize_zh_punctuation(cut.lighting)
-        cut.cameraPosition = normalize_zh_punctuation(cut.cameraPosition)
+        cut.lens = normalize_zh_punctuation(cut.lens)
+        cut.sfx = normalize_zh_punctuation(cut.sfx)
         cut.framePrompt = normalize_zh_punctuation(cut.framePrompt)
     return design
 
 
 def _cut_count_range(duration_seconds: int) -> tuple[int, int]:
     clamped = max(4, min(30, int(duration_seconds)))
-    min_cuts = max(1, round(clamped / 5.0))
-    max_cuts = max(min_cuts + 1, min(10, round(clamped / 2.2)))
-    return min_cuts, max_cuts
+    if clamped <= 8:
+        return 1, 2
+    if clamped <= 12:
+        return 2, 4
+    if clamped <= 18:
+        return 3, 5
+    if clamped <= 24:
+        return 4, 6
+    return 5, 7
 
 
 def _compose_freeform_seedance(
@@ -1471,6 +1475,20 @@ def _compose_freeform_seedance(
 
     pairs = list(slot_asset_pairs) if slot_asset_pairs is not None else list(enumerate(ordered_asset_ids, 1))
     blocks: list[str] = list(slot_headers)
+
+    slot_mapping: dict[str, str] = {}
+    for idx, aid in pairs:
+        for name, _token in _build_slot_name_map([aid], catalog, names):
+            slot_mapping.setdefault(name, f"@[图片{idx}]")
+    for name, token in extra_name_to_slot:
+        if len(name.strip()) >= 2:
+            slot_mapping.setdefault(name.strip(), token)
+    name_to_slot = sorted(slot_mapping.items(), key=lambda pair: len(pair[0]), reverse=True)
+
+    style = script.settings.visualStyleLabel or script.settings.visualStyle
+    scene_anchor = _bind_slot_tokens(design.blocking, name_to_slot)
+    blocks.extend(["", _format_style_and_scene_line(style, scene_anchor)])
+
     voiced: list[str] = []
     seen_voice_roots: set[str] = set()
     for idx, aid in pairs:
@@ -1482,65 +1500,48 @@ def _compose_freeform_seedance(
             seen_voice_roots.add(root_id)
             voiced.append(f"@[图片{idx}]：{voice_text}")
     if voiced:
-        blocks.extend(["", "【角色音色】", *voiced])
+        blocks.extend(["", "角色音色：", *voiced])
 
-    slot_mapping: dict[str, str] = {}
-    for idx, aid in pairs:
-        for name, _token in _build_slot_name_map([aid], catalog, names):
-            slot_mapping.setdefault(name, f"@[图片{idx}]")
-    for name, token in extra_name_to_slot:
-        if len(name.strip()) >= 2:
-            slot_mapping.setdefault(name.strip(), token)
-    name_to_slot = sorted(slot_mapping.items(), key=lambda pair: len(pair[0]), reverse=True)
-
-    blocks.extend(["", "【场景空间与光影锚点】", _bind_slot_tokens(design.blocking, name_to_slot)])
-
+    blocks.extend(["", "分镜时间轴："])
     ordered_cuts = sorted(design.cuts, key=lambda item: item.index)
     time_ranges = _cut_time_ranges(
         [shot.seconds for shot in ordered_cuts],
         total_seconds=duration_seconds,
     )
-    for idx, (shot, (start_s, end_s)) in enumerate(zip(ordered_cuts, time_ranges, strict=False), 1):
-        dialogue_line = shot.dialogue.strip() or "台词：{}"
-        if dialogue_line != "台词：{}" and not dialogue_line.startswith("台词"):
-            dialogue_line = f"台词：{dialogue_line}"
-        dialogue_line = _bind_freeform_dialogue_line(dialogue_line, name_to_slot)
-        blocks.extend(
-            [
-                "",
-                f"【镜头{idx}｜{start_s}-{end_s}s】",
-                f"焦距：{shot.lens}",
-                f"机位：{_bind_slot_tokens(shot.cameraPosition, name_to_slot)}",
-                f"构图：{shot.composition}",
-                f"运镜：{shot.camera}",
-                f"景别：{shot.shotSize}",
-                f"画面：{_bind_slot_tokens(shot.shot, name_to_slot)}",
-                dialogue_line,
-                f"视线落点：{_bind_slot_tokens(shot.eyeline, name_to_slot)}",
-                f"焦点：{_bind_slot_tokens(shot.focus, name_to_slot)}",
-                f"稳定性：{shot.stability}",
-            ]
+    for shot, (start_s, end_s) in zip(ordered_cuts, time_ranges, strict=False):
+        dialogue_segment = _bind_freeform_dialogue_line(shot.dialogue, name_to_slot)
+        blocks.append(
+            _format_cut_line(
+                start_s,
+                end_s,
+                shot.shotSize,
+                shot.camera,
+                shot.lens,
+                _bind_slot_tokens(shot.shot, name_to_slot),
+                dialogue_segment,
+                shot.sfx,
+            )
         )
-        if shot.sfx:
-            blocks.append(f"音效：{shot.sfx}")
-        if shot.lighting:
-            blocks.append(f"光影：{_bind_slot_tokens(shot.lighting, name_to_slot)}")
 
-    if design.soundscape:
-        blocks.extend(["", f"<{design.soundscape}>"])
-    if design.music and script.settings.backgroundMusic:
-        blocks.extend(["", f"（{design.music}）"])
+    tail_lines: list[str] = []
+    if design.soundscape.strip():
+        sound_clean = design.soundscape.strip().strip("<>《》").rstrip("。；; ")
+        if sound_clean:
+            tail_lines.append(f"环境声：<{sound_clean}>")
+    if design.music.strip() and script.settings.backgroundMusic:
+        music_clean = design.music.strip().strip("()（）").rstrip("。；; ")
+        if music_clean:
+            tail_lines.append(f"背景音乐：({music_clean})")
 
     world = script.outline.world
     constraints = list(CONSTRAINTS)
     if not script.settings.backgroundMusic:
-        constraints.append("不生成背景音乐；只保留对白、环境音与动作音效")
+        constraints.append("不生成背景音乐，仅保留对白、环境音与动作音效")
     if world:
-        blocks.extend(["", _world_line(world)])
         constraints.extend(_world_exclusions(world))
-    style = script.settings.visualStyleLabel or script.settings.visualStyle
-    blocks.extend(["", f"视觉风格：{style}", "", "【约束】"])
-    blocks.extend(f"{number}. {line}" for number, line in enumerate(dict.fromkeys(constraints), 1))
+    unique_constraints = [c.strip().rstrip("。；; ") for c in dict.fromkeys(constraints) if c and c.strip()]
+    tail_lines.append(f"约束：{'；'.join(unique_constraints)}。")
+    blocks.extend(["", *tail_lines])
     return "\n".join(blocks).lstrip("\n")
 
 
@@ -1605,7 +1606,7 @@ async def _run_freeform_clip_agent(
         allowed_refs: frozenset[str] = frozenset()
         root_by_id: dict[str, str] = {}
         img_n = vid_n = aud_n = 0
-        locked_slot_headers: list[str] = []
+        locked_slot_entries: list[tuple[str, str]] = []
         locked_slot_payload: list[dict] = []
         locked_image_codes: list[str] = []
         locked_image_slots: list[tuple[int, str]] = []
@@ -1625,11 +1626,11 @@ async def _run_freeform_clip_agent(
             if media_kind == "video":
                 vid_n += 1
                 slot = f"@[视频{vid_n}]"
-                locked_slot_headers.append(f"{slot} = {ref_name}")
+                locked_slot_entries.append((slot, "video"))
             elif media_kind == "audio":
                 aud_n += 1
                 slot = f"@[音频{aud_n}]"
-                locked_slot_headers.append(f"{slot} = {ref_name}")
+                locked_slot_entries.append((slot, "audio"))
             else:
                 img_n += 1
                 slot = f"@[图片{img_n}]"
@@ -1637,8 +1638,7 @@ async def _run_freeform_clip_agent(
                     locked_image_codes.append(ref_code)
                     locked_image_slots.append((img_n, ref_code))
                     asset_kind = _asset_kind(ref_code, catalog)
-                    role = _ROLE_LABEL_BY_KIND.get(asset_kind, "素材参考")
-                    locked_slot_headers.append(f"{slot} = {ref_name} · {role}")
+                    locked_slot_entries.append((slot, asset_kind))
                     root_id = _root_id(ref_code, catalog)
                     root_name = outline_names.get(root_id, "")
                     for cand in (ref_name, root_name, catalog[ref_code].name):
@@ -1653,7 +1653,10 @@ async def _run_freeform_clip_agent(
                         if char_label and char_label not in locked_char_names:
                             locked_char_names.append(char_label)
                 else:
-                    locked_slot_headers.append(f"{slot} = {ref_name}")
+                    fallback_kind = (
+                        raw_asset_kind if raw_asset_kind in ("character", "scene", "prop") else "other"
+                    )
+                    locked_slot_entries.append((slot, fallback_kind))
                     if ref_name:
                         if ref_name not in locked_bound_names:
                             locked_bound_names.append(ref_name)
@@ -1662,6 +1665,7 @@ async def _run_freeform_clip_agent(
                         if raw_asset_kind == "character" and ref_name not in locked_char_names:
                             locked_char_names.append(ref_name)
             locked_slot_payload.append({"slot": slot, "name": ref_name, "mediaKind": media_kind})
+        locked_slot_headers = _format_grouped_slot_headers(locked_slot_entries)
     else:
         available_options, allowed_refs, root_by_id = _build_all_asset_options(assets, script)
         locked_slot_headers = []
@@ -1747,10 +1751,9 @@ async def _run_freeform_clip_agent(
         extra_slots = sorted(locked_name_to_slot.items(), key=lambda pair: len(pair[0]), reverse=True)
     else:
         ordered_ids = _reference_order(design.references, catalog)
-        slot_headers = [
-            _format_slot_header(num, aid, catalog, outline_names)
-            for num, aid in enumerate(ordered_ids, 1)
-        ]
+        slot_headers = _format_grouped_slot_headers(
+            [(f"@[图片{num}]", _asset_kind(aid, catalog)) for num, aid in enumerate(ordered_ids, 1)]
+        )
         refs_out = [
             StoryboardReference(
                 index=pos + 1,

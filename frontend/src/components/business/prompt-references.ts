@@ -17,8 +17,8 @@ const TOKEN_SPLIT_RE = /(@\[(?:(?:图片|视频|音频|文本)\d+|已移除:[^\]
 const SLOT_TOKEN_RE = /^@\[((?:图片|视频|音频|文本)\d+)\]$/
 const REMOVED_TOKEN_RE = /^@\[已移除:([^\]]+)\]$/
 const LEGACY_CANVAS_REF_RE = /\{\{ref:([\w-]+)\}\}/g
-const GRID_HEADER_LINE_RE = /^@\[图片\d+\]\s*=\s*分镜宫格[^\n]*\n?/gm
-const GRID_DRIVE_BLOCK_RE = /\n*【分镜宫格驱动】\n[\s\S]*?(?=\n\n【|$)/g
+const GRID_HEADER_LINE_RE = /^(?:分镜构图参考[：:]\s*@\[图片\d+\]|@\[图片\d+\]\s*=\s*分镜宫格)[^\n]*\n?/gm
+const GRID_DRIVE_BLOCK_RE = /\n*【分镜宫格驱动】\n[\s\S]*?(?=\n\n(?:【|视觉风格与场景基调|角色音色|分镜时间轴)|$)/g
 
 export function removeStoryboardGridPromptBlock(prompt: string): { prompt: string; changed: boolean } {
   if (!prompt) return { prompt: '', changed: false }

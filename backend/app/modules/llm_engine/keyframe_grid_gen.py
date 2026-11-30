@@ -20,11 +20,18 @@ _GRID_POLLUTION_RE = re.compile(
     r"\b\d{1,2}:\d{2}\b|字幕|文字标题|编号)",
     re.IGNORECASE,
 )
-_GRID_HEADER_LINE_RE = re.compile(r"^@\[图片\d+\]\s*=\s*分镜宫格[^\n]*\n?", re.MULTILINE)
-_GRID_BLOCK_RE = re.compile(
-    r"\n*【分镜宫格驱动】\n[\s\S]*?(?=\n\n【|\Z)",
+_GRID_HEADER_LINE_RE = re.compile(
+    r"^(?:分镜构图参考[：:]\s*@\[图片\d+\]|@\[图片\d+\]\s*=\s*分镜宫格)[^\n]*\n?",
     re.MULTILINE,
 )
+_GRID_BLOCK_RE = re.compile(
+    r"\n*【分镜宫格驱动】\n[\s\S]*?(?=\n\n(?:【|视觉风格与场景基调|角色音色|分镜时间轴)|\Z)",
+    re.MULTILINE,
+)
+_TOP_REF_HEADER_LINE_RE = re.compile(
+    r"^(?:(?:角色外观参考|场景环境参考|关键道具参考|参考素材|参考视频|参考音频)[：:]|@\[(?:图片|视频|音频|文本)\d+\]\s*=)"
+)
+_TIMELINE_CUT_LINE_RE = re.compile(r"^\[\d+(?:\.\d+)?-\d+(?:\.\d+)?s\]\s*(.+)$", re.MULTILINE)
 
 GRID_LAYOUT_LABELS: dict[str, str] = {
     "2x2": "2×2",
@@ -158,7 +165,7 @@ def format_cell_mapping_text(cell_mapping: list[dict[str, Any]]) -> str:
 
 
 def remove_storyboard_grid_prompt(prompt_text: str) -> str:
-    """无损剥离顶部宫格槽位声明行与【分镜宫格驱动】区块，不碰任何镜头正文。"""
+    """无损剥离顶部宫格参考声明行与历史【分镜宫格驱动】区块，不碰任何镜头正文。"""
     cleaned = _GRID_HEADER_LINE_RE.sub("", prompt_text or "")
     cleaned = _GRID_BLOCK_RE.sub("", cleaned)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
@@ -172,7 +179,7 @@ def upsert_storyboard_grid_prompt(
     grid_layout: str,
     cell_mapping: list[dict[str, Any]],
 ) -> str:
-    """在原视频提示词上增量写入/刷新顶部宫格参考行与【分镜宫格驱动】独立区块。"""
+    """在原视频提示词顶部声明区增量写入/刷新单行分镜构图参考（无 =、无【】）。"""
     base = remove_storyboard_grid_prompt(prompt_text)
     layout_label = GRID_LAYOUT_LABELS.get(grid_layout, grid_layout.replace("x", "×"))
     total_cells = max(
@@ -180,19 +187,16 @@ def upsert_storyboard_grid_prompt(
         default=9 if grid_layout == "3x3" else (6 if grid_layout == "2x3" else 4),
     )
     mapping_text = format_cell_mapping_text(cell_mapping)
-    header_line = f"@[图片{slot_index}] = 分镜宫格（{layout_label}）"
-    drive_block = (
-        "【分镜宫格驱动】\n"
-        f"@[图片{slot_index}] 为 {layout_label} 无字分镜宫格图，"
-        f"按从左到右、从上到下（格1→格{total_cells}）依次对应本段各镜头构图：\n"
-        f"{mapping_text}。\n"
-        "全程仅输出单画幅全屏连续镜头，严禁出现宫格分屏、黑边或画中画。"
+    header_line = (
+        f"分镜构图参考：@[图片{slot_index}]（{layout_label} 无字分镜宫格，"
+        f"按格1至格{total_cells}依次对应：{mapping_text}；"
+        "仅输出单画幅全屏连续画面，严禁分屏、黑边或画中画）"
     )
 
     lines = base.splitlines() if base else []
     header_end = 0
     for idx, line in enumerate(lines):
-        if re.match(r"^@\[(?:图片|视频|音频|文本)\d+\]\s*=", line.strip()):
+        if _TOP_REF_HEADER_LINE_RE.match(line.strip()):
             header_end = idx + 1
         elif header_end > 0:
             break
@@ -201,19 +205,7 @@ def upsert_storyboard_grid_prompt(
         lines.insert(header_end, header_line)
     else:
         lines = [header_line, "", *lines] if lines else [header_line]
-    with_header = "\n".join(lines)
-
-    # 优先插入在【场景空间与光影锚点】（兼容旧版【人物关系与构图逻辑】）前，其次第一个【镜头前，否则附在末尾。
-    anchor_match = re.search(r"(?=\n【(?:场景空间与光影锚点|人物关系与构图逻辑)】)", with_header)
-    if anchor_match is None:
-        anchor_match = re.search(r"(?=\n【镜头)", with_header)
-    if anchor_match is not None:
-        pos = anchor_match.start()
-        before = with_header[:pos].rstrip("\n")
-        after = with_header[pos:].lstrip("\n")
-        merged = f"{before}\n\n{drive_block}\n\n{after}"
-    else:
-        merged = f"{with_header.rstrip()}\n\n{drive_block}"
+    merged = "\n".join(lines)
     return re.sub(r"\n{3,}", "\n\n", merged).strip()
 
 
@@ -290,7 +282,21 @@ def compose_grid_image_prompt(
 
 def _extract_shot_excerpts_from_prompt(clip_prompt: str) -> dict[int, str]:
     excerpts: dict[int, str] = {}
-    blocks = re.split(r"【镜头(\d+)(?:｜[^】]+)?】", clip_prompt or "")
+    text = clip_prompt or ""
+    timeline_matches = _TIMELINE_CUT_LINE_RE.findall(text)
+    if timeline_matches:
+        for idx, line_body in enumerate(timeline_matches, 1):
+            cleaned = re.sub(r"<[^>]+>\s*$", "", line_body.strip()).strip()
+            cleaned = re.sub(
+                r"(?:无台词[。.]?|(?:@\[[^\]]+\]|画外音|[^。；:：{}]+)[：:]\s*\{[^}]*\}(?:；\s*(?:@\[[^\]]+\]|画外音|[^。；:：{}]+)[：:]\s*\{[^}]*\})*)\s*$",
+                "",
+                cleaned,
+            ).strip()
+            if cleaned:
+                excerpts[idx] = cleaned
+        return excerpts
+
+    blocks = re.split(r"【镜头(\d+)(?:｜[^】]+)?】", text)
     for i in range(1, len(blocks) - 1, 2):
         cut_idx = int(blocks[i])
         body = blocks[i + 1]

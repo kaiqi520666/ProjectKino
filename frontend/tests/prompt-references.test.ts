@@ -138,7 +138,28 @@ test('remapPromptOnReferenceReorder atomically swaps same-modality slots without
   assert.equal(noop.prompt, '@[图片1] 与 @[视频1]')
 })
 
-test('removeStoryboardGridPromptBlock strips grid header and drive block without touching cuts', () => {
+test('removeStoryboardGridPromptBlock strips new and legacy grid header blocks cleanly', () => {
+  const promptWithNewGrid = [
+    '角色外观参考：@[图片1]',
+    '场景环境参考：@[图片2]',
+    '分镜构图参考：@[图片3]（2×3 无字分镜宫格，按格1至格6依次对应：镜头1=格1–格2；镜头2=格3–格4；仅输出单画幅全屏连续画面，严禁分屏、黑边或画中画）',
+    '',
+    '视觉风格与场景基调：电影写实。@[图片2]大窗在左。',
+    '',
+    '分镜时间轴：',
+    '[0-5s] 中景，35mm，固定镜头。@[图片1]翻动教案。无台词。',
+  ].join('\n')
+
+  const strippedNew = removeStoryboardGridPromptBlock(promptWithNewGrid)
+  assert.equal(strippedNew.changed, true)
+  assert.equal(strippedNew.prompt.includes('分镜构图参考：'), false)
+  assert.equal(strippedNew.prompt.includes('分镜宫格'), false)
+  assert.equal(strippedNew.prompt.includes('[0-5s] 中景'), true)
+
+  const remappedNew = remapPromptOnSlotRemove(strippedNew.prompt, 'image', 3, '分镜宫格（2×3）')
+  assert.equal(remappedNew.removedCount, 0)
+  assert.equal(remappedNew.prompt.includes('@[已移除:'), false)
+
   const promptWithGrid = [
     '@[图片1] = 林晚',
     '@[图片2] = 美术教室',

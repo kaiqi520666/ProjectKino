@@ -193,10 +193,10 @@ export function useClipStoryboardGrid(options: UseClipStoryboardGridOptions) {
   const plannedGridSummary = computed(() => {
     const cutCount = options.clip.value?.cuts?.length ?? 0
     if (cutCount <= 0) {
-      return '系统将按本片段内容规划 2×2（4 格）无字分镜宫格图，生成后自动挂入参考素材并写入【分镜宫格驱动】。'
+      return '系统将按本片段内容规划 2×2（4 格）无字分镜宫格图，生成后自动挂入参考素材并写入分镜构图参考。'
     }
     const layout = cutCount <= 4 ? '2×2（4 格）' : cutCount <= 6 ? '2×3（6 格）' : '3×3（9 格）'
-    return `本片段共 ${cutCount} 个镜头，将自动拆满 ${layout} 无字零黑块宫格图，生成后自动挂入参考素材并写入【分镜宫格驱动】。`
+    return `本片段共 ${cutCount} 个镜头，将自动拆满 ${layout} 无字零黑块宫格图，生成后自动挂入参考素材并写入分镜构图参考。`
   })
 
   function openGridDialog(clipLocked: boolean) {

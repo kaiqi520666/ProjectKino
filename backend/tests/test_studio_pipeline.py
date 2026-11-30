@@ -374,7 +374,6 @@ async def test_append_assets_and_storyboard_pipeline_works_with_shared_usage():
                     "id": seg["id"],
                     "references": [seg["sceneId"], "C01"],
                     "sceneLayout": "昏暗卧室，床铺在画面左侧，老旧白墙在右侧，冷色月光从左侧窗棂斜入",
-                    "characterPositions": ["林晚：站在床边偏左，面朝右侧墙壁"],
                     "soundscape": "深夜老楼微弱回声",
                     "music": "低频悬疑铺底",
                     "cuts": [
@@ -383,12 +382,7 @@ async def test_append_assets_and_storyboard_pipeline_works_with_shared_usage():
                             "shotSize": "中景",
                             "camera": "固定镜头",
                             "lens": "35mm",
-                            "cameraPosition": "林晚 + 平视",
-                            "composition": "三分法",
                             "shot": "林晚紧握木质晾衣杆贴近302室卧室老旧白墙细听动静。",
-                            "eyeline": "看向右侧墙面",
-                            "focus": "对焦林晚侧脸",
-                            "stability": "稳定",
                             "framePrompt": "电影写实中景，昏暗卧室，林晚侧身贴墙细听。",
                         }
                         for cut in seg["cuts"]
@@ -534,7 +528,6 @@ async def test_analyze_assets_auto_variants_and_storyboard_variant_binding():
                     "id": seg["id"],
                     "references": refs,
                     "sceneLayout": "深夜停电卧室，床铺在画面左侧，老旧墙面在右侧，冷蓝月光从左侧窗外透入",
-                    "characterPositions": ["林晚：站在床边偏左，面朝右侧墙壁"],
                     "soundscape": "雨夜风声",
                     "music": "",
                     "cuts": [
@@ -543,12 +536,7 @@ async def test_analyze_assets_auto_variants_and_storyboard_variant_binding():
                             "shotSize": "中景",
                             "camera": "固定镜头",
                             "lens": "35mm",
-                            "cameraPosition": "林晚 + 平视",
-                            "composition": "三分法",
                             "shot": "林晚侧耳贴近302室卧室昏暗墙面。",
-                            "eyeline": "右侧墙面",
-                            "focus": "林晚侧脸",
-                            "stability": "稳定",
                             "framePrompt": "电影写实中景，深夜卧室，穿黑风衣的林晚贴墙倾听。",
                         }
                         for cut in seg["cuts"]
@@ -561,12 +549,11 @@ async def test_analyze_assets_auto_variants_and_storyboard_variant_binding():
     assert batch1_calls == 2  # 1st attempt rejected for root+variant conflict, 2nd succeeded
     clip0 = board.episodes[0].clips[0]
     assert clip0.assetIds == ["C01_v1", "S01_v1"]
-    assert "@[图片1] = 林晚（便装雨衣） · 角色外观参考" in clip0.prompt
-    assert "@[图片2] = 302室卧室（深夜停电） · 场景环境参考" in clip0.prompt
-    assert "@[图片1]：二十六岁女性；清冷女中音；语速稳；普通话" in clip0.prompt
-    assert "画面：@[图片1]侧耳贴近@[图片2]昏暗墙面。" in clip0.prompt
-    assert "焦点：@[图片1]侧脸" in clip0.prompt
-    assert "台词（@[图片1]，" in clip0.prompt
+    assert "角色外观参考：@[图片1]" in clip0.prompt
+    assert "场景环境参考：@[图片2]" in clip0.prompt
+    assert "角色音色：\n@[图片1]：二十六岁女性；清冷女中音；语速稳；普通话" in clip0.prompt
+    assert "@[图片1]侧耳贴近@[图片2]昏暗墙面。" in clip0.prompt
+    assert "@[图片1] " in clip0.prompt and "：{" in clip0.prompt
 
 
 def _script_responder(*, count: int = 1):
@@ -668,7 +655,6 @@ async def test_storyboard_passes_director_feedback():
                 "id": seg["id"],
                 "references": ["S01", "C01"],
                 "sceneLayout": "深夜卧室，床铺在左侧，老旧墙面在右侧，台灯微光偏左照亮墙角",
-                "characterPositions": ["林晚：站在床尾偏左，面朝右侧墙面"],
                 "soundscape": "深夜钟表滴答声",
                 "music": "",
                 "cuts": [
@@ -677,12 +663,7 @@ async def test_storyboard_passes_director_feedback():
                         "shotSize": "特写",
                         "camera": "缓慢推镜",
                         "lens": "85mm",
-                        "cameraPosition": "平视",
-                        "composition": "中心构图",
                         "shot": "林晚微皱眉头贴近斑驳墙面。",
-                        "eyeline": "右侧墙面",
-                        "focus": "林晚眼神",
-                        "stability": "稳定",
                         "framePrompt": "电影写实特写，深夜卧室，林晚侧耳听墙。",
                     }
                     for cut in seg["cuts"]
@@ -733,7 +714,6 @@ async def test_regenerate_clip_locked_refs_and_refreshed_refs():
                         {
                             "references": [],
                             "sceneLayout": "深夜卧室，床尾在画面左侧，斑驳墙面在右侧，冷光从左窗斜入",
-                            "characterPositions": ["林晚：立于床尾左侧，右手扶墙，面朝右侧墙面"],
                             "soundscape": "雨点拍打玻璃与低沉敲墙声",
                             "music": "",
                             "cuts": [
@@ -743,13 +723,8 @@ async def test_regenerate_clip_locked_refs_and_refreshed_refs():
                                     "shotSize": "近景",
                                     "camera": "缓慢推镜",
                                     "lens": "50mm",
-                                    "cameraPosition": "平视",
-                                    "composition": "三分法",
                                     "shot": "林晚缓慢靠近昏暗墙面侧耳倾听。",
-                                    "dialogue": "台词：{}",
-                                    "eyeline": "右侧墙面",
-                                    "focus": "林晚侧脸",
-                                    "stability": "稳定",
+                                    "dialogue": "",
                                     "framePrompt": "电影写实中近景，林晚贴近墙面。",
                                 },
                                 {
@@ -758,13 +733,8 @@ async def test_regenerate_clip_locked_refs_and_refreshed_refs():
                                     "shotSize": "特写",
                                     "camera": "固定镜头",
                                     "lens": "85mm",
-                                    "cameraPosition": "平视",
-                                    "composition": "中心构图",
                                     "shot": "斑驳墙皮微微震动，灰尘飘落。",
-                                    "dialogue": "台词：{}",
-                                    "eyeline": "画右",
-                                    "focus": "墙面裂缝",
-                                    "stability": "稳定",
+                                    "dialogue": "",
                                     "framePrompt": "电影写实特写，老旧墙面裂缝微震。",
                                 },
                             ],
@@ -796,9 +766,9 @@ async def test_regenerate_clip_locked_refs_and_refreshed_refs():
     assert "availableAssets" not in locked_payloads[0]
     assert locked_payloads[0]["directorFeedback"] == "改为冷峻缓慢节奏"
     assert locked_spec.references == []
-    assert "@[图片1] = 林晚 · 角色外观参考" in locked_spec.prompt
-    assert "@[视频1] = 运镜参考" in locked_spec.prompt
-    assert "画面：@[图片1]缓慢靠近昏暗墙面侧耳倾听。" in locked_spec.prompt
+    assert "角色外观参考：@[图片1]" in locked_spec.prompt
+    assert "参考视频：@[视频1]" in locked_spec.prompt
+    assert "@[图片1]缓慢靠近昏暗墙面侧耳倾听。" in locked_spec.prompt
 
     # 2) refresh_references=True on script-backed segment: re-binds latest variants and passes feedback
     refreshed_payloads: list[dict] = []
@@ -820,7 +790,6 @@ async def test_regenerate_clip_locked_refs_and_refreshed_refs():
                                     "sceneLayout": (
                                         "深夜停电卧室，房门在画面左侧，床铺在右侧深处，冷蓝月光从左窗斜入"
                                     ),
-                                    "characterPositions": ["林晚：立于左侧门边，面朝右侧黑暗卧室"],
                                     "soundscape": "停电后的死寂与窗外风声",
                                     "music": "",
                                     "cuts": [
@@ -829,12 +798,7 @@ async def test_regenerate_clip_locked_refs_and_refreshed_refs():
                                             "shotSize": "中景",
                                             "camera": "固定镜头",
                                             "lens": "35mm",
-                                            "cameraPosition": "平视",
-                                            "composition": "三分法",
                                             "shot": "林晚停步于深夜停电卧室门口。",
-                                            "eyeline": "右侧床铺",
-                                            "focus": "林晚轮廓",
-                                            "stability": "稳定",
                                             "framePrompt": "电影写实中景，深夜停电卧室。",
                                         }
                                         for cut in seg["cuts"]
@@ -863,7 +827,8 @@ async def test_regenerate_clip_locked_refs_and_refreshed_refs():
     )
     assert refreshed_payloads[0]["directorFeedback"] == "改用深夜停电与雨衣变体"
     assert [ref.assetId for ref in refreshed_spec.references] == ["C01_v1", "S01_v1"]
-    assert "@[图片1] = 林晚（便装雨衣）" in refreshed_spec.prompt
+    assert "角色外观参考：@[图片1]" in refreshed_spec.prompt
+    assert "场景环境参考：@[图片2]" in refreshed_spec.prompt
 
 
 @pytest.mark.asyncio
@@ -894,13 +859,8 @@ async def test_generate_new_clip_supports_30s_duration_pacing():
                 "shotSize": "中景" if idx % 2 else "特写",
                 "camera": "缓慢推镜",
                 "lens": "50mm",
-                "cameraPosition": "平视",
-                "composition": "三分法",
-                "shot": f"第 {idx} 镜：林晚在冷蓝月光下检查墙体裂缝。",
-                "dialogue": "台词：{}",
-                "eyeline": "右侧墙面",
-                "focus": "林晚侧脸",
-                "stability": "稳定",
+                "shot": f"林晚在冷蓝月光下检查墙体裂缝细节{idx}。",
+                "dialogue": "",
                 "framePrompt": f"电影写实，深夜停电卧室第 {idx} 镜。",
             }
             for idx in range(1, 7)
@@ -914,7 +874,6 @@ async def test_generate_new_clip_supports_30s_duration_pacing():
                             "sceneLayout": (
                                 "深夜停电卧室，门框在画面左前方，老旧墙面在右侧，冷蓝月光从左侧窗户斜入"
                             ),
-                            "characterPositions": ["林晚：站在右侧墙面近处，侧身面朝墙面裂缝"],
                             "soundscape": "窗外细雨与墙内回响",
                             "music": "",
                             "cuts": cuts,
@@ -935,12 +894,12 @@ async def test_generate_new_clip_supports_30s_duration_pacing():
         prev_clip={"clipIndex": 1, "durationSeconds": 15, "blocking": "女性站在床边", "prompt": "前段提示词"},
     )
     assert captured[0]["durationSeconds"] == 30
-    assert captured[0]["cutCountRange"] == {"min": 6, "max": 10}
+    assert captured[0]["cutCountRange"] == {"min": 5, "max": 7}
     assert spec.duration_seconds == 30
     assert len(spec.cuts) == 6
     assert [ref.assetId for ref in spec.references] == ["C01_v1", "S01_v1"]
-    assert "@[图片1] = 林晚（便装雨衣）" in spec.prompt
-    assert "@[图片2] = 302室卧室（深夜停电）" in spec.prompt
+    assert "角色外观参考：@[图片1]" in spec.prompt
+    assert "场景环境参考：@[图片2]" in spec.prompt
 
 
 @pytest.mark.asyncio
@@ -1422,22 +1381,17 @@ async def test_storyboard_rejects_cross_clip_and_action_pollution_and_passes_sce
         for seg in data["segments"]:
             if is_first_batch and batch1_attempts == 1:
                 scene_layout = "承接上段：深夜卧室，大窗在画面左侧"
-                positions = ["林晚：站在床边偏左，面朝右侧墙壁"]
             elif is_first_batch and batch1_attempts == 2:
-                scene_layout = "深夜卧室，大窗在画面左侧"
-                positions = ["上课后，林晚站在床边偏左，面朝右侧墙壁"]
+                scene_layout = "上课后，深夜卧室，大窗在画面左侧"
             elif is_first_batch and batch1_attempts == 3:
-                scene_layout = "深夜卧室，大窗在画面左侧"
-                positions = ["林晚：起身从后门离开，面朝右侧墙壁"]
+                scene_layout = "深夜卧室，林晚起身从后门离开"
             else:
                 scene_layout = "深夜卧室，床铺在画面左侧，斑驳白墙在右侧，冷色月光从左窗斜入"
-                positions = ["林晚：站在床边偏左，面朝右侧墙壁"]
             segs.append(
                 {
                     "id": seg["id"],
                     "references": ["S01", "C01"],
                     "sceneLayout": scene_layout,
-                    "characterPositions": positions,
                     "soundscape": "深夜钟表滴答声",
                     "music": "",
                     "cuts": [
@@ -1446,12 +1400,7 @@ async def test_storyboard_rejects_cross_clip_and_action_pollution_and_passes_sce
                             "shotSize": "中景",
                             "camera": "固定镜头",
                             "lens": "35mm",
-                            "cameraPosition": "平视",
-                            "composition": "三分法",
                             "shot": "林晚停步于床尾左侧，侧耳倾听右侧墙面。",
-                            "eyeline": "右侧墙面",
-                            "focus": "林晚侧脸",
-                            "stability": "稳定",
                             "framePrompt": "电影写实中景，深夜卧室，林晚侧耳听墙。",
                         }
                         for cut in seg["cuts"]
@@ -1464,10 +1413,9 @@ async def test_storyboard_rejects_cross_clip_and_action_pollution_and_passes_sce
     assert batch1_attempts == 4
     clip0 = board.episodes[0].clips[0]
     expected_layout = "深夜卧室，床铺在画面左侧，斑驳白墙在右侧，冷色月光从左窗斜入"
-    expected_block = f"【场景空间与光影锚点】\n{expected_layout}。"
-    assert expected_block in clip0.prompt
+    assert f"视觉风格与场景基调：live-action。{expected_layout}。" in clip0.prompt
     assert "【人物关系与构图逻辑】" not in clip0.prompt
-    assert "站在床边偏左" not in clip0.prompt
+    assert "【场景空间与光影锚点】" not in clip0.prompt
     assert "承接上段" not in clip0.prompt
     if seen_payloads:
         for payload in seen_payloads:
@@ -1509,13 +1457,8 @@ async def test_freeform_clip_sanitizes_legacy_prev_blocking_and_enforces_static_
                 "shotSize": "中景",
                 "camera": "固定镜头",
                 "lens": "50mm",
-                "cameraPosition": "平视",
-                "composition": "三分法",
                 "shot": "林晚停在床边左侧，抬眼望向斑驳墙面。",
-                "dialogue": "台词：{}",
-                "eyeline": "右侧墙面",
-                "focus": "林晚眼神",
-                "stability": "稳定",
+                "dialogue": "",
                 "framePrompt": "电影写实中景，深夜卧室。",
             }
             for idx in range(1, 4)
@@ -1523,8 +1466,7 @@ async def test_freeform_clip_sanitizes_legacy_prev_blocking_and_enforces_static_
         if attempts == 1:
             body = {
                 "references": ["S01", "C01"],
-                "sceneLayout": "深夜卧室，大窗在左",
-                "characterPositions": ["林晚：回到床边偏左，转身离开房间"],
+                "sceneLayout": "深夜卧室，林晚回到床边偏左后转身离开房间",
                 "soundscape": "窗外细雨",
                 "music": "",
                 "cuts": cuts,
@@ -1533,7 +1475,6 @@ async def test_freeform_clip_sanitizes_legacy_prev_blocking_and_enforces_static_
             body = {
                 "references": ["S01", "C01"],
                 "sceneLayout": "深夜卧室，床铺在左，老旧白墙在右，大窗在左侧晨光斜入",
-                "characterPositions": ["林晚：站在床尾偏左，面朝右侧墙面"],
                 "soundscape": "窗外细雨",
                 "music": "",
                 "cuts": cuts,
@@ -1556,12 +1497,11 @@ async def test_freeform_clip_sanitizes_legacy_prev_blocking_and_enforces_static_
     assert "blocking" not in captured_payloads[0]["prevClip"]
     assert captured_payloads[0]["prevClip"]["sceneLayout"] == "深夜卧室，大窗在左侧"
     expected_freeform_block = (
-        "【场景空间与光影锚点】\n"
-        "深夜卧室，床铺在左，老旧白墙在右，大窗在左侧晨光斜入。"
+        "视觉风格与场景基调：live-action。深夜卧室，床铺在左，老旧白墙在右，大窗在左侧晨光斜入。"
     )
     assert expected_freeform_block in spec.prompt
     assert "【人物关系与构图逻辑】" not in spec.prompt
-    assert "站在床尾偏左" not in spec.prompt
+    assert "【场景空间与光影锚点】" not in spec.prompt
 
 
 @pytest.mark.asyncio
@@ -1801,7 +1741,6 @@ async def test_character_gender_age_flows_to_assets_and_storyboard_appearance_wi
                 "id": seg["id"],
                 "references": ["S01", "C01"],
                 "sceneLayout": "深夜卧室，床铺在左侧，老旧墙面在右侧，冷色月光从左侧窗斜入",
-                "characterPositions": ["林晚：站在床边偏左，面朝右侧墙壁"],
                 "soundscape": "深夜微风",
                 "music": "",
                 "cuts": [
@@ -1810,12 +1749,7 @@ async def test_character_gender_age_flows_to_assets_and_storyboard_appearance_wi
                         "shotSize": "中景",
                         "camera": "固定镜头",
                         "lens": "35mm",
-                        "cameraPosition": "平视",
-                        "composition": "三分法",
                         "shot": "林晚站在床边侧听墙声。",
-                        "eyeline": "右侧墙面",
-                        "focus": "林晚侧脸",
-                        "stability": "稳定",
                         "framePrompt": "电影写实中景，深夜卧室，林晚侧耳听墙。",
                     }
                     for cut in seg["cuts"]
@@ -2218,10 +2152,6 @@ async def test_storyboard_auto_repairs_and_preserves_batch_history_and_variants(
                     "id": seg["id"],
                     "references": refs,
                     "sceneLayout": "土坯堂屋，木门在画面左侧，八仙桌与煤油灯在右侧，暖黄火光从右侧照亮桌角",
-                    "characterPositions": [
-                        "陈九河：站在八仙桌旁偏右，面朝左侧木门",
-                        "阿青：站在堂屋中段偏左，面朝右侧八仙桌",
-                    ],
                     "soundscape": "夜风吹动窗纸声",
                     "music": "",
                     "cuts": [
@@ -2230,12 +2160,7 @@ async def test_storyboard_auto_repairs_and_preserves_batch_history_and_variants(
                             "shotSize": "中景",
                             "camera": "固定镜头",
                             "lens": "35mm",
-                            "cameraPosition": "双人 + 平视",
-                            "composition": "三分法",
                             "shot": shot_text,
-                            "eyeline": "左侧木门",
-                            "focus": "陈九河手部煤油灯",
-                            "stability": "稳定",
                             "framePrompt": "民国写实中景，堂屋内陈九河挑亮煤油灯。",
                         }
                         for cut in seg["cuts"]
@@ -2246,7 +2171,7 @@ async def test_storyboard_auto_repairs_and_preserves_batch_history_and_variants(
 
     board = await storyboard(FunctionModel(sb_respond), script, assets, only_episode=1)
     assert batch1_attempts == 3
-    # 多轮历史：第 2 批复用干净历史，省略稳定 settings 前缀并透传站位与变体
+    # 多轮历史：第 2 批复用干净历史，省略稳定 settings 前缀并透传静态格局与变体
     assert len(board.episodes[0].clips) >= 5
     batch2_payload = next(p for p in captured_batch_payloads if p.get("batchIndex") == 2)
     assert "settings" not in batch2_payload
@@ -2257,13 +2182,64 @@ async def test_storyboard_auto_repairs_and_preserves_batch_history_and_variants(
     assert captured_message_counts[-1] >= 3
 
     first_clip = board.episodes[0].clips[0]
-    # 无变体的说话人 C02 被自动补齐，【角色音色】成功拿到 @[图片N] 绑定，时间词被静默剥离且中文标点已规范化
+    # 无变体的说话人 C02 被自动补齐，角色音色成功拿到 @[图片N] 绑定，时间词被静默剥离且中文标点已规范化
     assert "C02" in first_clip.assetIds
-    assert "@[图片1] = 陈九河（夜行短打） · 角色外观参考" in first_clip.prompt
-    assert "@[图片2] = 阿青 · 角色外观参考" in first_clip.prompt
+    assert "角色外观参考：@[图片1]、@[图片2]" in first_clip.prompt
+    assert "角色音色：\n" in first_clip.prompt
     assert "@[图片2]：二十岁男性；清亮急促" in first_clip.prompt
     assert "0-3秒" not in first_clip.prompt
-    assert "画面：@[图片1]挑亮桌角煤油灯，侧目看向@[图片2]。" in first_clip.prompt
+    assert "@[图片1]挑亮桌角煤油灯，侧目看向@[图片2]。" in first_clip.prompt
+
+
+@pytest.mark.asyncio
+async def test_asset_gen_rejects_voice_over_80_chars():
+    item = InventoryItem(
+        id="C01",
+        kind="character",
+        name="陈默",
+        profile="男，38岁；调查员",
+        episodes=(1,),
+    )
+    attempts = 0
+
+    def voice_responder(_messages, _info):
+        nonlocal attempts
+        attempts += 1
+        voice = (
+            "三十八岁男性，低沉平实的男中音，音区偏低，喉音干净胸腔共鸣厚实，语速干脆短促，标准普通话略带北方尾音，在冷静克制中透出久经调查的审慎感，总字数刻意超过八十字以触发压缩重试"
+            if attempts == 1
+            else "三十八岁男性，低沉平实男中音，语速干脆短促，冷静克制"
+        )
+        return ModelResponse(
+            parts=[
+                TextPart(
+                    json.dumps(
+                        {
+                            "assets": [
+                                {
+                                    "id": "C01",
+                                    "description": "38岁调查员",
+                                    "prompt": "三十八岁男性，深灰夹克",
+                                    "voice": voice,
+                                    "variants": [],
+                                }
+                            ]
+                        },
+                        ensure_ascii=False,
+                    )
+                )
+            ]
+        )
+
+    designs = await design_kind(
+        FunctionModel(voice_responder),
+        "character",
+        [item],
+        {"visualStyle": "live-action"},
+        ["陈默"],
+    )
+    assert attempts == 2
+    assert len(designs["C01"].voice) <= 80
 
 
 @pytest.mark.asyncio
@@ -2419,7 +2395,7 @@ async def test_split_episode_packs_full_cap_15s_and_30s_and_rejects_lazy_filler(
 
     segs_30 = split_episode(script_15.episodes[0], 30)
     assert all(seg.seconds == 30 for seg in segs_30)
-    assert all(len(seg.cuts) <= 9 for seg in segs_30)
+    assert all(len(seg.cuts) <= 7 for seg in segs_30)
 
     # 极短一场（~8.3s）在 15s 档下必须自动插视觉补镜配满 15s，且禁止补镜写「原地发呆」
     short_ep = SchemaEpisode.model_validate(
@@ -2486,12 +2462,7 @@ async def test_split_episode_packs_full_cap_15s_and_30s_and_rejects_lazy_filler(
                     "shotSize": "近景",
                     "camera": "固定镜头",
                     "lens": "50mm",
-                    "cameraPosition": "平视",
-                    "composition": "三分法",
                     "shot": shot_text,
-                    "eyeline": "墙面",
-                    "focus": "木杆与墙面",
-                    "stability": "稳定",
                     "framePrompt": "电影写实近景，昏黄灯光下木杆指墙。",
                 }
             )
@@ -2505,7 +2476,6 @@ async def test_split_episode_packs_full_cap_15s_and_30s_and_rejects_lazy_filler(
                                     "id": seg["id"],
                                     "references": ["S01", "C01"],
                                     "sceneLayout": "老卧室，床在左侧，墙面在右侧，台灯偏左照亮墙角",
-                                    "characterPositions": ["林晚：站在床尾偏左，面朝右侧墙面"],
                                     "soundscape": "深夜微风",
                                     "music": "",
                                     "cuts": cuts_out,
@@ -2522,7 +2492,7 @@ async def test_split_episode_packs_full_cap_15s_and_30s_and_rejects_lazy_filler(
     assert sb_attempts == 2
     clip = board.episodes[0].clips[0]
     assert clip.durationSeconds == 15
-    assert "15s】" in clip.prompt
+    assert "15s]" in clip.prompt
 
 
 
