@@ -31,6 +31,7 @@ defineProps<{
   currentClipLocked: boolean
   episodeActionsLocked: boolean
   clipAlert: ClipJobAlertInfo | null
+  staleSceneNames?: string[]
   durationMismatch: { exceeded: boolean; maxDuration: number }
   recommendedLongVideoModel: ModelCatalogItemOut | null
   videoModels: ModelCatalogItemOut[]
@@ -50,6 +51,7 @@ const selectedDuration = defineModel<number>('duration', { required: true })
 const emit = defineEmits<{
   updatePrompt: [value: string]
   dismissClipAlert: [jobId?: string]
+  rewriteStaleClip: []
   switchToLongVideoModel: []
   commitDuration: [seconds: number]
   toggleClipLibrary: []
@@ -82,6 +84,25 @@ const emit = defineEmits<{
       >
         <X :size="13" aria-hidden="true" />
       </button>
+    </div>
+
+    <div
+      v-if="staleSceneNames?.length"
+      class="episode-clip-job-banner is-review is-inline-action"
+      role="status"
+    >
+      <AlertCircle :size="14" aria-hidden="true" />
+      <span class="episode-clip-job-banner-text">
+        场景图「{{ staleSceneNames.join('、') }}」已更新
+      </span>
+      <UiButton
+        variant="outline"
+        size="sm"
+        :disabled="currentClipLocked || episodeActionsLocked"
+        @click="emit('rewriteStaleClip')"
+      >
+        仅重写此片段
+      </UiButton>
     </div>
 
     <div class="episode-prompt-field">
@@ -334,6 +355,14 @@ const emit = defineEmits<{
   border: 1px solid color-mix(in srgb, var(--color-gold) 40%, transparent);
   background: color-mix(in srgb, var(--color-gold) 10%, transparent);
   color: var(--color-gold-soft);
+}
+
+.episode-clip-job-banner.is-inline-action {
+  align-items: center;
+}
+
+.episode-clip-job-banner.is-inline-action svg {
+  margin-top: 0;
 }
 
 .episode-clip-job-banner-text {

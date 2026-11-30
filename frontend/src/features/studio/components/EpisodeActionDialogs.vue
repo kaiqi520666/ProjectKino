@@ -7,6 +7,7 @@ import UiDialog from '@/components/ui/UiDialog.vue'
 import UiTextarea from '@/components/ui/UiTextarea.vue'
 import type { ModelCatalogItemOut } from '../api-types'
 import type { ImageTier } from '../model-defaults'
+import type { EpisodeMissingAssets } from '../storyboard-asset-readiness'
 import type { StoryboardClip } from '../studio-storyboard'
 import ImageModelPicker from './ImageModelPicker.vue'
 import ImageParamsPopover from './ImageParamsPopover.vue'
@@ -18,6 +19,7 @@ defineProps<{
   readyCount: number
   submittingAction: boolean
   episodeActionsLocked: boolean
+  missingAssets: EpisodeMissingAssets
   addClipMaxDuration: number
   addClipDurationPresets: number[]
   addClipBusy: boolean
@@ -35,6 +37,7 @@ const regenOpen = defineModel<boolean>('regenOpen', { required: true })
 const regenScope = defineModel<'clip' | 'episode'>('regenScope', { required: true })
 const regenRefreshRefs = defineModel<boolean>('regenRefreshRefs', { required: true })
 const regenFeedback = defineModel<string>('regenFeedback', { required: true })
+const missingAssetsConfirmOpen = defineModel<boolean>('missingAssetsConfirmOpen', { required: true })
 
 const addClipOpen = defineModel<boolean>('addClipOpen', { required: true })
 const addClipFeedback = defineModel<string>('addClipFeedback', { required: true })
@@ -50,6 +53,8 @@ const deleteOpen = defineModel<boolean>('deleteOpen', { required: true })
 
 const emit = defineEmits<{
   submitRegen: []
+  goToAssets: []
+  confirmGenerateWithMissingAssets: []
   createBlankClip: []
   submitAiAddClip: []
   submitGrid: []
@@ -93,15 +98,21 @@ const addClipFormId = useId()
         <span>同时重新匹配参考素材（自动选用最新资产/变体；取消勾选则保留当前参考素材仅重写提示词）</span>
       </label>
 
-      <UiAlert
-        v-else
-        tone="warning"
-        :title="
-          readyCount > 0
-            ? `重生成整集将覆盖全部 ${clipCount} 个片段，并清空当前 ${readyCount} 个已生成的视频关联`
-            : `重生成整集将按最新剧本覆盖本集全部 ${clipCount} 个片段及手动编辑内容`
-        "
-      />
+      <div v-else class="episode-modal-form">
+        <UiAlert
+          tone="warning"
+          :title="
+            readyCount > 0
+              ? `重生成整集将覆盖全部 ${clipCount} 个片段，并清空当前 ${readyCount} 个已生成的视频关联`
+              : `重生成整集将按最新剧本覆盖本集全部 ${clipCount} 个片段及手动编辑内容`
+          "
+        />
+        <UiAlert
+          v-if="missingAssets.missingCount > 0"
+          tone="warning"
+          :title="`本集还有 ${missingAssets.missingCount} 项资产未配图，配图后再重生成可避免图文冲突`"
+        />
+      </div>
 
       <UiTextarea
         v-model="regenFeedback"
@@ -279,6 +290,35 @@ const addClipFormId = useId()
     <template #footer>
       <UiButton variant="ghost" @click="deleteOpen = false">取消</UiButton>
       <UiButton variant="danger" @click="emit('confirmDelete')">确认删除</UiButton>
+    </template>
+  </UiDialog>
+
+  <UiDialog
+    v-model:open="missingAssetsConfirmOpen"
+    :title="`第 ${episodeNumber} 集尚有 ${missingAssets.missingCount} 项资产未配图`"
+    description="缺图角色或场景将只能凭文字生成分镜，可能与后续上传或生成的参考图外观冲突。"
+  >
+    <div class="episode-missing-list">
+      <p v-if="missingAssets.missingScenes.length" class="episode-missing-row is-scene">
+        <strong>场景：</strong>{{ missingAssets.missingScenes.map((item) => item.name).join('、') }}
+      </p>
+      <p v-if="missingAssets.missingCharacters.length" class="episode-missing-row">
+        <strong>角色：</strong>{{ missingAssets.missingCharacters.map((item) => item.name).join('、') }}
+      </p>
+      <p v-if="missingAssets.missingProps.length" class="episode-missing-row">
+        <strong>物品：</strong>{{ missingAssets.missingProps.map((item) => item.name).join('、') }}
+      </p>
+    </div>
+    <template #footer>
+      <UiButton variant="ghost" :disabled="submittingAction" @click="emit('goToAssets')">去资产页配图</UiButton>
+      <UiButton
+        variant="primary"
+        :loading="submittingAction"
+        :disabled="submittingAction || episodeActionsLocked"
+        @click="emit('confirmGenerateWithMissingAssets')"
+      >
+        仍直接生成
+      </UiButton>
     </template>
   </UiDialog>
 </template>
@@ -529,5 +569,27 @@ const addClipFormId = useId()
 
 .episode-cta-split.is-solo .episode-generate-btn.ui-button {
   border-radius: var(--radius-control-sm);
+}
+
+.episode-missing-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.episode-missing-row {
+  margin: 0;
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+
+.episode-missing-row strong {
+  color: var(--color-text);
+}
+
+.episode-missing-row.is-scene strong {
+  color: var(--color-gold-soft);
 }
 </style>

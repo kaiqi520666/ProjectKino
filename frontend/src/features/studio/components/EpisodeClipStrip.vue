@@ -33,6 +33,7 @@ const props = defineProps<{
   reordering: boolean
   locked?: boolean
   regeneratingClipId?: string
+  staleClipIds?: ReadonlySet<number>
   isClipGenerating: (clip: StoryboardClip) => boolean
   clipJobProgress: (clip: StoryboardClip) => string
   clipFailedReason: (clip: StoryboardClip) => string
@@ -232,7 +233,18 @@ defineExpose({ scrollToEnd, focusSelectedOrAdd })
               <span>{{ clipBusyText(item) }}</span>
             </span>
           </span>
-          <span class="episode-clip-caption"><strong>片段 {{ item.id }}</strong><span>{{ item.durationSeconds }} 秒</span></span>
+          <span class="episode-clip-caption">
+            <strong>
+              <span
+                v-if="staleClipIds?.has(item.id)"
+                class="episode-clip-stale-dot"
+                title="场景图已更新，建议重写此片段"
+                aria-label="场景图已更新"
+              ></span>
+              片段 {{ item.id }}
+            </strong>
+            <span>{{ item.durationSeconds }} 秒</span>
+          </span>
         </button>
 
         <button
@@ -469,6 +481,18 @@ defineExpose({ scrollToEnd, focusSelectedOrAdd })
   gap: 4px;
   padding: 6px 8px;
   font-size: 12px;
+}
+.episode-clip-caption strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.episode-clip-stale-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-gold);
+  flex: none;
 }
 .episode-clip-caption span { color: var(--color-muted); }
 .episode-clip:hover,

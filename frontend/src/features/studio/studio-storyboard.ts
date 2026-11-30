@@ -23,6 +23,7 @@ export interface StoryboardReference {
   kind: 'character' | 'scene' | 'prop' | 'image' | 'video' | 'audio' | 'storyboard_grid'
   mediaKind?: 'image' | 'video' | 'audio'
   mediaUrl?: string
+  syncedImageUrl?: string
   gridLayout?: string
   cellMapping?: Array<{ cutIndex: number; cells: number[] }>
 }

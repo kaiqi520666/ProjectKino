@@ -23,8 +23,10 @@ from app.modules.llm_engine.schema import (
     Outline,
     ProjectSettings,
     ScriptResult,
+    StoryboardReference,
 )
 from app.modules.llm_engine.schema import Episode as SchemaEpisode
+from app.modules.llm_engine.schema import StoryboardClip as SchemaStoryboardClip
 from app.modules.llm_engine.script_gen import (
     CHUNK_CHARS,
     MAX_GROUP_SECONDS,
@@ -51,7 +53,11 @@ from app.modules.studio.schemas import (
     GenerateProjectRequest,
     ProjectSettingsIn,
 )
-from app.modules.studio.service import _insert_clip_at_position, apply_regenerated_clip
+from app.modules.studio.service import (
+    _build_storyboard_clip_row,
+    _insert_clip_at_position,
+    apply_regenerated_clip,
+)
 
 
 def _valid_outline(count: int = 1) -> dict:
@@ -918,6 +924,27 @@ async def test_apply_regenerated_clip_preserves_video_and_insert_at_position_ren
         variant_label="便装雨衣",
         description="",
         prompt="",
+        image_url="https://oss.example.com/c01-v1.png",
+    )
+    asset_s01 = ProjectAsset(
+        id=uuid4(),
+        project_id=project_id,
+        asset_code="S01",
+        kind="scene",
+        name="雪茄吧大厅",
+        description="",
+        prompt="",
+        image_url=" https://oss.example.com/s01-v2.png ",
+    )
+    asset_s02_empty = ProjectAsset(
+        id=uuid4(),
+        project_id=project_id,
+        asset_code="S02",
+        kind="scene",
+        name="走廊",
+        description="",
+        prompt="",
+        image_url=None,
     )
     existing_history = [
         {
@@ -933,7 +960,17 @@ async def test_apply_regenerated_clip_preserves_video_and_insert_at_position_ren
         clip_index=1,
         duration_seconds=8,
         prompt="原提示词1",
-        references=[{"index": 1, "assetId": "old", "assetCode": "C01", "name": "林晚", "kind": "character"}],
+        references=[
+            {"index": 1, "assetId": "old", "assetCode": "C01", "name": "林晚", "kind": "character"},
+            {
+                "index": 2,
+                "assetId": str(asset_s01.id),
+                "assetCode": "S01",
+                "name": "雪茄吧大厅",
+                "kind": "scene",
+                "syncedImageUrl": "https://oss.example.com/s01-v1.png",
+            },
+        ],
         video_url="https://oss.example.com/v1.mp4",
         video_key="videos/v1.mp4",
         video_status="ready",
@@ -961,7 +998,7 @@ async def test_apply_regenerated_clip_preserves_video_and_insert_at_position_ren
     class _FakeSession:
         def __init__(self) -> None:
             self.clips = [clip1, clip2, clip3]
-            self.assets = [asset_v1]
+            self.assets = [asset_v1, asset_s01, asset_s02_empty]
             self.flush_snapshots: list[list[int]] = []
 
         async def scalar(self, _stmt):
@@ -1001,12 +1038,13 @@ async def test_apply_regenerated_clip_preserves_video_and_insert_at_position_ren
     )
     assert updated_locked.prompt == "新提示词（锁定参考）"
     assert updated_locked.references[0]["assetCode"] == "C01"
+    assert updated_locked.references[1]["syncedImageUrl"] == "https://oss.example.com/s01-v2.png"
     assert updated_locked.video_url == "https://oss.example.com/v1.mp4"
     assert updated_locked.video_key == "videos/v1.mp4"
     assert updated_locked.video_status == "ready"
     assert updated_locked.video_history == existing_history
 
-    # 2) refresh_references=True 更新 references 到新变体，依然保留视频/历史
+    # 2) refresh_references=True 更新 references 到新变体，依然保留视频/历史并写入 syncedImageUrl
     updated_refreshed = await apply_regenerated_clip(
         session,  # type: ignore[arg-type]
         project=project,
@@ -1019,8 +1057,28 @@ async def test_apply_regenerated_clip_preserves_video_and_insert_at_position_ren
     )
     assert updated_refreshed.references[0]["assetId"] == str(asset_v1.id)
     assert updated_refreshed.references[0]["name"] == "林晚 · 便装雨衣"
+    assert updated_refreshed.references[0]["syncedImageUrl"] == "https://oss.example.com/c01-v1.png"
     assert updated_refreshed.video_url == "https://oss.example.com/v1.mp4"
     assert updated_refreshed.video_history == existing_history
+
+    # 2b) _build_storyboard_clip_row 落库时同样写入 syncedImageUrl（无图写 ""，有图写去空白 URL）
+    built_row = _build_storyboard_clip_row(
+        project_id=project_id,
+        episode_id=episode_id,
+        clip=SchemaStoryboardClip(
+            id=9,
+            durationSeconds=8,
+            prompt="测试落库同步图URL",
+            assetIds=["S01", "S02"],
+            references=[
+                StoryboardReference(index=1, assetId="S01", name="雪茄吧大厅", kind="scene"),
+                StoryboardReference(index=2, assetId="S02", name="走廊", kind="scene"),
+            ],
+        ),
+        assets_by_code={"S01": asset_s01, "S02": asset_s02_empty},
+    )
+    assert built_row.references[0]["syncedImageUrl"] == "https://oss.example.com/s01-v2.png"
+    assert built_row.references[1]["syncedImageUrl"] == ""
 
     # 3) 在 clip1 后面插队新增片段，验证两阶段无冲突重排为 [clip1=1, new=2, clip2=3, clip3=4]
     inserted = await _insert_clip_at_position(

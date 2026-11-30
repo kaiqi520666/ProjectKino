@@ -25,6 +25,7 @@ import { useModelCatalogStore } from '@/stores/modelCatalog'
 import { useEpisodeLibraryActions } from '../composables/useEpisodeLibraryActions'
 import { useEpisodeStoryboardActions } from '../composables/useEpisodeStoryboardActions'
 import { useEpisodeVideoBatch } from '../composables/useEpisodeVideoBatch'
+import { findClipStaleSceneReferences, findEpisodeMissingAssetImages } from '../storyboard-asset-readiness'
 import { computeStoryboardLocks, formatElapsedSeconds } from '../storyboard-job-helpers'
 import { useStoryboardJobStore } from '../storyboard-job-store'
 import {
@@ -62,6 +63,24 @@ const storyboard = computed(() => (episode.value ? props.project.storyboards?.[n
 const clips = computed(() => storyboard.value?.clips ?? [])
 const selectedId = ref<number>()
 const clip = computed(() => clips.value.find(({ id }) => selectedId.value === id) ?? clips.value[0])
+const episodeMissingAssets = computed(() =>
+  findEpisodeMissingAssetImages(props.project, number.value),
+)
+const staleScenesByClipId = computed(() => {
+  const map = new Map<number, string[]>()
+  const assets = props.project.assets ?? []
+  for (const item of clips.value) {
+    const names = findClipStaleSceneReferences(item, assets)
+    if (names.length > 0) {
+      map.set(item.id, names)
+    }
+  }
+  return map
+})
+const staleClipIds = computed(() => new Set(staleScenesByClipId.value.keys()))
+const currentClipStaleScenes = computed(() =>
+  clip.value ? (staleScenesByClipId.value.get(clip.value.id) ?? []) : [],
+)
 const selectedClipIndex = computed(() =>
   clip.value ? clips.value.findIndex((item) => item.id === clip.value!.id) : -1,
 )
@@ -237,6 +256,7 @@ const {
   regenScope,
   regenRefreshRefs,
   regenFeedback,
+  missingAssetsConfirmOpen,
   addClipOpen,
   addClipFeedback,
   addClipPosition,
@@ -249,7 +269,10 @@ const {
   handleDeleteClipHistory,
   moveClipOrder,
   openRegenDialog,
-  generateFromScript,
+  requestGenerateFromScript,
+  confirmGenerateWithMissingAssets,
+  goToAssetsFromConfirm,
+  rewriteClipForUpdatedScene,
   submitRegenDialog,
   composeEpisode,
   addClip,
@@ -271,6 +294,10 @@ const {
   hasActiveVideoJobs,
   canCompose,
   isClipGenerating,
+  episodeMissingAssets,
+  goToAssets: () => {
+    void router.push({ name: 'studio-assets', params: { projectId: props.project.id } })
+  },
   flushPromptSave,
   scrollToEnd: () => clipStrip.value?.scrollToEnd(),
   focusSelectedOrAdd: () => clipStrip.value?.focusSelectedOrAdd(),
@@ -435,7 +462,7 @@ function openBatchFromSelection() {
       :batch-summary="batchSummary"
       :batch-submitting="batchSubmitting"
       @retry-compose="composeEpisode"
-      @retry-split="generateFromScript()"
+      @retry-split="requestGenerateFromScript()"
       @dismiss-episode-job="storyboardJobs.dismissEpisodeJob(project.id, number)"
       @retry-failed-batch="retryFailedBatchClips"
       @dismiss-batch-banner="dismissBatchBanner"
@@ -492,12 +519,14 @@ function openBatchFromSelection() {
           :is-clip-generating="isClipGenerating(clip)"
           :is-submitting-clip="submittingClipId === clip.backendId"
           :estimated-video-quote="estimatedVideoQuote"
+          :stale-scene-names="currentClipStaleScenes"
           @update-prompt="updatePrompt"
           @dismiss-clip-alert="dismissClipJobAlert"
           @switch-to-long-video-model="switchToLongVideoModel"
           @commit-duration="commitClipDuration"
           @toggle-clip-library="toggleClipLibrary(clip)"
           @open-history="clipHistoryOpen = true"
+          @rewrite-stale-clip="rewriteClipForUpdatedScene(clip)"
           @generate-video="generateClipVideo"
         />
         <EmptyState v-else class="episode-clip-empty" title="暂无片段">
@@ -518,6 +547,7 @@ function openBatchFromSelection() {
           :reordering="reorderingClips"
           :locked="locks.structureLocked"
           :regenerating-clip-id="locks.regeneratingClipId"
+          :stale-clip-ids="staleClipIds"
           :is-clip-generating="isClipGenerating"
           :clip-job-progress="clipJobProgress"
           :clip-failed-reason="clipFailedReason"
@@ -553,7 +583,7 @@ function openBatchFromSelection() {
           variant="primary"
           :loading="submittingAction"
           :disabled="submittingAction || locks.episodeActionsLocked"
-          @click="generateFromScript()"
+          @click="requestGenerateFromScript()"
         >
           <template v-if="!submittingAction" #leading><Sparkles :size="16" aria-hidden="true" /></template>一键生成本集分镜
         </UiButton>
@@ -629,12 +659,14 @@ function openBatchFromSelection() {
       v-model:grid-tier="grid.gridTier.value"
       v-model:grid-ratio="grid.gridRatio.value"
       v-model:delete-open="deleteOpen"
+      v-model:missing-assets-confirm-open="missingAssetsConfirmOpen"
       :episode-number="number"
       :clip="clip"
       :clip-count="clips.length"
       :ready-count="readyCount"
       :submitting-action="submittingAction"
       :episode-actions-locked="locks.episodeActionsLocked"
+      :missing-assets="episodeMissingAssets"
       :add-clip-max-duration="addClipMaxDuration"
       :add-clip-duration-presets="addClipDurationPresets"
       :add-clip-busy="addClipBusy"
@@ -651,6 +683,8 @@ function openBatchFromSelection() {
       @submit-ai-add-clip="submitAiAddClip"
       @submit-grid="grid.submitClipStoryboardGrid()"
       @confirm-delete="deleteClip"
+      @go-to-assets="goToAssetsFromConfirm"
+      @confirm-generate-with-missing-assets="confirmGenerateWithMissingAssets"
     />
   </section>
 </template>

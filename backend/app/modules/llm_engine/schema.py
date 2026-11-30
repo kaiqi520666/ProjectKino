@@ -142,6 +142,7 @@ class Asset(Record):
     voice: str = ""
     parentId: str | None = None
     variantLabel: str = ""
+    imageUrl: str = ""
 
 
 class AssetResult(Record):

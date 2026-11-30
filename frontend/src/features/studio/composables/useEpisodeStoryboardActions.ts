@@ -16,6 +16,10 @@ import {
 } from '../api'
 import type { StoryboardLockState } from '../storyboard-job-helpers'
 import { useStoryboardJobStore } from '../storyboard-job-store'
+import {
+  shouldRefreshRefsOnStaleRewrite,
+  type EpisodeMissingAssets,
+} from '../storyboard-asset-readiness'
 import type { StudioProject } from '../studio-project'
 import type { StoryboardClip } from '../studio-storyboard'
 import { useStudioStore } from '../studio-store'
@@ -33,10 +37,12 @@ interface UseEpisodeStoryboardActionsOptions {
   locks: ComputedRef<StoryboardLockState>
   hasActiveVideoJobs: ComputedRef<boolean>
   canCompose: ComputedRef<boolean>
+  episodeMissingAssets: ComputedRef<EpisodeMissingAssets>
   isClipGenerating: (item?: StoryboardClip) => boolean
   flushPromptSave: () => Promise<void>
   scrollToEnd: () => void
   focusSelectedOrAdd: () => void
+  goToAssets: () => void
 }
 
 export function useEpisodeStoryboardActions(options: UseEpisodeStoryboardActionsOptions) {
@@ -56,6 +62,7 @@ export function useEpisodeStoryboardActions(options: UseEpisodeStoryboardActions
   const regenScope = ref<'clip' | 'episode'>('clip')
   const regenRefreshRefs = ref(true)
   const regenFeedback = ref('')
+  const missingAssetsConfirmOpen = ref(false)
 
   const addClipOpen = ref(false)
   const addClipFeedback = ref('')
@@ -84,6 +91,7 @@ export function useEpisodeStoryboardActions(options: UseEpisodeStoryboardActions
   function resetEpisodeDialogs() {
     deleteOpen.value = false
     regenOpen.value = false
+    missingAssetsConfirmOpen.value = false
     addClipOpen.value = false
     clipHistoryOpen.value = false
   }
@@ -229,6 +237,72 @@ export function useEpisodeStoryboardActions(options: UseEpisodeStoryboardActions
         },
       })
       ui.notify(`第 ${episodeNumber} 集分镜已在后台开始拆解，首批片段落库后将实时呈现`, 'info')
+    } catch (error) {
+      ui.notify(apiErrorMessage(error), 'error')
+    } finally {
+      options.submittingAction.value = false
+    }
+  }
+
+  function requestGenerateFromScript() {
+    const { scriptResult, assetResult } = options.project.value
+    if (!scriptResult) {
+      ui.notify('当前项目尚未生成结构化剧本，请先返回剧本页生成剧本', 'info')
+      return
+    }
+    if (!assetResult) {
+      ui.notify('请先在资产生成页生成资产', 'info')
+      return
+    }
+    if (options.submittingAction.value || options.locks.value.episodeActionsLocked) return
+    if (options.episodeMissingAssets.value.missingCount > 0) {
+      missingAssetsConfirmOpen.value = true
+      return
+    }
+    void generateFromScript()
+  }
+
+  function confirmGenerateWithMissingAssets() {
+    missingAssetsConfirmOpen.value = false
+    void generateFromScript()
+  }
+
+  function goToAssetsFromConfirm() {
+    missingAssetsConfirmOpen.value = false
+    options.goToAssets()
+  }
+
+  async function rewriteClipForUpdatedScene(targetClip?: StoryboardClip) {
+    const activeClip = targetClip ?? options.clip.value
+    if (
+      !activeClip?.backendId
+      || options.submittingAction.value
+      || options.locks.value.episodeActionsLocked
+      || options.isClipGenerating(activeClip)
+    ) {
+      return
+    }
+    const episodeNumber = options.episodeNumber.value
+    const clipBackendId = activeClip.backendId
+    const clipNumber = activeClip.id
+    const refreshReferences = shouldRefreshRefsOnStaleRewrite(activeClip)
+
+    options.submittingAction.value = true
+    try {
+      await options.flushPromptSave()
+      const accepted = await startRegenerateClipStoryboard(options.project.value.id, clipBackendId, {
+        feedback: '',
+        refreshReferences,
+      })
+      storyboardJobs.trackStoryboardJob(options.project.value.id, accepted.job, {
+        episodeNumber,
+        onCompleted: () => {
+          if (options.episodeNumber.value === episodeNumber) {
+            options.selectedId.value = clipNumber
+          }
+        },
+      })
+      ui.notify(`片段 ${clipNumber} 正在按最新场景图重写提示词`, 'info')
     } catch (error) {
       ui.notify(apiErrorMessage(error), 'error')
     } finally {
@@ -440,6 +514,7 @@ export function useEpisodeStoryboardActions(options: UseEpisodeStoryboardActions
     regenScope,
     regenRefreshRefs,
     regenFeedback,
+    missingAssetsConfirmOpen,
     addClipOpen,
     addClipFeedback,
     addClipPosition,
@@ -453,6 +528,10 @@ export function useEpisodeStoryboardActions(options: UseEpisodeStoryboardActions
     moveClipOrder,
     openRegenDialog,
     generateFromScript,
+    requestGenerateFromScript,
+    confirmGenerateWithMissingAssets,
+    goToAssetsFromConfirm,
+    rewriteClipForUpdatedScene,
     submitRegenDialog,
     composeEpisode,
     addClip,

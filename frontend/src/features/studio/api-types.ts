@@ -328,6 +328,7 @@ export interface PersistedClipReference {
   kind: ClipReferenceKind
   mediaKind?: ClipReferenceMediaKind
   mediaUrl?: string
+  syncedImageUrl?: string
   gridLayout?: string
   cellMapping?: StoryboardGridCellMappingItem[]
 }

@@ -617,6 +617,7 @@ async def build_asset_result_from_db(
                 voice=a.voice or "",
                 parentId=code_by_uuid.get(a.parent_asset_id) if a.parent_asset_id else None,
                 variantLabel=(a.variant_label or "") if a.parent_asset_id else "",
+                imageUrl=(a.image_url or "").strip(),
             )
             for a in ordered_rows
         ],
@@ -911,15 +912,16 @@ def _build_storyboard_clip_row(
             if matched and matched.variant_label
             else (matched.name if matched else ref.name)
         )
-        refs.append(
-            {
-                "index": ref.index,
-                "assetId": str(matched.id) if matched else ref.assetId,
-                "assetCode": ref.assetId,
-                "name": matched_name,
-                "kind": ref.kind,
-            }
-        )
+        ref_entry: dict[str, Any] = {
+            "index": ref.index,
+            "assetId": str(matched.id) if matched else ref.assetId,
+            "assetCode": ref.assetId,
+            "name": matched_name,
+            "kind": ref.kind,
+        }
+        if matched is not None:
+            ref_entry["syncedImageUrl"] = (matched.image_url or "").strip()
+        refs.append(ref_entry)
     return StoryboardClip(
         project_id=project_id,
         episode_id=episode_id,
@@ -1336,13 +1338,12 @@ async def apply_regenerated_clip(
     clip.prompt_customized = False
     clip.blocking = blocking or None
     clip.cuts = cuts
+    asset_rows = list(
+        await session.scalars(select(ProjectAsset).where(ProjectAsset.project_id == project.id))
+    )
+    assets_by_code = {a.asset_code: a for a in asset_rows}
+    assets_by_uuid = {str(a.id): a for a in asset_rows}
     if refresh_references and raw_references is not None:
-        assets_by_code = {
-            a.asset_code: a
-            for a in await session.scalars(
-                select(ProjectAsset).where(ProjectAsset.project_id == project.id)
-            )
-        }
         refs: list[dict[str, Any]] = []
         for ref in raw_references:
             code = str(ref.get("assetId") or "").strip()
@@ -1352,16 +1353,32 @@ async def apply_regenerated_clip(
                 if matched and matched.variant_label
                 else (matched.name if matched else str(ref.get("name") or code))
             )
-            refs.append(
-                {
-                    "index": int(ref.get("index") or len(refs) + 1),
-                    "assetId": str(matched.id) if matched else code,
-                    "assetCode": code,
-                    "name": matched_name,
-                    "kind": str(ref.get("kind") or "character"),
-                }
-            )
+            ref_entry: dict[str, Any] = {
+                "index": int(ref.get("index") or len(refs) + 1),
+                "assetId": str(matched.id) if matched else code,
+                "assetCode": code,
+                "name": matched_name,
+                "kind": str(ref.get("kind") or "character"),
+            }
+            if matched is not None:
+                ref_entry["syncedImageUrl"] = (matched.image_url or "").strip()
+            refs.append(ref_entry)
         clip.references = refs
+    elif clip.references:
+        updated_refs: list[dict[str, Any]] = []
+        for ref in clip.references:
+            if not isinstance(ref, dict):
+                continue
+            item = dict(ref)
+            code = str(item.get("assetCode") or "").strip()
+            raw_asset_id = str(item.get("assetId") or "").strip()
+            matched = assets_by_code.get(code) or assets_by_uuid.get(raw_asset_id)
+            if matched is not None:
+                item["syncedImageUrl"] = (matched.image_url or "").strip()
+            elif item.get("mediaUrl"):
+                item["syncedImageUrl"] = str(item.get("mediaUrl") or "").strip()
+            updated_refs.append(item)
+        clip.references = updated_refs
     # 始终保留已生成的视频与历史记录，绝不清空 video_url / video_history。
     await session.flush()
     return clip
@@ -1399,15 +1416,16 @@ async def persist_generated_new_clip(
             if matched and matched.variant_label
             else (matched.name if matched else str(ref.get("name") or code))
         )
-        refs.append(
-            {
-                "index": int(ref.get("index") or len(refs) + 1),
-                "assetId": str(matched.id) if matched else code,
-                "assetCode": code,
-                "name": matched_name,
-                "kind": str(ref.get("kind") or "character"),
-            }
-        )
+        ref_entry: dict[str, Any] = {
+            "index": int(ref.get("index") or len(refs) + 1),
+            "assetId": str(matched.id) if matched else code,
+            "assetCode": code,
+            "name": matched_name,
+            "kind": str(ref.get("kind") or "character"),
+        }
+        if matched is not None:
+            ref_entry["syncedImageUrl"] = (matched.image_url or "").strip()
+        refs.append(ref_entry)
     return await _insert_clip_at_position(
         session,
         project=project,

@@ -1,10 +1,12 @@
 import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
+import structlog
 from pydantic import Field
-from pydantic_ai import Agent, ModelRetry, PromptedOutput, RunContext, RunUsage
+from pydantic_ai import Agent, ImageUrl, ModelRetry, PromptedOutput, RunContext, RunUsage, UserContent
+from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, UserPromptPart
 from pydantic_ai.models import Model
 
@@ -32,11 +34,125 @@ from app.modules.llm_engine.script_gen import ProgressCallback, _notify, prompt,
 from app.modules.llm_engine.text_quality import detect_world_taboos, normalize_zh_punctuation
 from app.modules.llm_engine.timing import beat_seconds
 
+logger = structlog.get_logger(__name__)
+
 MIN_CUT_SECONDS = 2.0
 MAX_CUT_SECONDS = 5.0
 CUT_LENGTH_LIMIT = MAX_CUT_SECONDS + 1.0
 DESIGN_BATCH_SEGMENTS = 4
+MAX_VISUAL_REF_IMAGES = 16
 BatchReadyCallback = Callable[[int, int, list[StoryboardClip], dict], Awaitable[None]]
+
+_KIND_ZH: dict[str, str] = {
+    "character": "角色",
+    "scene": "场景",
+    "prop": "道具",
+}
+_VISUAL_PRIORITY: dict[str, int] = {
+    "scene": 0,
+    "character": 1,
+    "prop": 2,
+}
+_VISION_FALLBACK_KEYWORDS = (
+    "image",
+    "vision",
+    "multimodal",
+    "media",
+    "url",
+    "图片",
+    "视觉",
+    "不支持",
+)
+
+
+def _is_http_image_url(url: str) -> bool:
+    return url.strip().startswith(("http://", "https://"))
+
+
+def _select_visual_entries(
+    candidates: Sequence[tuple[str, str, str, str]],
+    *,
+    already_sent: set[tuple[str, str]] | None = None,
+    limit: int = MAX_VISUAL_REF_IMAGES,
+) -> list[tuple[str, str, str]]:
+    ordered = sorted(
+        enumerate(candidates),
+        key=lambda item: (_VISUAL_PRIORITY.get(item[1][1], 3), item[0]),
+    )
+    selected: list[tuple[str, str, str]] = []
+    seen_local: set[tuple[str, str]] = set()
+    for _, (key_id, _kind, label, raw_url) in ordered:
+        url = (raw_url or "").strip()
+        if not _is_http_image_url(url):
+            continue
+        pair = (key_id, url)
+        if pair in seen_local or (already_sent is not None and pair in already_sent):
+            continue
+        seen_local.add(pair)
+        selected.append((key_id, label, url))
+        if len(selected) >= limit:
+            break
+    return selected
+
+
+def _build_multimodal_user_input(
+    payload_json: str,
+    visual_entries: Sequence[tuple[str, str, str]],
+) -> str | list[UserContent]:
+    if not visual_entries:
+        return payload_json
+    parts: list[UserContent] = [
+        payload_json,
+        "以下为本批涉及资产的实际参考图（与资产编号一一对应）。请以实图为最高视觉权威："
+        "场景的左右空间布局、门窗陈设、材质与主光源方向必须 100% 忠实于对应场景实图，"
+        "严禁编造实图中不存在的物件或颠倒左右；角色的穿衣结构与配饰、道具的真实形态也以对应实图为准。",
+    ]
+    for _key_id, label, url in visual_entries:
+        parts.append(f"参考图 {label}：")
+        parts.append(ImageUrl(url=url))
+    return parts
+
+
+async def _run_agent_with_visual_fallback(
+    agent: Agent[Any, Any],
+    user_input: str | list[UserContent],
+    *,
+    text_fallback: str,
+    deps: Any,
+    message_history: Sequence[ModelMessage] | None = None,
+    usage: RunUsage | None = None,
+) -> tuple[Any, str | list[UserContent], bool]:
+    try:
+        result = await agent.run(
+            user_input,
+            deps=deps,
+            message_history=message_history,
+            usage=usage,
+            usage_limits=SHARED_USAGE_LIMITS,
+        )
+        return result, user_input, False
+    except ModelHTTPError as exc:
+        body_text = str(getattr(exc, "body", "") or exc).lower()
+        is_vision_reject = (
+            isinstance(user_input, list)
+            and exc.status_code in (400, 422)
+            and any(keyword in body_text for keyword in _VISION_FALLBACK_KEYWORDS)
+        )
+        if not is_vision_reject:
+            raise
+        logger.warning(
+            "storyboard_multimodal_fallback_to_text",
+            status_code=exc.status_code,
+            detail=body_text[:200],
+        )
+        result = await agent.run(
+            text_fallback,
+            deps=deps,
+            message_history=message_history,
+            usage=usage,
+            usage_limits=SHARED_USAGE_LIMITS,
+        )
+        return result, text_fallback, True
 
 CameraMove = Literal["固定镜头", "缓慢推镜", "快速推镜", "缓慢拉镜", "平稳横移", "跟拍", "摇镜", "手持跟随"]
 
@@ -1004,6 +1120,8 @@ async def write_designs(
     designs: dict[int, SegmentDesign] = {}
     previous_blocking: dict | None = initial_blocking
     history: list[ModelMessage] = []
+    sent_image_keys: set[tuple[str, str]] = set()
+    vision_disabled = False
     active_variants: dict[str, str] = {}
     if isinstance(initial_blocking, dict) and isinstance(initial_blocking.get("activeVariants"), dict):
         for root_k, var_v in initial_blocking["activeVariants"].items():
@@ -1027,10 +1145,15 @@ async def write_designs(
         batch_required_speakers: dict[int, tuple[str, ...]] = {}
         batch_visual_cut_indices: dict[int, frozenset[int]] = {}
         batch_allowed_union: set[str] = set()
+        batch_allowed_order: list[str] = []
         for segment in batch:
             seg_assets, seg_allowed = build_segment_asset_options(segment)
             batch_available[segment.index] = seg_allowed
-            batch_allowed_union.update(seg_allowed)
+            for entry in seg_assets:
+                aid = str(entry.get("id") or "")
+                if aid and aid not in batch_allowed_union:
+                    batch_allowed_union.add(aid)
+                    batch_allowed_order.append(aid)
             speakers: list[str] = []
             visual_indices: list[int] = []
             cuts_payload: list[dict] = []
@@ -1118,8 +1241,28 @@ async def write_designs(
             payload["directorFeedback"] = feedback.strip()
 
         turn_prompt_str = prompt(payload)
-        result = await agent.run(
-            turn_prompt_str,
+        selected_visuals: list[tuple[str, str, str]] = []
+        if not vision_disabled:
+            visual_candidates: list[tuple[str, str, str, str]] = []
+            for aid in batch_allowed_order:
+                asset_obj = catalog.get(aid)
+                if asset_obj is None or not _is_http_image_url(asset_obj.imageUrl):
+                    continue
+                kind_zh = _KIND_ZH.get(asset_obj.kind, "素材")
+                disp = _display_asset_name(aid, catalog, outline_names)
+                visual_candidates.append(
+                    (aid, asset_obj.kind, f"{aid}（{disp} · {kind_zh}）", asset_obj.imageUrl)
+                )
+            selected_visuals = _select_visual_entries(
+                visual_candidates,
+                already_sent=sent_image_keys,
+                limit=MAX_VISUAL_REF_IMAGES,
+            )
+        turn_input = _build_multimodal_user_input(turn_prompt_str, selected_visuals)
+        result, effective_input, fell_back = await _run_agent_with_visual_fallback(
+            agent,
+            turn_input,
+            text_fallback=turn_prompt_str,
             deps=DesignContext(
                 {s.index: tuple(c.index for c in s.cuts) for s in batch},
                 batch_available,
@@ -1135,15 +1278,19 @@ async def write_designs(
             ),
             message_history=history or None,
             usage=usage,
-            usage_limits=SHARED_USAGE_LIMITS,
         )
+        if fell_back:
+            vision_disabled = True
+        else:
+            for key_id, _label, url in selected_visuals:
+                sent_image_keys.add((key_id, url))
         new_msgs = result.new_messages()
         if len(new_msgs) == 2:
             history = list(result.all_messages())
         else:
             history = [
                 *history,
-                ModelRequest(parts=[UserPromptPart(content=turn_prompt_str)]),
+                ModelRequest(parts=[UserPromptPart(content=effective_input)]),
                 ModelResponse(parts=[TextPart(content=result.output.model_dump_json())]),
             ]
 
@@ -1359,6 +1506,9 @@ _FREEFORM_CLIP_INSTRUCTIONS = (
     "无对白则 dialogue 留空字符串；sfx 填简洁动作音效（不带 <>）；soundscape 填整段环境声（不带 <>）。\n"
     "- 若存在 prevClip / nextClip，仅用于参考同场景的固定空间朝向"
     "（如门窗与主光方向不镜像翻转）及保持剧情走向连贯，绝不在输出文本中提及前后片段。\n"
+    "- 若本次同时传入了场景/角色/道具的实际参考图，则实图为最高视觉权威："
+    "sceneLayout 与各镜头的左右布局、门窗陈设、材质色调、主光源方向、"
+    "角色服装及道具外观必须 100% 忠实于实图。\n"
     "- 若输入有 directorFeedback，必须优先落实其中的构图、运镜、光影、节奏或服装/变体要求。"
 )
 
@@ -1613,6 +1763,7 @@ async def _run_freeform_clip_agent(
         locked_name_to_slot: dict[str, str] = {}
         locked_char_names: list[str] = []
         locked_bound_names: list[str] = []
+        freeform_visual_candidates: list[tuple[str, str, str, str]] = []
         for raw_ref in locked_references:
             if not isinstance(raw_ref, dict):
                 continue
@@ -1634,11 +1785,17 @@ async def _run_freeform_clip_agent(
             else:
                 img_n += 1
                 slot = f"@[图片{img_n}]"
+                raw_media_url = str(raw_ref.get("mediaUrl") or "").strip()
                 if ref_code in catalog:
                     locked_image_codes.append(ref_code)
                     locked_image_slots.append((img_n, ref_code))
                     asset_kind = _asset_kind(ref_code, catalog)
                     locked_slot_entries.append((slot, asset_kind))
+                    cand_url = raw_media_url or catalog[ref_code].imageUrl.strip()
+                    if _is_http_image_url(cand_url):
+                        freeform_visual_candidates.append(
+                            (slot, asset_kind, f"{slot}（{ref_name}）", cand_url)
+                        )
                     root_id = _root_id(ref_code, catalog)
                     root_name = outline_names.get(root_id, "")
                     for cand in (ref_name, root_name, catalog[ref_code].name):
@@ -1657,6 +1814,10 @@ async def _run_freeform_clip_agent(
                         raw_asset_kind if raw_asset_kind in ("character", "scene", "prop") else "other"
                     )
                     locked_slot_entries.append((slot, fallback_kind))
+                    if _is_http_image_url(raw_media_url):
+                        freeform_visual_candidates.append(
+                            (slot, fallback_kind, f"{slot}（{ref_name}）", raw_media_url)
+                        )
                     if ref_name:
                         if ref_name not in locked_bound_names:
                             locked_bound_names.append(ref_name)
@@ -1675,6 +1836,17 @@ async def _run_freeform_clip_agent(
         locked_name_to_slot = {}
         locked_char_names = []
         locked_bound_names = []
+        ep_assets = [a for a in assets.assets if episode.number in (a.episodeNumbers or [])]
+        other_assets = [a for a in assets.assets if episode.number not in (a.episodeNumbers or [])]
+        freeform_visual_candidates = []
+        for a in [*ep_assets, *other_assets]:
+            if not _is_http_image_url(a.imageUrl):
+                continue
+            kind_zh = _KIND_ZH.get(a.kind, "素材")
+            disp = _display_asset_name(a.id, catalog, outline_names)
+            freeform_visual_candidates.append(
+                (a.id, a.kind, f"{a.id}（{disp} · {kind_zh}）", a.imageUrl)
+            )
 
     payload: dict = {
         "episode": episode.number,
@@ -1723,8 +1895,15 @@ async def _run_freeform_clip_agent(
         retries=3,
     )
     agent.output_validator(_verify_freeform_clip)
-    result = await agent.run(
-        prompt(payload),
+    freeform_prompt_str = prompt(payload)
+    freeform_visuals = _select_visual_entries(
+        freeform_visual_candidates, limit=MAX_VISUAL_REF_IMAGES
+    )
+    freeform_input = _build_multimodal_user_input(freeform_prompt_str, freeform_visuals)
+    result, _effective, _fell_back = await _run_agent_with_visual_fallback(
+        agent,
+        freeform_input,
+        text_fallback=freeform_prompt_str,
         deps=FreeformClipContext(
             allowed_refs=allowed_refs,
             require_refs=not use_locked and bool(allowed_refs),
@@ -1739,7 +1918,6 @@ async def _run_freeform_clip_agent(
             locked_bound_names=tuple(locked_bound_names),
         ),
         usage=usage,
-        usage_limits=SHARED_USAGE_LIMITS,
     )
     design = result.output
 

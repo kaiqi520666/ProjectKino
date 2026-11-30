@@ -25,6 +25,7 @@ export interface ResolvedClipReference {
   mediaKind: 'image' | 'video' | 'audio'
   modalityIndex: number
   mediaUrl?: string
+  syncedImageUrl?: string
   slotLabel: string
   index?: number
   icon: Component
@@ -116,6 +117,7 @@ export function useClipReferences(options: UseClipReferencesOptions) {
           mediaKind,
           modalityIndex,
           mediaUrl,
+          ...(reference.syncedImageUrl !== undefined ? { syncedImageUrl: reference.syncedImageUrl } : {}),
           slotLabel,
           index: reference.index,
           icon,
@@ -228,6 +230,7 @@ export function useClipReferences(options: UseClipReferencesOptions) {
         name: refItem.displayName,
         kind: refItem.kind,
         ...(!live && refItem.mediaUrl ? { mediaKind: refItem.mediaKind, mediaUrl: refItem.mediaUrl } : {}),
+        ...(refItem.syncedImageUrl !== undefined ? { syncedImageUrl: refItem.syncedImageUrl } : {}),
         ...(refItem.gridLayout ? { gridLayout: refItem.gridLayout } : {}),
         ...(refItem.cellMapping?.length ? { cellMapping: refItem.cellMapping } : {}),
       }
@@ -260,6 +263,7 @@ export function useClipReferences(options: UseClipReferencesOptions) {
           assetCode: asset.id,
           name: assetDisplayName(asset),
           kind: asset.kind,
+          ...(asset.kind === 'scene' ? { syncedImageUrl: (asset.imageUrl ?? '').trim() } : {}),
         })
       } else if (item.mediaUrl && (item.kind === 'image' || item.kind === 'video' || item.kind === 'audio')) {
         current.push({
@@ -323,6 +327,7 @@ export function useClipReferences(options: UseClipReferencesOptions) {
           assetCode: target.id,
           name: assetDisplayName(target),
           kind: target.kind,
+          ...(target.kind === 'scene' ? { syncedImageUrl: (target.imageUrl ?? '').trim() } : {}),
         }
       }
       return refItem

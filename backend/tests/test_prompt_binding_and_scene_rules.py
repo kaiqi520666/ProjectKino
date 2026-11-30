@@ -1,8 +1,9 @@
 import json
 
 import pytest
-from pydantic_ai import ModelRetry, RunContext
-from pydantic_ai.messages import ModelResponse, TextPart
+from pydantic_ai import ImageUrl, ModelRetry, RunContext
+from pydantic_ai.exceptions import ModelHTTPError
+from pydantic_ai.messages import ModelResponse, TextPart, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.usage import RunUsage
 
@@ -28,6 +29,7 @@ from app.modules.llm_engine.script_gen import (
     verify_outline,
 )
 from app.modules.llm_engine.storyboard_gen import (
+    MAX_VISUAL_REF_IMAGES,
     Cut,
     CutDesign,
     DesignContext,
@@ -38,6 +40,7 @@ from app.modules.llm_engine.storyboard_gen import (
     generate_new_clip_storyboard,
     regenerate_clip_storyboard,
     verify_designs,
+    write_designs,
 )
 from app.modules.llm_engine.text_quality import detect_in_scene_location_cut
 from app.modules.llm_engine.timing import episode_problems
@@ -552,3 +555,344 @@ def test_hongguo_scene_limits_min_scene_duration_and_in_scene_cut_guard():
         ep_bad_cut, outline_4scenes.episodes[0], outline_4scenes, 120, check_duration=False
     )
     assert any("严禁在同一场内用动作描写偷换物理地点" in item for item in problems)
+
+
+def _make_multimodal_batch_fixture():
+    scene_cards = [
+        {"id": f"S0{i}", "name": f"场景{i}", "kind": "内景", "time": "夜", "note": f"场景{i}陈设"}
+        for i in range(1, 5)
+    ]
+    char_cards = [
+        {
+            "id": f"C{i:02d}",
+            "name": f"角色{i}",
+            "role": "角色",
+            "gender": "女",
+            "age": "25岁",
+            "voice": "女声",
+        }
+        for i in range(1, 13)
+    ]
+    prop_cards = [{"id": f"P0{i}", "name": f"道具{i}", "role": f"道具{i}外观"} for i in range(1, 5)]
+
+    settings = ProjectSettings(
+        name="多模态分镜测试",
+        ratio="16:9",
+        visualStyle="live-action",
+        episodeCount=1,
+        maxSegmentDuration=15,
+        secondsPerEpisode=120,
+    )
+    outline = Outline.model_validate(
+        {
+            "continuity": "主线连续。",
+            "world": {
+                "kind": "modern",
+                "era": "现代都市",
+                "baseline": "冷峻写实；无科幻全息设施。",
+            },
+            "characters": char_cards,
+            "scenes": scene_cards,
+            "props": prop_cards,
+            "episodes": [
+                {
+                    "number": 1,
+                    "title": "夜访",
+                    "summary": "多场景汇总。",
+                    "hook": "开场。",
+                    "suspense": "悬念。",
+                    "ending": "结尾。",
+                    "characterIds": [c["id"] for c in char_cards],
+                    "sceneIds": [s["id"] for s in scene_cards],
+                    "propIds": [p["id"] for p in prop_cards],
+                }
+            ],
+        }
+    )
+
+    scenes: list[Scene] = []
+    # 前 4 段（第 1 批）涉及 S01..S03（3）+ C01..C12（12）+ P01..P04（4）= 19 张图 -> 超出 16 张上限
+    batch1_groups = [
+        ("S01", ["C01", "C02", "C03"], ["P01"]),
+        ("S02", ["C04", "C05", "C06"], ["P02"]),
+        ("S03", ["C07", "C08", "C09"], ["P03"]),
+        ("S01", ["C10", "C11", "C12"], ["P04"]),
+        # 第 5 段（第 2 批）：复用已传过的 S01/C01，同时引入全新 S04（仅 S04 应被追加发送）
+        ("S04", ["C01"], []),
+    ]
+    segments: list[Segment] = []
+    for idx, (sid, cids, pids) in enumerate(batch1_groups, 1):
+        beat = Beat(action=f"{cids[0]}在{sid}观察四周。")
+        sc = Scene(sceneId=sid, lighting="暖黄壁灯", characters=cids, props=pids, flow=[beat])
+        scenes.append(sc)
+        segments.append(
+            Segment(
+                index=idx,
+                scene=sc,
+                cuts=(Cut(index=1, beats=(beat,), seconds=8.0, beat_range=(1, 1)),),
+                seconds=8.0,
+                beat_range=(1, 1),
+            )
+        )
+
+    ep = Episode(
+        number=1,
+        title="夜访",
+        summary="多场景汇总。",
+        hook="开场。",
+        cliff="悬念。",
+        hookBeat=(1, 1),
+        scenes=scenes,
+        targetSeconds=120,
+        seconds=40.0,
+        script="第1集正文",
+    )
+    script = ScriptResult(settings=settings, outline=outline, episodes=[ep])
+    assets_list: list[Asset] = []
+    for s in scene_cards:
+        assets_list.append(
+            Asset(
+                id=s["id"],
+                kind="scene",
+                name=s["name"],
+                description=s["note"],
+                prompt=s["note"],
+                episodeNumbers=[1],
+                imageUrl=f"https://cdn.example.com/{s['id']}.png",
+            )
+        )
+    for c in char_cards:
+        assets_list.append(
+            Asset(
+                id=c["id"],
+                kind="character",
+                name=c["name"],
+                description=c["role"],
+                prompt=c["role"],
+                voice="沉稳男声",
+                episodeNumbers=[1],
+                imageUrl=f"https://cdn.example.com/{c['id']}.png",
+            )
+        )
+    for p in prop_cards:
+        assets_list.append(
+            Asset(
+                id=p["id"],
+                kind="prop",
+                name=p["name"],
+                description=p["role"],
+                prompt=p["role"],
+                episodeNumbers=[1],
+                imageUrl=f"https://cdn.example.com/{p['id']}.png",
+            )
+        )
+    assets = AssetResult(settings=settings, assets=assets_list)
+    return script, assets, ep, segments
+
+
+def _valid_design_response_from_payload(data: dict) -> ModelResponse:
+    segments_out = []
+    for seg in data["segments"]:
+        ref_ids = [item["id"] for item in seg.get("assets", [])][:3]
+        segments_out.append(
+            {
+                "id": seg["id"],
+                "references": ref_ids,
+                "sceneLayout": "雪茄吧主厅：左前方深色木桌与台灯，右侧砖墙与长窗，暖黄主光自左斜照",
+                "soundscape": "低沉环境风声",
+                "music": "",
+                "cuts": [
+                    {
+                        "index": cut["index"],
+                        "shotSize": "中景",
+                        "camera": "固定镜头",
+                        "lens": "35mm",
+                        "shot": "角色站在木桌旁抬眼环顾房间，手指轻敲桌面。",
+                        "framePrompt": "中景，人物站在暖黄灯光下环顾四周。",
+                    }
+                    for cut in seg["cuts"]
+                ],
+            }
+        )
+    return ModelResponse(parts=[TextPart(json.dumps({"segments": segments_out}, ensure_ascii=False))])
+
+
+@pytest.mark.asyncio
+async def test_write_designs_multimodal_cap_priority_and_batch_dedup():
+    assert MAX_VISUAL_REF_IMAGES == 16
+    script, assets, ep, segments = _make_multimodal_batch_fixture()
+    captured_contents: list[str | list] = []
+
+    def multimodal_responder(messages, _info):
+        user_part = next(p for m in reversed(messages) for p in m.parts if isinstance(p, UserPromptPart))
+        captured_contents.append(user_part.content)
+        raw = user_part.content[0] if isinstance(user_part.content, list) else user_part.content
+        return _valid_design_response_from_payload(json.loads(raw))
+
+    designs = await write_designs(
+        FunctionModel(multimodal_responder),
+        ep,
+        segments,
+        script,
+        assets=assets,
+    )
+    assert len(designs) == 5
+    assert len(captured_contents) == 2
+
+    batch1_content = captured_contents[0]
+    assert isinstance(batch1_content, list)
+    batch1_urls = [part.url for part in batch1_content if isinstance(part, ImageUrl)]
+    assert len(batch1_urls) == 16
+    # 优先级校验：scene (S01, S02, S03) 排在最前，随后是 character (C01..C12)，最后仅能补 1 个 prop (P01)
+    assert batch1_urls[:3] == [
+        "https://cdn.example.com/S01.png",
+        "https://cdn.example.com/S02.png",
+        "https://cdn.example.com/S03.png",
+    ]
+    assert batch1_urls[3:15] == [f"https://cdn.example.com/C{i:02d}.png" for i in range(1, 13)]
+    assert batch1_urls[15] == "https://cdn.example.com/P01.png"
+
+    # 第 2 批只应补传从未传过的 S04，不重传第 1 批已发过的 C01
+    batch2_content = captured_contents[1]
+    assert isinstance(batch2_content, list)
+    batch2_urls = [part.url for part in batch2_content if isinstance(part, ImageUrl)]
+    assert batch2_urls == ["https://cdn.example.com/S04.png"]
+
+    # 若第 2 批完全只复用第 1 批已经发过图片的资产，则第 2 批应退化为纯 str 输入
+    reuse_segments = [*segments[:4]]
+    reuse_beat = Beat(action="C01在S01停留观察。")
+    reuse_scene = Scene(sceneId="S01", lighting="暖黄壁灯", characters=["C01"], props=[], flow=[reuse_beat])
+    reuse_segments.append(
+        Segment(
+            index=5,
+            scene=reuse_scene,
+            cuts=(Cut(index=1, beats=(reuse_beat,), seconds=8.0, beat_range=(1, 1)),),
+            seconds=8.0,
+            beat_range=(1, 1),
+        )
+    )
+    captured_reuse: list[str | list] = []
+
+    def reuse_responder(messages, _info):
+        user_part = next(p for m in reversed(messages) for p in m.parts if isinstance(p, UserPromptPart))
+        captured_reuse.append(user_part.content)
+        raw = user_part.content[0] if isinstance(user_part.content, list) else user_part.content
+        return _valid_design_response_from_payload(json.loads(raw))
+
+    await write_designs(FunctionModel(reuse_responder), ep, reuse_segments, script, assets=assets)
+    assert len(captured_reuse) == 2
+    assert isinstance(captured_reuse[0], list)
+    assert isinstance(captured_reuse[1], str)
+
+
+@pytest.mark.asyncio
+async def test_regenerate_clip_storyboard_passes_locked_media_url_and_scene_image():
+    script, assets, _, _ = _make_cigar_fixture()
+    ep = script.episodes[0]
+    for item in assets.assets:
+        if item.id == "S01":
+            item.imageUrl = "https://cdn.example.com/cigar-bar-scene.png"
+
+    captured_parts: list[str | list] = []
+
+    def locked_multimodal_responder(messages, _info):
+        user_part = next(p for m in reversed(messages) for p in m.parts if isinstance(p, UserPromptPart))
+        captured_parts.append(user_part.content)
+        return ModelResponse(
+            parts=[
+                TextPart(
+                    json.dumps(
+                        {
+                            "references": [],
+                            "sceneLayout": "雪茄吧大厅：胡桃木长吧台居中，右侧旧玻璃窗斜射蓝冷街灯",
+                            "soundscape": "冰块轻碰与低沉爵士",
+                            "music": "",
+                            "cuts": [
+                                {
+                                    "index": 1,
+                                    "seconds": 4.0,
+                                    "shotSize": "中景",
+                                    "camera": "固定镜头",
+                                    "lens": "35mm",
+                                    "shot": "暖黄吊灯下，木质吧台与窗边冷光形成对比，玻璃杯静置于台面。",
+                                    "dialogue": "",
+                                    "framePrompt": "电影写实中景，雪茄吧吧台暖黄光影对比。",
+                                },
+                                {
+                                    "index": 2,
+                                    "seconds": 4.0,
+                                    "shotSize": "近景",
+                                    "camera": "缓慢推镜",
+                                    "lens": "50mm",
+                                    "shot": "金属雪茄剪在黄铜台灯照耀下缓缓合拢。",
+                                    "dialogue": "",
+                                    "framePrompt": "电影写实近景，金属雪茄剪特写。",
+                                },
+                            ],
+                        },
+                        ensure_ascii=False,
+                    )
+                )
+            ]
+        )
+
+    spec = await regenerate_clip_storyboard(
+        FunctionModel(locked_multimodal_responder),
+        script=script,
+        episode=ep,
+        assets=assets,
+        clip_index=1,
+        clip_beats=(1, 2),
+        duration_seconds=8,
+        current_prompt="旧提示词",
+        current_references=[
+            {"index": 1, "assetCode": "S01", "name": "雪茄吧大厅", "kind": "scene"},
+            {
+                "index": 2,
+                "assetId": "custom-img-1",
+                "name": "灯光构图参考",
+                "kind": "image",
+                "mediaUrl": "https://cdn.example.com/custom-lighting.png",
+            },
+        ],
+        refresh_references=False,
+    )
+    assert len(captured_parts) == 1
+    assert isinstance(captured_parts[0], list)
+    urls = [part.url for part in captured_parts[0] if isinstance(part, ImageUrl)]
+    assert urls == [
+        "https://cdn.example.com/cigar-bar-scene.png",
+        "https://cdn.example.com/custom-lighting.png",
+    ]
+    assert "雪茄吧大厅" in spec.blocking
+
+
+@pytest.mark.asyncio
+async def test_write_designs_falls_back_to_plain_text_on_vision_http_error():
+    script, assets, ep, segments = _make_multimodal_batch_fixture()
+    call_contents: list[str | list] = []
+
+    def fallback_responder(messages, _info):
+        user_part = next(p for m in reversed(messages) for p in m.parts if isinstance(p, UserPromptPart))
+        call_contents.append(user_part.content)
+        if isinstance(user_part.content, list):
+            raise ModelHTTPError(
+                status_code=400,
+                model_name="text-only-mock",
+                body="image input is not supported for this model",
+            )
+        return _valid_design_response_from_payload(json.loads(user_part.content))
+
+    designs = await write_designs(
+        FunctionModel(fallback_responder),
+        ep,
+        segments,
+        script,
+        assets=assets,
+    )
+    assert len(designs) == 5
+    # 第 1 批：先带图触发 400 -> 自动回退纯文重试；第 2 批：保持关闭视觉直接发纯 str
+    assert len(call_contents) == 3
+    assert isinstance(call_contents[0], list)
+    assert isinstance(call_contents[1], str)
+    assert isinstance(call_contents[2], str)

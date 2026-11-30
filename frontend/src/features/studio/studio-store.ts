@@ -226,6 +226,7 @@ export const useStudioStore = defineStore('studio', () => {
             kind: ref.kind,
             ...(ref.mediaKind ? { mediaKind: ref.mediaKind } : {}),
             ...(ref.mediaUrl ? { mediaUrl: ref.mediaUrl } : {}),
+            ...(ref.syncedImageUrl !== undefined ? { syncedImageUrl: ref.syncedImageUrl } : {}),
             ...(ref.gridLayout ? { gridLayout: ref.gridLayout } : {}),
             ...(ref.cellMapping?.length ? { cellMapping: ref.cellMapping } : {}),
           }
