@@ -1,37 +1,57 @@
 <script setup lang="ts">
-import { useId } from 'vue'
+import { computed, useId } from 'vue'
 import { LayoutGrid, Plus, Sparkles } from 'lucide-vue-next'
+import RichPromptInput from '@/components/business/RichPromptInput.vue'
+import type { PromptReferenceOption } from '@/components/business/prompt-references'
+import ImagePreview from '@/components/ui/ImagePreview.vue'
 import UiAlert from '@/components/ui/UiAlert.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
 import UiTextarea from '@/components/ui/UiTextarea.vue'
+import { fallbackImgToOriginal, ossImageUrl } from '@/lib/oss-media'
 import type { ModelCatalogItemOut } from '../api-types'
+import type { GridImageReferenceItem } from '../composables/useClipStoryboardGrid'
 import type { ImageTier } from '../model-defaults'
 import type { EpisodeMissingAssets } from '../storyboard-asset-readiness'
 import type { StoryboardClip } from '../studio-storyboard'
 import ImageModelPicker from './ImageModelPicker.vue'
 import ImageParamsPopover from './ImageParamsPopover.vue'
 
-defineProps<{
-  episodeNumber: number
-  clip?: StoryboardClip
-  clipCount: number
-  readyCount: number
-  submittingAction: boolean
-  episodeActionsLocked: boolean
-  missingAssets: EpisodeMissingAssets
-  addClipMaxDuration: number
-  addClipDurationPresets: number[]
-  addClipBusy: boolean
-  hasStoryboardGrid: boolean
-  plannedGridSummary: string
-  imageModels: ModelCatalogItemOut[]
-  currentGridModel: ModelCatalogItemOut | null
-  defaultGridRatio: string
-  isCurrentClipGridGenerating: boolean
-  estimatedGridQuote: string | null
-  clipToDelete?: number
-}>()
+const props = withDefaults(
+  defineProps<{
+    episodeNumber: number
+    clip?: StoryboardClip
+    clipCount: number
+    readyCount: number
+    submittingAction: boolean
+    episodeActionsLocked: boolean
+    missingAssets: EpisodeMissingAssets
+    addClipMaxDuration: number
+    addClipDurationPresets: number[]
+    addClipBusy: boolean
+    hasStoryboardGrid: boolean
+    plannedGridSummary: string
+    imageModels: ModelCatalogItemOut[]
+    currentGridModel: ModelCatalogItemOut | null
+    gridImageReferences?: GridImageReferenceItem[]
+    gridPromptReferences?: PromptReferenceOption[]
+    defaultGridRatio: string
+    planningGridPrompt: boolean
+    isCurrentClipGridGenerating: boolean
+    estimatedGridQuote: string | null
+    clipToDelete?: number
+  }>(),
+  {
+    clip: undefined,
+    gridImageReferences: () => [],
+    gridPromptReferences: () => [],
+    clipToDelete: undefined,
+  },
+)
+
+const gridPreviewItems = computed(() =>
+  props.gridImageReferences.map((item) => ({ src: item.imageUrl, title: item.label })),
+)
 
 const regenOpen = defineModel<boolean>('regenOpen', { required: true })
 const regenScope = defineModel<'clip' | 'episode'>('regenScope', { required: true })
@@ -48,6 +68,7 @@ const gridDialogOpen = defineModel<boolean>('gridDialogOpen', { required: true }
 const gridModelId = defineModel<string>('gridModelId', { required: true })
 const gridTier = defineModel<ImageTier>('gridTier', { required: true })
 const gridRatio = defineModel<string>('gridRatio', { required: true })
+const gridPrompt = defineModel<string>('gridPrompt', { required: true })
 
 const deleteOpen = defineModel<boolean>('deleteOpen', { required: true })
 
@@ -57,6 +78,7 @@ const emit = defineEmits<{
   confirmGenerateWithMissingAssets: []
   createBlankClip: []
   submitAiAddClip: []
+  planGridPrompt: []
   submitGrid: []
   confirmDelete: []
 }>()
@@ -240,6 +262,7 @@ const addClipFormId = useId()
     v-model:open="gridDialogOpen"
     :title="hasStoryboardGrid ? '重绘分镜宫格图' : '生成分镜宫格图'"
     :description="plannedGridSummary"
+    size="wide"
   >
     <div class="episode-grid-dialog-body">
       <div class="episode-grid-controls">
@@ -259,9 +282,68 @@ const addClipFormId = useId()
           :disabled="isCurrentClipGridGenerating"
         />
       </div>
+      <div v-if="gridImageReferences.length" class="episode-grid-refs">
+        <span class="ui-label">参考图（{{ gridImageReferences.length }}）</span>
+        <div class="episode-grid-ref-strip">
+          <ImagePreview
+            v-for="refItem in gridImageReferences"
+            :key="refItem.id"
+            :src="refItem.imageUrl"
+            :title="refItem.label"
+            :items="gridPreviewItems"
+            :collectable="false"
+          >
+            <template #trigger>
+              <button
+                type="button"
+                class="episode-grid-ref-card"
+                :aria-label="`查看${refItem.label}`"
+                :title="refItem.label"
+              >
+                <img
+                  :src="ossImageUrl(refItem.imageUrl, 'thumb')"
+                  :alt="refItem.displayName"
+                  loading="lazy"
+                  decoding="async"
+                  @error="fallbackImgToOriginal($event, refItem.imageUrl)"
+                />
+                <span class="episode-grid-ref-slot">{{ refItem.tokenKey }}</span>
+                <span class="episode-grid-ref-name">{{ refItem.displayName }}</span>
+              </button>
+            </template>
+          </ImagePreview>
+        </div>
+      </div>
+      <div class="episode-grid-prompt-box">
+        <div class="episode-grid-prompt-header">
+          <span class="ui-label">宫格生图提示词</span>
+          <UiButton
+            variant="outline"
+            size="sm"
+            :loading="planningGridPrompt"
+            :disabled="planningGridPrompt || isCurrentClipGridGenerating"
+            @click="emit('planGridPrompt')"
+          >
+            <template v-if="!planningGridPrompt" #leading><Sparkles :size="14" aria-hidden="true" /></template>
+            {{ gridPrompt.trim() ? '重新生成提示词' : 'AI 生成提示词' }}
+          </UiButton>
+        </div>
+        <div class="episode-grid-prompt-editor">
+          <RichPromptInput
+            :key="clip?.backendId || clip?.id || 'grid'"
+            v-model="gridPrompt"
+            :references="gridPromptReferences"
+            :disabled="planningGridPrompt || isCurrentClipGridGenerating"
+            expanded
+            :min-height="200"
+            placeholder="点击「AI 生成提示词」或输入 @ 引用上方参考图编写宫格描述"
+            mention-title="引用参考图"
+          />
+        </div>
+      </div>
       <p v-if="estimatedGridQuote" class="episode-grid-quote">
         <Sparkles :size="13" aria-hidden="true" />
-        图片费用 <strong>{{ estimatedGridQuote }}</strong> 积分/张（另含少量文本规划消耗）
+        生图费用 <strong>{{ estimatedGridQuote }}</strong> 积分/张
       </p>
     </div>
     <template #footer>
@@ -276,7 +358,7 @@ const addClipFormId = useId()
           class="episode-generate-btn"
           variant="primary"
           size="sm"
-          :disabled="!currentGridModel || isCurrentClipGridGenerating"
+          :disabled="!currentGridModel || !gridPrompt.trim() || planningGridPrompt || isCurrentClipGridGenerating"
           @click="emit('submitGrid')"
         >
           <template #leading><LayoutGrid :size="14" aria-hidden="true" /></template>
@@ -494,6 +576,91 @@ const addClipFormId = useId()
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.episode-grid-prompt-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.episode-grid-refs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.episode-grid-ref-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.episode-grid-ref-card {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 82px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-control);
+  border-radius: 7px;
+  background: var(--color-canvas);
+  color: var(--color-text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease;
+}
+
+.episode-grid-ref-card:hover {
+  border-color: rgb(240 184 75 / 60%);
+}
+
+.episode-grid-ref-card img {
+  width: 100%;
+  height: 52px;
+  object-fit: cover;
+  display: block;
+}
+
+.episode-grid-ref-slot {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgb(15 17 23 / 82%);
+  color: var(--color-gold-soft);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.episode-grid-ref-name {
+  padding: 4px 6px;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--color-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.episode-grid-prompt-editor {
+  display: flex;
+  flex-direction: column;
+  height: 240px;
+  min-height: 200px;
+}
+
+.episode-grid-prompt-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 .episode-grid-quote {

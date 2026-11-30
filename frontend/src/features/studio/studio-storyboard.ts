@@ -1,4 +1,4 @@
-import type { JobOut, MediaHistoryItemOut } from './api-types.ts'
+import type { JobOut, MediaHistoryItemOut, StoryboardGridPlanOut } from './api-types.ts'
 
 export interface StoryboardAsset {
   id: string
@@ -24,6 +24,12 @@ export interface StoryboardReference {
   mediaKind?: 'image' | 'video' | 'audio'
   mediaUrl?: string
   syncedImageUrl?: string
+  prompt?: string
+  modelId?: string
+  tier?: 'web' | '1k' | '2k' | '4k'
+  ratio?: string
+  jobId?: string
+  imageHistory?: MediaHistoryItemOut[]
   gridLayout?: string
   cellMapping?: Array<{ cutIndex: number; cells: number[] }>
 }
@@ -35,6 +41,7 @@ export interface StoryboardClip {
   prompt: string
   assetIds: string[]
   references?: StoryboardReference[]
+  gridPlan?: StoryboardGridPlanOut
   beats?: [number, number]
   blocking?: string
   cuts?: StoryboardCut[]

@@ -14,6 +14,8 @@ import type {
   ProjectMetaOut,
   ProjectMetaUpdatePayload,
   ProjectSummaryOut,
+  StoryboardGridCellMappingItem,
+  StoryboardGridPlanOut,
 } from './api-types'
 import type { StudioAssetDraft, StudioAssetKind } from './studio-assets'
 
@@ -235,6 +237,18 @@ export function startGenerateClipVideo(
   )
 }
 
+export function planClipStoryboardGridApi(
+  projectId: string,
+  clipId: string,
+  body: { ratio?: string } = {},
+) {
+  return unwrap<StoryboardGridPlanOut>(
+    http.post(`/projects/${projectId}/clips/${clipId}/plan-storyboard-grid`, body, {
+      timeout: 120_000,
+    }),
+  )
+}
+
 export function startGenerateClipStoryboardGrid(
   projectId: string,
   clipId: string,
@@ -242,6 +256,9 @@ export function startGenerateClipStoryboardGrid(
     modelId: string
     tier: 'web' | '1k' | '2k' | '4k'
     ratio?: string
+    prompt?: string
+    gridLayout?: string
+    cellMapping?: StoryboardGridCellMappingItem[]
   },
   idempotencyKey?: string,
 ) {

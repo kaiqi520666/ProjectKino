@@ -11,7 +11,7 @@ from app.modules.credits.models import CreditReservation
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 TEXT_MODEL_ID = "or-ds-baidu"
 TEXT_UPSTREAM_MODEL = "@preset/ds-baidu"
-TEXT_DISPLAY_NAME = "DeepSeek V4.1 Flash (OpenRouter)"
+TEXT_DISPLAY_NAME = "DeepSeek V4.1 Flash"
 TEXT_DESCRIPTION = "OpenRouter Preset（Baidu / River / DeepInfra · FP8 价格优先）"
 
 INPUT_PRICE = Decimal("2.000000")
@@ -63,7 +63,7 @@ async def seed_openrouter_text_model(
             id=TEXT_MODEL_ID,
             provider_id=provider.id,
             media_type="text",
-            category="OpenRouter",
+            category="DeepSeek",
             display_name=TEXT_DISPLAY_NAME,
             upstream_model_id=TEXT_UPSTREAM_MODEL,
             enabled=True,
@@ -78,7 +78,7 @@ async def seed_openrouter_text_model(
         await session.flush()
     else:
         model.provider_id = provider.id
-        model.category = "OpenRouter"
+        model.category = "DeepSeek"
         model.display_name = TEXT_DISPLAY_NAME
         model.upstream_model_id = TEXT_UPSTREAM_MODEL
         model.enabled = True

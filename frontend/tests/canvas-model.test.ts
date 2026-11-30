@@ -5,6 +5,7 @@ import {
   computeCanvasMediaBox,
   createCanvasNode,
   hydrateCanvasGraph,
+  isCanvasNodesTopologicallyOrdered,
   isPersistedMediaUrl,
   MAX_CANVAS_NODE_HISTORY,
   parseCanvasRatio,
@@ -69,6 +70,73 @@ test('canConnectCanvasKinds enforces valid media/generation connection rules', (
   assert.equal(canConnectCanvasKinds('video', 'image-generation'), false)
   assert.equal(canConnectCanvasKinds('video', 'video-generation'), true)
   assert.equal(canConnectCanvasKinds('image', 'video-generation'), true)
+  assert.equal(canConnectCanvasKinds('group', 'image-generation'), false)
+  assert.equal(canConnectCanvasKinds('text', 'group'), false)
+})
+
+test('serializeCanvasGraph and hydrateCanvasGraph preserve group parentId, dimensions, color, and topological order', () => {
+  const child = {
+    ...createCanvasNode('child-1', 'text', 24, 44, {
+      text: '组内文本',
+      sourceMeta: {
+        projectId: 'proj-1',
+        episodeNumber: 2,
+        kind: 'asset',
+        assetId: 'asset-1',
+        importedAt: '2026-11-30T12:00:00Z',
+      },
+    }),
+    parentId: 'group-1',
+  }
+  const orphan = {
+    ...createCanvasNode('orphan-1', 'text', 10, 20, { text: '孤儿' }),
+    parentId: 'missing-group',
+  }
+  const group = createCanvasNode('group-1', 'group', 120, 80, { title: '分镜一', color: 'violet' })
+
+  // 故意把子节点排在 group 前面传入，验证序列化/反序列化强制拓扑排序 + 过滤指向 group 的非法连线
+  const serialized = serializeCanvasGraph(
+    [child, orphan, group],
+    [
+      { id: 'e-bad', source: 'child-1', target: 'group-1' },
+    ],
+  )
+  assert.equal(serialized.nodes[0]?.id, 'group-1')
+  assert.equal(serialized.nodes[0]?.width, 380)
+  assert.equal(serialized.nodes[0]?.height, 260)
+  assert.equal(serialized.nodes[0]?.data.color, 'violet')
+  assert.equal(serialized.nodes[1]?.parentId, 'group-1')
+  assert.deepEqual(serialized.nodes[1]?.data.sourceMeta, {
+    projectId: 'proj-1',
+    episodeNumber: 2,
+    kind: 'asset',
+    assetId: 'asset-1',
+    importedAt: '2026-11-30T12:00:00Z',
+  })
+  assert.equal(serialized.nodes[2]?.parentId, undefined)
+  assert.equal(serialized.edges.length, 0)
+
+  const hydrated = hydrateCanvasGraph(serialized)
+  assert.equal(hydrated.nodes[0]?.id, 'group-1')
+  assert.equal(hydrated.nodes[0]?.zIndex, -1)
+  assert.equal(hydrated.nodes[0]?.connectable, false)
+  assert.equal(hydrated.nodes[1]?.parentId, 'group-1')
+  assert.equal(hydrated.nodes[1]?.data.sourceMeta?.assetId, 'asset-1')
+})
+
+test('isCanvasNodesTopologicallyOrdered validates single-level group ordering and parent refs without cloning', () => {
+  const g1 = createCanvasNode('g1', 'group', 0, 0)
+  const w1 = createCanvasNode('w1', 'text', 10, 10)
+  const child = { ...createCanvasNode('w2', 'image', 20, 20), parentId: 'g1' }
+  const badChild = { ...createCanvasNode('w3', 'text', 30, 30), parentId: 'missing' }
+  const nestedGroup = { ...createCanvasNode('g2', 'group', 50, 50), parentId: 'g1' }
+
+  assert.equal(isCanvasNodesTopologicallyOrdered([]), true)
+  assert.equal(isCanvasNodesTopologicallyOrdered([w1]), true)
+  assert.equal(isCanvasNodesTopologicallyOrdered([g1, child, w1]), true)
+  assert.equal(isCanvasNodesTopologicallyOrdered([w1, g1]), false)
+  assert.equal(isCanvasNodesTopologicallyOrdered([nestedGroup, w1]), false)
+  assert.equal(isCanvasNodesTopologicallyOrdered([g1, badChild]), false)
 })
 
 test('parseCanvasRatio and computeCanvasMediaBox preserve aspect ratio across landscape, square, and portrait', () => {

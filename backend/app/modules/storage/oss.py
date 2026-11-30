@@ -12,11 +12,14 @@ from urllib.parse import quote, unquote, urlsplit
 from uuid import uuid4
 
 import oss2
+import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.modules.settings.models import SystemSetting
+
+logger = structlog.get_logger(__name__)
 
 
 @dataclass(frozen=True)
@@ -32,7 +35,8 @@ class OssConfig:
 
 def parse_oss_config(raw: dict[str, Any] | None) -> OssConfig:
     if not isinstance(raw, dict):
-        raise AppError(503, "oss_not_configured", "尚未配置阿里云 OSS")
+        logger.warning("oss_config_invalid", reason="missing_dict")
+        raise AppError(503, "oss_not_configured", "云端存储服务暂未就绪，请稍后重试或联系客服")
     endpoint = str(raw.get("endpoint") or "").strip().rstrip("/")
     bucket = str(raw.get("bucket") or "").strip()
     key_id = str(raw.get("access_key_id") or raw.get("accessKeyId") or "").strip()
@@ -48,7 +52,8 @@ def parse_oss_config(raw: dict[str, Any] | None) -> OssConfig:
     timeout_seconds = int(raw.get("timeout_seconds") or raw.get("timeoutSeconds") or 30)
 
     if not endpoint or not bucket or not key_id or not key_secret:
-        raise AppError(503, "oss_not_configured", "阿里云 OSS 配置不完整，请先配置 Endpoint、Bucket 与密钥")
+        logger.warning("oss_config_invalid", reason="incomplete_fields")
+        raise AppError(503, "oss_not_configured", "云端存储服务暂未就绪，请稍后重试或联系客服")
 
     if "://" not in endpoint:
         endpoint = f"https://{endpoint}"
@@ -57,7 +62,8 @@ def parse_oss_config(raw: dict[str, Any] | None) -> OssConfig:
     if hostname.startswith(f"{bucket}."):
         hostname = hostname[len(bucket) + 1 :]
     if not hostname:
-        raise AppError(503, "oss_invalid", "阿里云 OSS Endpoint 格式无效")
+        logger.warning("oss_config_invalid", reason="invalid_endpoint")
+        raise AppError(503, "oss_invalid", "云端存储服务暂未就绪，请稍后重试或联系客服")
 
     normalized_endpoint = f"https://{hostname}"
     if not public_domain:
@@ -268,10 +274,10 @@ class OssStorage:
                             break
                         total += len(chunk)
                         if total > max_bytes:
-                            raise ValueError("OSS 对象超出大小限制")
+                            raise ValueError("文件体积超出限制")
                         handle.write(chunk)
                 if total == 0:
-                    raise ValueError("OSS 对象为空")
+                    raise ValueError("文件内容为空")
                 return total
             finally:
                 result.close()

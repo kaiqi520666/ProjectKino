@@ -221,7 +221,7 @@ export function useAssetImageBatch(options: UseAssetImageBatchOptions) {
         message:
           asset.lastJobError
           || (asset.lastJobStatus === 'review'
-            ? '上游状态待后台核对，积分冻结中'
+            ? '状态待系统核对，积分暂冻结'
             : '最近一次生图失败，请重试'),
         jobId: asset.lastJobId,
       }

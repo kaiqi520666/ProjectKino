@@ -201,10 +201,24 @@ class GenerateAssetImageRequest(CamelModel):
     reference_urls: list[str] = Field(default_factory=list, max_length=16)
 
 
+class PlanClipGridRequest(CamelModel):
+    ratio: str | None = Field(default=None, max_length=16)
+
+
+class PlanClipGridOut(CamelModel):
+    prompt: str
+    grid_layout: str
+    cell_mapping: list[dict[str, Any]]
+    ratio: str
+
+
 class GenerateClipGridRequest(CamelModel):
     model_id: str = Field(default="gemini-nano-banana-2.1", min_length=1, max_length=48)
     tier: Literal["web", "1k", "2k", "4k"] = "2k"
     ratio: str | None = Field(default=None, max_length=16)
+    prompt: str | None = Field(default=None, max_length=20000)
+    grid_layout: str | None = Field(default=None, max_length=16)
+    cell_mapping: list[dict[str, Any]] | None = Field(default=None, max_length=16)
 
 
 class BatchGenerateAssetImagesRequest(CamelModel):
@@ -326,6 +340,7 @@ class StoryboardClipOut(CamelModel):
     prompt: str
     prompt_customized: bool
     references: list[dict[str, Any]]
+    grid_plan: dict[str, Any] | None = None
     beats: list[int] | None = None
     blocking: str | None = None
     cuts: list[dict[str, Any]] | None = None

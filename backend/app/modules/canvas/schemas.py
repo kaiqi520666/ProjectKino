@@ -14,7 +14,9 @@ CanvasNodeKind = Literal[
     "audio",
     "image-generation",
     "video-generation",
+    "group",
 ]
+CanvasGroupColor = Literal["gold", "indigo", "emerald", "violet", "rose"]
 UserAssetKind = Literal["text", "image", "video", "audio"]
 UserAssetSource = Literal["canvas", "studio", "upload"]
 
@@ -27,7 +29,7 @@ def _validate_persisted_url(value: str | None) -> str | None:
         return None
     lowered = cleaned.lower()
     if lowered.startswith(("blob:", "data:")):
-        raise ValueError("不能保存临时 blob/data 链接，请先上传至 OSS")
+        raise ValueError("暂不支持保存本地临时文件，请等待上传完成后重试")
     if not (lowered.startswith("https://") or lowered.startswith("http://") or cleaned.startswith("/")):
         raise ValueError("媒体链接格式不合法")
     if len(cleaned) > 4000:
@@ -60,6 +62,16 @@ class CanvasGenerationSettingsPayload(CamelModel):
     duration_seconds: int | None = Field(default=None, ge=1, le=60)
 
 
+class CanvasNodeSourceMeta(CamelModel):
+    project_id: str | None = Field(default=None, max_length=64)
+    episode_number: int | None = Field(default=None, ge=1)
+    kind: Literal["style", "asset", "grid", "clip_ref", "clip"]
+    asset_id: str | None = Field(default=None, max_length=64)
+    clip_id: str | None = Field(default=None, max_length=64)
+    ref_key: str | None = Field(default=None, max_length=128)
+    imported_at: str | None = Field(default=None, max_length=64)
+
+
 class CanvasNodeDataPayload(CamelModel):
     title: str | None = Field(default=None, max_length=120)
     text: str | None = Field(default=None, max_length=50000)
@@ -69,6 +81,8 @@ class CanvasNodeDataPayload(CamelModel):
     history: list[CanvasMediaPayload] | None = Field(default=None, max_length=20)
     settings: CanvasGenerationSettingsPayload | None = None
     reference_order: list[str] | None = Field(default=None, max_length=64)
+    color: CanvasGroupColor | None = None
+    source_meta: CanvasNodeSourceMeta | None = None
     last_job_id: str | None = Field(default=None, max_length=64)
     last_error: str | None = Field(default=None, max_length=1000)
 
@@ -82,6 +96,9 @@ class CanvasNodePayload(CamelModel):
     id: str = Field(min_length=1, max_length=64)
     type: CanvasNodeKind
     position: CanvasPositionPayload
+    parent_id: str | None = Field(default=None, max_length=64)
+    width: float | None = Field(default=None, gt=0, le=10000)
+    height: float | None = Field(default=None, gt=0, le=10000)
     data: CanvasNodeDataPayload = Field(default_factory=CanvasNodeDataPayload)
 
 
@@ -127,6 +144,9 @@ class CanvasSummaryOut(CamelModel):
     name: str
     description: str
     cover_url: str | None = None
+    source_project_id: UUID | None = None
+    source_episode_number: int | None = None
+    source_project_name: str | None = None
     status: str
     version: int
     node_count: int
@@ -144,6 +164,9 @@ class CanvasDetailOut(CamelModel):
     description: str
     cover_key: str | None = None
     cover_url: str | None = None
+    source_project_id: UUID | None = None
+    source_episode_number: int | None = None
+    source_project_name: str | None = None
     status: str
     schema_version: int
     version: int
@@ -153,6 +176,46 @@ class CanvasDetailOut(CamelModel):
     active_jobs: list[JobOut] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
+
+
+class StudioImportTargetCanvasOut(CamelModel):
+    id: UUID
+    name: str
+    node_count: int
+    updated_at: datetime
+    imported_clip_ids: list[str] = Field(default_factory=list)
+
+
+class StudioCanvasImportPreviewOut(CamelModel):
+    project_id: UUID
+    project_name: str
+    episode_number: int
+    episode_title: str
+    total_clips: int
+    target_clip_ids: list[str] = Field(default_factory=list)
+    default_canvas_name: str
+    existing_canvases: list[StudioImportTargetCanvasOut] = Field(default_factory=list)
+
+
+class StudioCanvasImportRequest(CamelModel):
+    scope: Literal["episode", "clip"]
+    project_id: UUID
+    episode_number: int = Field(ge=1)
+    clip_id: UUID | None = None
+    target_mode: Literal["existing", "new"] = "existing"
+    target_canvas_id: UUID | None = None
+    canvas_name: str | None = Field(default=None, max_length=120)
+    existing_clip_action: Literal["skip", "update", "append"] = "skip"
+
+
+class StudioCanvasImportOut(CamelModel):
+    canvas: CanvasSummaryOut
+    created_canvas: bool
+    added_clips: int = 0
+    updated_clips: int = 0
+    skipped_clips: int = 0
+    added_assets: int = 0
+    merged_asset_histories: int = 0
 
 
 class CanvasGenerateReference(CamelModel):

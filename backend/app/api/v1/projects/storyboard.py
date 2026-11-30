@@ -2,6 +2,7 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header
+from pydantic_ai import RunUsage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +25,7 @@ from app.modules.catalog.validation import (
 )
 from app.modules.credits.service import (
     assert_llm_balance_positive,
+    charge_llm_usage,
     freeze_media_credits,
 )
 from app.modules.jobs.dispatch import (
@@ -40,6 +42,8 @@ from app.modules.jobs.service import (
     create_job_with_status,
     find_job_by_idempotency_key,
 )
+from app.modules.llm_engine.keyframe_grid_gen import plan_keyframe_grid
+from app.modules.llm_engine.provider import resolve_text_model
 from app.modules.storage.oss import load_storage
 from app.modules.studio.models import Episode, ProjectAsset, StoryboardClip
 from app.modules.studio.schemas import (
@@ -53,12 +57,16 @@ from app.modules.studio.schemas import (
     GenerateClipVideoRequest,
     GenerateNewClipRequest,
     GenerateStoryboardRequest,
+    PlanClipGridOut,
+    PlanClipGridRequest,
     ProjectJobAcceptedOut,
     RegenerateClipRequest,
     SelectMediaHistoryRequest,
     StoryboardClipOut,
 )
 from app.modules.studio.service import (
+    collect_clip_grid_image_references,
+    collect_clip_grid_planning_inputs,
     create_clip,
     delete_clip,
     delete_clip_video_history,
@@ -742,6 +750,91 @@ async def generate_clip_video(
     return ApiResponse(data=ProjectJobAcceptedOut(project_id=project.id, job=JobOut.model_validate(job)))
 
 @router.post(
+    "/{project_id}/clips/{clip_id}/plan-storyboard-grid",
+    response_model=ApiResponse[PlanClipGridOut],
+)
+async def plan_clip_storyboard_grid(
+    project_id: UUID,
+    clip_id: UUID,
+    body: PlanClipGridRequest | None = None,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ApiResponse[PlanClipGridOut]:
+    project = await get_owned_project(session, project_id=project_id, user_id=user.id)
+    clip = await session.scalar(
+        select(StoryboardClip).where(
+            StoryboardClip.id == clip_id, StoryboardClip.project_id == project.id
+        )
+    )
+    if clip is None:
+        raise AppError(404, "clip_not_found", "片段不存在")
+    if not (clip.cuts or (clip.prompt or "").strip()):
+        raise AppError(400, "clip_empty", "片段缺少镜头与提示词，无法规划分镜宫格提示词")
+
+    await assert_llm_balance_positive(session, user.id)
+    text_model, text_model_id = await resolve_text_model(session)
+    ratio = (
+        (body.ratio if body else None) or ""
+    ).strip() or str(project.settings.get("ratio") or "16:9")
+
+    project_assets = list(
+        await session.scalars(select(ProjectAsset).where(ProjectAsset.project_id == project.id))
+    )
+    (
+        visual_style,
+        world_summary,
+        ref_assets_payload,
+        reference_visuals,
+        forbidden_names,
+    ) = collect_clip_grid_planning_inputs(project, clip, project_assets)
+
+    usage = RunUsage()
+    planned = await plan_keyframe_grid(
+        text_model,
+        cuts=list(clip.cuts or []),
+        blocking=str(clip.blocking or ""),
+        clip_prompt=str(clip.prompt or ""),
+        ratio=ratio,
+        visual_style=visual_style,
+        world_summary=world_summary,
+        reference_assets=ref_assets_payload,
+        forbidden_names=forbidden_names,
+        reference_visuals=reference_visuals,
+        usage=usage,
+    )
+
+    await charge_llm_usage(
+        session,
+        user_id=user.id,
+        model_id=text_model_id,
+        job_id=None,
+        input_tokens=usage.input_tokens or 0,
+        cache_read_tokens=usage.cache_read_tokens or 0,
+        output_tokens=usage.output_tokens or 0,
+        idempotency_key=f"plan_clip_grid:{uuid4().hex}",
+        reason=f"片段 {clip.clip_index} 分镜宫格提示词规划",
+    )
+
+    prev_plan = dict(clip.grid_plan) if isinstance(clip.grid_plan, dict) else {}
+    clip.grid_plan = {
+        **prev_plan,
+        "prompt": planned.image_prompt,
+        "gridLayout": planned.grid_layout,
+        "cellMapping": planned.cell_mapping,
+        "ratio": ratio,
+    }
+    await session.commit()
+    return ApiResponse(
+        data=PlanClipGridOut(
+            prompt=planned.image_prompt,
+            grid_layout=planned.grid_layout,
+            cell_mapping=planned.cell_mapping,
+            ratio=ratio,
+        )
+    )
+
+
+@router.post(
     "/{project_id}/clips/{clip_id}/generate-storyboard-grid",
     response_model=ApiResponse[ProjectJobAcceptedOut],
     status_code=202,
@@ -762,7 +855,8 @@ async def generate_clip_storyboard_grid(
     )
     if clip is None:
         raise AppError(404, "clip_not_found", "片段不存在")
-    if not (clip.cuts or (clip.prompt or "").strip()):
+    custom_prompt = (body.prompt or "").strip()
+    if not (clip.cuts or (clip.prompt or "").strip() or custom_prompt):
         raise AppError(400, "clip_empty", "片段缺少镜头与提示词，无法生成分镜宫格图")
 
     full_idem_key = f"clip_grid:{user.id}:{idempotency_key}" if idempotency_key else None
@@ -803,33 +897,42 @@ async def generate_clip_storyboard_grid(
     project_assets = list(
         await session.scalars(select(ProjectAsset).where(ProjectAsset.project_id == project.id))
     )
-    by_uuid = {str(a.id): a for a in project_assets}
-    by_code = {a.asset_code: a for a in project_assets}
-
-    ref_urls: list[str] = []
-    ordered_refs = sorted(
-        list(clip.references or []),
-        key=lambda item: int(item.get("index", 999)) if isinstance(item, dict) else 999,
+    grid_refs = collect_clip_grid_image_references(
+        clip, project_assets, max_count=max_ref_images
     )
-    for ref in ordered_refs:
-        if not isinstance(ref, dict):
-            continue
-        if ref.get("kind") == "storyboard_grid" or str(ref.get("assetId") or "").startswith("grid:"):
-            continue
-        ref_id = str(ref.get("assetId") or "").strip()
-        ref_code = str(ref.get("assetCode") or "").strip()
-        matched = by_uuid.get(ref_id) or by_code.get(ref_code) or by_code.get(ref_id)
-        url = ""
-        if matched is not None:
-            url = (matched.image_url or "").strip()
-        else:
-            media_kind = str(ref.get("mediaKind") or "image").strip().lower()
-            if media_kind == "image":
-                url = str(ref.get("mediaUrl") or "").strip()
-        if url.startswith(("http://", "https://")) and url not in ref_urls:
-            ref_urls.append(url)
-            if len(ref_urls) >= max_ref_images:
-                break
+    ref_urls = [str(item["url"]) for item in grid_refs]
+
+    prev_grid_plan = dict(clip.grid_plan) if isinstance(clip.grid_plan, dict) else {}
+    existing_grid_ref = next(
+        (
+            r
+            for r in (clip.references or [])
+            if isinstance(r, dict)
+            and (r.get("kind") == "storyboard_grid" or str(r.get("assetId") or "").startswith("grid:"))
+        ),
+        None,
+    )
+    resolved_layout = (
+        (body.grid_layout or "").strip()
+        or str(prev_grid_plan.get("gridLayout") or "").strip()
+        or (str(existing_grid_ref.get("gridLayout") or "").strip() if existing_grid_ref else "")
+        or None
+    )
+    resolved_cell_mapping = (
+        body.cell_mapping
+        or prev_grid_plan.get("cellMapping")
+        or (existing_grid_ref.get("cellMapping") if existing_grid_ref else None)
+    )
+    if custom_prompt:
+        clip.grid_plan = {
+            **prev_grid_plan,
+            "prompt": custom_prompt,
+            **({"gridLayout": resolved_layout} if resolved_layout else {}),
+            **({"cellMapping": resolved_cell_mapping} if resolved_cell_mapping else {}),
+            "ratio": ratio,
+            "modelId": model.id,
+            "tier": body.tier,
+        }
 
     amount, rate_snapshot = await quote_image_price(
         session,
@@ -852,6 +955,9 @@ async def generate_clip_storyboard_grid(
             "modelId": model.id,
             "tier": body.tier,
             "ratio": ratio,
+            **({"prompt": custom_prompt} if custom_prompt else {}),
+            **({"gridLayout": resolved_layout} if resolved_layout else {}),
+            **({"cellMapping": resolved_cell_mapping} if resolved_cell_mapping else {}),
             **({"referenceUrls": ref_urls} if ref_urls else {}),
         },
         step_total=4,

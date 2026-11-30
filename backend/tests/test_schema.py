@@ -50,7 +50,7 @@ def test_alembic_has_single_head():
     script = ScriptDirectory.from_config(cfg)
     heads = script.get_heads()
     assert len(heads) == 1
-    assert heads[0] == "0012_promo_banners"
+    assert heads[0] == "0014_clip_grid_plan"
 
 
 def test_studio_media_history_and_variant_columns_registered():
@@ -58,8 +58,13 @@ def test_studio_media_history_and_variant_columns_registered():
     assert "image_history" in assets_cols
     assert "parent_asset_id" in assets_cols
     assert "variant_label" in assets_cols
-    assert "video_history" in Base.metadata.tables["storyboard_clips"].c
+    clips_cols = Base.metadata.tables["storyboard_clips"].c
+    assert "video_history" in clips_cols
+    assert "grid_plan" in clips_cols
     assert "is_default_long" in Base.metadata.tables["ai_models"].c
+    canvas_cols = Base.metadata.tables["canvases"].c
+    assert "source_project_id" in canvas_cols
+    assert "source_episode_number" in canvas_cols
 
 
 def test_validate_default_long_and_project_settings_media_defaults():

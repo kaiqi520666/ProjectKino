@@ -120,12 +120,28 @@ async def list_admin_art_styles(
     return rows, total, usage_counts
 
 
-async def resolve_art_style_prompt(session: AsyncSession, code: str | None) -> str | None:
+async def resolve_art_style_info(
+    session: AsyncSession, code: str | None
+) -> tuple[str, str] | None:
     clean = (code or "").strip()
     if not clean:
         return None
-    prompt = await session.scalar(select(ArtStyle.prompt).where(ArtStyle.code == clean))
-    return prompt.strip() if isinstance(prompt, str) and prompt.strip() else None
+    row = (
+        await session.execute(select(ArtStyle.label, ArtStyle.prompt).where(ArtStyle.code == clean))
+    ).first()
+    if row is None:
+        return None
+    label, prompt = row
+    clean_prompt = prompt.strip() if isinstance(prompt, str) else ""
+    if not clean_prompt:
+        return None
+    clean_label = label.strip() if isinstance(label, str) and label.strip() else clean
+    return clean_label, clean_prompt
+
+
+async def resolve_art_style_prompt(session: AsyncSession, code: str | None) -> str | None:
+    info = await resolve_art_style_info(session, code)
+    return info[1] if info is not None else None
 
 
 async def _clear_default_flag(session: AsyncSession, *, exclude_id: int | None = None) -> None:

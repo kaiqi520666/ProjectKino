@@ -215,7 +215,7 @@ export function useEpisodeVideoBatch(options: UseEpisodeVideoBatchOptions) {
         message:
           item.lastJobError
           || (item.lastJobStatus === 'review'
-            ? '上游状态待后台核对，积分冻结中'
+            ? '状态待系统核对，积分暂冻结'
             : '最近一次生视频失败，请重试'),
         jobId: item.lastJobId,
       }

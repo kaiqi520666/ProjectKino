@@ -17,6 +17,7 @@ import EpisodeClipStrip from '../components/EpisodeClipStrip.vue'
 import EpisodeJobBanners from '../components/EpisodeJobBanners.vue'
 import EpisodeToolbar from '../components/EpisodeToolbar.vue'
 import StudioBatchVideoDialog from '../components/StudioBatchVideoDialog.vue'
+import StudioImportToCanvasDialog from '../components/StudioImportToCanvasDialog.vue'
 import { useClipPromptSync } from '../composables/useClipPromptSync'
 import { useClipReferences } from '../composables/useClipReferences'
 import { useClipStoryboardGrid } from '../composables/useClipStoryboardGrid'
@@ -220,20 +221,13 @@ const grid = useClipStoryboardGrid({
 })
 
 const {
-  togglingComposedLibrary,
   batchCollectingClips,
   checkedCollectableClips,
-  isClipInLibrary,
-  isClipLibraryBusy,
-  toggleClipLibrary,
-  isComposedInLibrary,
-  toggleComposedLibrary,
   collectSelectedClips,
 } = useEpisodeLibraryActions({
   project: projectRef,
   projectName,
   episodeNumber: number,
-  episode,
   clips,
   checkedSet,
 })
@@ -322,6 +316,8 @@ watch(number, () => {
   selectedId.value = undefined
   pickerOpen.value = false
   batchOpen.value = false
+  canvasImportOpen.value = false
+  canvasImportClip.value = null
   grid.gridDialogOpen.value = false
   resetEpisodeDialogs()
   selectMode.value = false
@@ -329,6 +325,22 @@ watch(number, () => {
   previewClip.value = null
   stopRefAudio()
 })
+
+const canvasImportOpen = ref(false)
+const canvasImportClip = ref<{ backendId: string; index: number } | null>(null)
+
+async function openCanvasImport(targetClip?: StoryboardClip | null) {
+  if (!props.project.persisted) return
+  try {
+    await flushPromptSave()
+  } catch {
+    // Allow opening dialog even if prompt flush fails transiently.
+  }
+  canvasImportClip.value = targetClip?.backendId
+    ? { backendId: targetClip.backendId, index: targetClip.id }
+    : null
+  canvasImportOpen.value = true
+}
 
 async function switchEpisode(targetNumber: number) {
   if (!isEpisodeNumber(targetNumber, totalEpisodes.value) || targetNumber === number.value) return
@@ -436,8 +448,6 @@ function openBatchFromSelection() {
       :clip-count="clips.length"
       :ready-count="readyCount"
       :missing-video-count="missingVideoCount"
-      :is-composed-in-library="isComposedInLibrary"
-      :toggling-composed-library="togglingComposedLibrary"
       :episode-actions-locked="locks.episodeActionsLocked"
       :is-split-or-regen-running="locks.isEpisodeSplitRunning || locks.isClipRegenRunning"
       :is-compose-running="locks.isComposeRunning"
@@ -447,9 +457,9 @@ function openBatchFromSelection() {
       :prev-episode-number="neighborEpisodes.prev"
       :next-episode-number="neighborEpisodes.next"
       @switch-episode="switchEpisode"
-      @toggle-composed-library="toggleComposedLibrary"
       @open-batch-dialog="openBatchDialog()"
       @open-regen-dialog="openRegenDialog"
+      @open-canvas-import="openCanvasImport()"
       @compose-episode="composeEpisode"
     />
 
@@ -514,8 +524,6 @@ function openBatchFromSelection() {
           :recommended-long-video-model="recommendedLongVideoModel"
           :video-models="videoModels"
           :current-video-model="currentVideoModel"
-          :is-clip-in-library="isClipInLibrary(clip)"
-          :is-clip-library-busy="isClipLibraryBusy(clip)"
           :is-clip-generating="isClipGenerating(clip)"
           :is-submitting-clip="submittingClipId === clip.backendId"
           :estimated-video-quote="estimatedVideoQuote"
@@ -524,8 +532,8 @@ function openBatchFromSelection() {
           @dismiss-clip-alert="dismissClipJobAlert"
           @switch-to-long-video-model="switchToLongVideoModel"
           @commit-duration="commitClipDuration"
-          @toggle-clip-library="toggleClipLibrary(clip)"
           @open-history="clipHistoryOpen = true"
+          @import-clip-to-canvas="openCanvasImport(clip)"
           @rewrite-stale-clip="rewriteClipForUpdatedScene(clip)"
           @generate-video="generateClipVideo"
         />
@@ -605,6 +613,14 @@ function openBatchFromSelection() {
       @submit="submitBatchClipVideos"
     />
 
+    <StudioImportToCanvasDialog
+      v-model:open="canvasImportOpen"
+      :project-id="project.id"
+      :project-name="projectName"
+      :episode-number="number"
+      :clip="canvasImportClip"
+    />
+
     <AssetLibraryDialog
       v-model:open="pickerOpen"
       title="素材库"
@@ -658,6 +674,7 @@ function openBatchFromSelection() {
       v-model:grid-model-id="grid.gridModelId.value"
       v-model:grid-tier="grid.gridTier.value"
       v-model:grid-ratio="grid.gridRatio.value"
+      v-model:grid-prompt="grid.gridPrompt.value"
       v-model:delete-open="deleteOpen"
       v-model:missing-assets-confirm-open="missingAssetsConfirmOpen"
       :episode-number="number"
@@ -674,13 +691,17 @@ function openBatchFromSelection() {
       :planned-grid-summary="grid.plannedGridSummary.value"
       :image-models="imageModels"
       :current-grid-model="grid.currentGridModel.value"
+      :grid-image-references="grid.gridImageReferences.value"
+      :grid-prompt-references="grid.gridPromptReferences.value"
       :default-grid-ratio="selectedRatio || project.creation.settings.ratio || '16:9'"
+      :planning-grid-prompt="grid.planningGridPrompt.value"
       :is-current-clip-grid-generating="grid.isCurrentClipGridGenerating.value"
       :estimated-grid-quote="grid.estimatedGridQuote.value"
       :clip-to-delete="clipToDelete"
       @submit-regen="submitRegenDialog"
       @create-blank-clip="createBlankClipFromDialog"
       @submit-ai-add-clip="submitAiAddClip"
+      @plan-grid-prompt="grid.planGridPrompt()"
       @submit-grid="grid.submitClipStoryboardGrid()"
       @confirm-delete="deleteClip"
       @go-to-assets="goToAssetsFromConfirm"

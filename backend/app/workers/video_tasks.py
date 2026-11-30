@@ -186,6 +186,7 @@ async def _execute_clip_video_under_slot(
             model = await session.scalar(select(AiModel).where(AiModel.id == model_id))
             if model is None:
                 raise MediaProviderError("model_not_found", f"视频模型 {model_id} 不存在", rejected=True)
+            model_display_name = (model.display_name or "").strip() or model_id
             provider = await session.scalar(
                 select(AiProvider)
                 .options(undefer(AiProvider.api_key))
@@ -219,7 +220,9 @@ async def _execute_clip_video_under_slot(
 
         if not existing_task_id:
             await set_progress(
-                1, f"正在提交视频生成任务（{model_id} · {duration_seconds}s · {resolution}）...", 10
+                1,
+                f"正在提交视频生成任务（{model_display_name} · {duration_seconds}s · {resolution}）...",
+                10,
             )
             submit_result = await client_adapter.submit(
                 base_url=provider_base_url,
@@ -283,9 +286,9 @@ async def _execute_clip_video_under_slot(
                 else min(76, 18 + poll_count * 4)
             )
             label = (
-                f"视频渲染中（供应商进度 {result.progress}%）..."
+                f"视频渲染中（{result.progress}%）..."
                 if result.progress > 0
-                else "视频渲染中，等待供应商返回成片..."
+                else "视频渲染中，请稍候..."
             )
             await set_progress(2, label, mapped_pct)
             if effective_interval > 0:
@@ -316,7 +319,7 @@ async def _execute_clip_video_under_slot(
         if not result.url:
             raise MediaProviderError("result_url_missing", "视频生成完成但未返回下载地址", uncertain=True)
 
-        await set_progress(3, "正在校验成片并转存至阿里云 OSS...", 85)
+        await set_progress(3, "正在校验并保存成片...", 85)
         try:
             transfer_sem = download_semaphore or _get_video_download_semaphore(
                 getattr(settings, "video_download_concurrency", 1)
@@ -385,7 +388,7 @@ async def _execute_clip_video_under_slot(
                     media={
                         "url": public_url,
                         "key": key,
-                        "name": f"{model_id}.mp4",
+                        "name": f"{model_display_name}.mp4",
                         "modelId": model_id,
                     },
                     job_id=job_id,
@@ -422,6 +425,7 @@ async def _execute_clip_video_under_slot(
                     "videoKey": key,
                     "duration": actual_duration,
                     "modelId": model_id,
+                    "mediaName": f"{model_display_name}.mp4",
                     "resolution": resolution,
                     "ratio": ratio,
                 }
@@ -489,6 +493,8 @@ async def _execute_clip_video_under_slot(
                     node_id=canvas_node_id,
                     error_message=message,
                     job_id=job_id,
+                    error_code=code,
+                    job_type=job.job_type,
                 )
             elif clip_id is not None:
                 db_clip = await session.scalar(select(StoryboardClip).where(StoryboardClip.id == clip_id))

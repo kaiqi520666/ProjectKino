@@ -60,6 +60,52 @@ def test_canvas_update_request_validates_camel_case_graph_and_version():
     assert req.graph_data.nodes[0].data.settings.tier == "2k"
 
 
+def test_canvas_graph_validates_group_nodes_parent_id_dimensions_and_colors():
+    valid = CanvasGraphPayload.model_validate(
+        {
+            "nodes": [
+                {
+                    "id": "grp-1",
+                    "type": "group",
+                    "position": {"x": 40, "y": 60},
+                    "width": 420,
+                    "height": 280,
+                    "data": {"title": "角色设定区", "color": "indigo"},
+                },
+                {
+                    "id": "node-1",
+                    "type": "text",
+                    "parentId": "grp-1",
+                    "position": {"x": 24, "y": 44},
+                    "data": {"text": "人物小传"},
+                },
+            ],
+            "edges": [],
+        }
+    )
+    dumped = valid.model_dump(by_alias=True, exclude_none=True)
+    assert dumped["nodes"][0]["type"] == "group"
+    assert dumped["nodes"][0]["width"] == 420
+    assert dumped["nodes"][0]["data"]["color"] == "indigo"
+    assert dumped["nodes"][1]["parentId"] == "grp-1"
+
+    with pytest.raises(ValidationError):
+        CanvasGraphPayload.model_validate(
+            {
+                "nodes": [
+                    {
+                        "id": "grp-bad",
+                        "type": "group",
+                        "position": {"x": 0, "y": 0},
+                        "width": 0,
+                        "data": {"color": "invalid-color"},
+                    }
+                ],
+                "edges": [],
+            }
+        )
+
+
 def test_canvas_graph_enforces_history_cap_and_user_asset_url_validation():
     too_many = [{"url": f"https://example.com/{i}.png", "name": f"{i}.png"} for i in range(21)]
     with pytest.raises(ValidationError):

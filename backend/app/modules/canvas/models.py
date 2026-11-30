@@ -28,7 +28,12 @@ class Canvas(TimestampMixin, Base):
         CheckConstraint("schema_version >= 1", name="canvas_schema_version_positive"),
         CheckConstraint("version >= 1", name="canvas_version_positive"),
         CheckConstraint("node_count >= 0", name="canvas_node_count_nonnegative"),
+        CheckConstraint(
+            "source_episode_number IS NULL OR source_episode_number >= 1",
+            name="canvas_source_episode_positive",
+        ),
         Index("ix_canvases_user_status_updated", "user_id", "status", "updated_at"),
+        Index("ix_canvases_user_source_ep", "user_id", "source_project_id", "source_episode_number"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -37,6 +42,10 @@ class Canvas(TimestampMixin, Base):
     description: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     cover_key: Mapped[str | None] = mapped_column(String(512))
     cover_url: Mapped[str | None] = mapped_column(Text)
+    source_project_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL")
+    )
+    source_episode_number: Mapped[int | None] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="active")
     schema_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
     version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")

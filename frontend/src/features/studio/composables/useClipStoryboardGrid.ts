@@ -1,10 +1,11 @@
 import { computed, onBeforeUnmount, ref, watch, type ComputedRef, type Ref } from 'vue'
+import type { PromptReferenceOption } from '@/components/business/prompt-references'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import { apiErrorMessage } from '@/lib/api-error'
 import { isJobWatchAbortedError, JobFailureError, watchJob } from '@/lib/jobs'
-import { getProjectDetail, startGenerateClipStoryboardGrid } from '../api'
-import type { ModelCatalogItemOut } from '../api-types'
+import { getProjectDetail, planClipStoryboardGridApi, startGenerateClipStoryboardGrid } from '../api'
+import type { ModelCatalogItemOut, StoryboardGridCellMappingItem } from '../api-types'
 import { resolveDefaultImageModel, resolveImageTierForModel, type ImageTier } from '../model-defaults'
 import type { StudioProject } from '../studio-project'
 import type { StoryboardClip } from '../studio-storyboard'
@@ -13,6 +14,19 @@ import { useStudioStore } from '../studio-store'
 interface ReferenceLike {
   id: string
   kind: string
+  displayName: string
+  mediaKind: 'image' | 'video' | 'audio'
+  imageUrl?: string
+}
+
+export interface GridImageReferenceItem {
+  id: string
+  slotIndex: number
+  tokenKey: string
+  label: string
+  displayName: string
+  kind: string
+  imageUrl: string
 }
 
 interface UseClipStoryboardGridOptions {
@@ -35,6 +49,10 @@ export function useClipStoryboardGrid(options: UseClipStoryboardGridOptions) {
   const gridModelId = ref('')
   const gridTier = ref<ImageTier>('1k')
   const gridRatio = ref<string>(options.project.value.creation.settings.ratio || '16:9')
+  const gridPrompt = ref('')
+  const gridLayout = ref<string | undefined>()
+  const gridCellMapping = ref<StoryboardGridCellMappingItem[] | undefined>()
+  const planningGridPrompt = ref(false)
   const submittingGridClipId = ref<string | null>(null)
   const liveGridStateByClipId = ref<Record<string, { jobId: string; label: string }>>({})
   const activeGridControllers = new Map<string, AbortController>()
@@ -182,6 +200,42 @@ export function useClipStoryboardGrid(options: UseClipStoryboardGridOptions) {
     () => options.imageModels.value.find((m) => m.id === gridModelId.value) ?? options.imageModels.value[0] ?? null,
   )
 
+  const gridImageReferences = computed<GridImageReferenceItem[]>(() => {
+    const rawMax = Number(currentGridModel.value?.capabilities?.maxReferenceImages)
+    const maxRefs = Number.isFinite(rawMax) && rawMax > 0 ? Math.round(rawMax) : 9
+    const items: GridImageReferenceItem[] = []
+    const seenUrls = new Set<string>()
+    for (const refItem of options.references.value) {
+      if (refItem.kind === 'storyboard_grid' || refItem.id.startsWith('grid:')) continue
+      if (refItem.mediaKind !== 'image') continue
+      const url = (refItem.imageUrl ?? '').trim()
+      if (!/^https?:\/\//i.test(url) || seenUrls.has(url)) continue
+      seenUrls.add(url)
+      const slotIndex = items.length + 1
+      const tokenKey = `图片${slotIndex}`
+      items.push({
+        id: refItem.id,
+        slotIndex,
+        tokenKey,
+        label: `${tokenKey} · ${refItem.displayName}`,
+        displayName: refItem.displayName,
+        kind: refItem.kind,
+        imageUrl: url,
+      })
+      if (items.length >= maxRefs) break
+    }
+    return items
+  })
+
+  const gridPromptReferences = computed<PromptReferenceOption[]>(() =>
+    gridImageReferences.value.map((item) => ({
+      tokenKey: item.tokenKey,
+      label: item.label,
+      kind: 'image',
+      thumbnailUrl: item.imageUrl,
+    })),
+  )
+
   const estimatedGridQuote = computed(() => {
     const model = currentGridModel.value
     const price = model?.imagePrices.find((p) => p.tier === gridTier.value) ?? model?.imagePrices[0]
@@ -200,35 +254,98 @@ export function useClipStoryboardGrid(options: UseClipStoryboardGridOptions) {
   })
 
   function openGridDialog(clipLocked: boolean) {
-    if (!options.clip.value?.backendId || !options.project.value.persisted || clipLocked) return
-    gridRatio.value = options.selectedRatio.value || options.project.value.creation.settings.ratio || '16:9'
+    const activeClip = options.clip.value
+    if (!activeClip?.backendId || !options.project.value.persisted || clipLocked) return
+
+    const gridRef = activeClip.references?.find(
+      (item) => item.kind === 'storyboard_grid' || item.assetId.startsWith('grid:'),
+    )
+    const savedPlan = activeClip.gridPlan
+    gridPrompt.value = gridRef?.prompt || savedPlan?.prompt || ''
+    gridLayout.value = gridRef?.gridLayout || savedPlan?.gridLayout
+    gridCellMapping.value = gridRef?.cellMapping || savedPlan?.cellMapping
+
+    const savedRatio = gridRef?.ratio || savedPlan?.ratio
+    const savedModelId = gridRef?.modelId || savedPlan?.modelId
+    const savedTier = gridRef?.tier || savedPlan?.tier
+
+    gridRatio.value =
+      savedRatio || options.selectedRatio.value || options.project.value.creation.settings.ratio || '16:9'
     void options.ensureModelCatalog().then(() => {
       const models = options.imageModels.value
       if (!models.length) return
       const preferred = resolveDefaultImageModel(
         models,
-        options.project.value.creation.settings.imageModelId,
+        savedModelId || options.project.value.creation.settings.imageModelId,
       )
       if (preferred) {
         gridModelId.value = preferred.id
         gridTier.value = resolveImageTierForModel(
           preferred,
-          options.project.value.creation.settings.imageTier,
+          savedTier || options.project.value.creation.settings.imageTier,
         )
       }
     })
     gridDialogOpen.value = true
   }
 
+  async function planGridPrompt() {
+    const activeClip = options.clip.value
+    if (!activeClip?.backendId || !options.project.value.persisted || planningGridPrompt.value) return
+    planningGridPrompt.value = true
+    const ratio =
+      gridRatio.value || options.selectedRatio.value || options.project.value.creation.settings.ratio || '16:9'
+    try {
+      await options.flushPromptSave()
+      const planned = await planClipStoryboardGridApi(
+        options.project.value.id,
+        activeClip.backendId,
+        { ratio },
+      )
+      gridPrompt.value = planned.prompt
+      gridLayout.value = planned.gridLayout
+      gridCellMapping.value = planned.cellMapping
+      activeClip.gridPlan = {
+        ...activeClip.gridPlan,
+        prompt: planned.prompt,
+        gridLayout: planned.gridLayout,
+        cellMapping: planned.cellMapping,
+        ratio: planned.ratio || ratio,
+      }
+      void auth.refreshBalance()
+      ui.notify('分镜宫格提示词已生成', 'success')
+    } catch (error) {
+      ui.notify(apiErrorMessage(error), 'error')
+    } finally {
+      planningGridPrompt.value = false
+    }
+  }
+
   async function submitClipStoryboardGrid() {
     const activeClip = options.clip.value
     if (!activeClip?.backendId || !options.project.value.persisted) return
+    const promptText = gridPrompt.value.trim()
+    if (!promptText) {
+      ui.notify('请先生成或填写分镜宫格提示词', 'error')
+      return
+    }
     if (!currentGridModel.value) {
       ui.notify('暂无可用的图片生成模型', 'error')
       return
     }
     const targetClipId = activeClip.backendId
     const targetClipNo = activeClip.id
+    const ratio =
+      gridRatio.value || options.selectedRatio.value || options.project.value.creation.settings.ratio || '16:9'
+    activeClip.gridPlan = {
+      ...activeClip.gridPlan,
+      prompt: promptText,
+      gridLayout: gridLayout.value || activeClip.gridPlan?.gridLayout || '',
+      cellMapping: gridCellMapping.value || activeClip.gridPlan?.cellMapping || [],
+      ratio,
+      modelId: currentGridModel.value.id,
+      tier: gridTier.value,
+    }
     gridDialogOpen.value = false
     submittingGridClipId.value = targetClipId
     try {
@@ -236,10 +353,13 @@ export function useClipStoryboardGrid(options: UseClipStoryboardGridOptions) {
       const accepted = await startGenerateClipStoryboardGrid(options.project.value.id, targetClipId, {
         modelId: currentGridModel.value.id,
         tier: gridTier.value,
-        ratio: gridRatio.value || options.selectedRatio.value || options.project.value.creation.settings.ratio || '16:9',
+        ratio,
+        prompt: promptText,
+        ...(gridLayout.value ? { gridLayout: gridLayout.value } : {}),
+        ...(gridCellMapping.value?.length ? { cellMapping: gridCellMapping.value } : {}),
       })
       void auth.refreshBalance()
-      trackClipGridJob(accepted.job.id, targetClipId, targetClipNo, '规划宫格中…')
+      trackClipGridJob(accepted.job.id, targetClipId, targetClipNo, '生成宫格中…')
       try {
         const detail = await getProjectDetail(options.project.value.id)
         studio.hydrateProjectDetail(detail)
@@ -260,13 +380,18 @@ export function useClipStoryboardGrid(options: UseClipStoryboardGridOptions) {
     gridModelId,
     gridTier,
     gridRatio,
+    gridPrompt,
+    planningGridPrompt,
     hasStoryboardGrid,
     isCurrentClipGridGenerating,
     currentClipGridProgressLabel,
     currentGridModel,
+    gridImageReferences,
+    gridPromptReferences,
     estimatedGridQuote,
     plannedGridSummary,
     openGridDialog,
+    planGridPrompt,
     submitClipStoryboardGrid,
   }
 }

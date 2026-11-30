@@ -212,6 +212,13 @@ async function deleteCanvas() {
             <p>{{ canvas.description || '暂无简介' }}</p>
             <div class="canvas-card-meta">
               <span><CalendarDays :size="14" aria-hidden="true" />{{ formatDateTime(canvas.updatedAt) }}</span>
+              <span
+                v-if="canvas.sourceEpisodeNumber"
+                class="canvas-source-tag"
+                :title="canvas.sourceProjectName ? `来自短剧《${canvas.sourceProjectName}》第 ${canvas.sourceEpisodeNumber} 集` : `来自短剧第 ${canvas.sourceEpisodeNumber} 集`"
+              >
+                短剧 · 第 {{ canvas.sourceEpisodeNumber }} 集
+              </span>
             </div>
           </div>
         </RouterLink>
@@ -367,6 +374,7 @@ async function deleteCanvas() {
 .canvas-card-body p { display: -webkit-box; overflow: hidden; min-height: 44px; margin: 6px 0 14px; color: var(--color-muted); font-size: var(--font-size-caption); line-height: 1.6; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .canvas-card-meta { display: flex; flex-wrap: wrap; gap: 8px 14px; padding-top: 10px; border-top: 1px solid var(--border-subtle); color: var(--color-muted); font-size: 11px; }
 .canvas-card-meta span { display: inline-flex; align-items: center; gap: 5px; }
+.canvas-source-tag { padding: 1px 7px; border-radius: 5px; border: 1px solid rgb(108 158 255 / 26%); background: rgb(108 158 255 / 8%); color: #9fc0ff; font-size: 11px; }
 .canvas-create-form { display: grid; gap: 14px; }
 .canvas-cover-field { display: flex; flex-direction: column; gap: 8px; }
 .canvas-cover-preview { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 8; overflow: hidden; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--color-canvas); }

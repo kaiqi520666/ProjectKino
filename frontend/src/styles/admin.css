@@ -406,12 +406,6 @@
   word-break: break-word;
 }
 
-.admin-health-grid {
-  display: grid;
-  grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
-  gap: 14px;
-}
-
 .admin-error-snippet {
   max-width: 240px;
   overflow: hidden;
@@ -431,10 +425,6 @@
 @media (max-width: 1100px) {
   .admin-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .admin-health-grid {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError
 from app.modules.art_styles.service import resolve_art_style_prompt
 from app.modules.catalog.models import AiModel
+from app.modules.jobs.error_sanitizer import sanitize_user_job_error
 from app.modules.jobs.models import Job
 from app.modules.jobs.schemas import JobOut
 from app.modules.jobs.service import ACTIVE_JOB_STATUSES
@@ -130,6 +131,169 @@ def append_clip_video_history(
     return entry
 
 
+def append_storyboard_grid_history(
+    existing_ref: dict[str, Any] | None,
+    *,
+    url: str,
+    key: str | None = None,
+    job_id: UUID | str | None = None,
+    model_id: str | None = None,
+    tier: str | None = None,
+    ratio: str | None = None,
+    created_at: str | None = None,
+) -> list[dict[str, Any]]:
+    history: list[dict[str, Any]] = []
+    if isinstance(existing_ref, dict):
+        raw_hist = existing_ref.get("imageHistory")
+        if isinstance(raw_hist, list):
+            history = [dict(item) for item in raw_hist if isinstance(item, dict)]
+        prev_url = str(existing_ref.get("mediaUrl") or "").strip()
+        if prev_url and not any(item.get("url") == prev_url for item in history):
+            history = _append_media_history(
+                history,
+                {
+                    "id": str(existing_ref.get("jobId") or uuid4()),
+                    "url": prev_url,
+                    "key": existing_ref.get("mediaKey"),
+                    "source": "ai",
+                    "jobId": existing_ref.get("jobId"),
+                    "modelId": existing_ref.get("modelId"),
+                    "tier": existing_ref.get("tier"),
+                    "resolution": None,
+                    "ratio": existing_ref.get("ratio"),
+                    "duration": None,
+                    "createdAt": _now_iso_utc(),
+                },
+            )
+    job_id_str = str(job_id) if job_id is not None else None
+    entry: dict[str, Any] = {
+        "id": job_id_str or str(uuid4()),
+        "url": url,
+        "key": key,
+        "source": "ai",
+        "jobId": job_id_str,
+        "modelId": model_id,
+        "tier": tier,
+        "resolution": None,
+        "ratio": ratio,
+        "duration": None,
+        "createdAt": created_at or _now_iso_utc(),
+    }
+    return _append_media_history(history, entry)
+
+
+def collect_clip_grid_image_references(
+    clip: StoryboardClip,
+    project_assets: list[ProjectAsset],
+    *,
+    max_count: int | None = None,
+) -> list[dict[str, Any]]:
+    """统一收集片段宫格生图/规划/画布共用的有效参考图，按顺序连续编号 1..N（URL 去重）。"""
+    by_uuid = {str(a.id): a for a in project_assets}
+    by_code = {a.asset_code: a for a in project_assets}
+    ordered_refs = sorted(
+        list(clip.references or []),
+        key=lambda item: int(item.get("index", 999)) if isinstance(item, dict) else 999,
+    )
+    items: list[dict[str, Any]] = []
+    seen_urls: set[str] = set()
+    for raw_ref in ordered_refs:
+        if not isinstance(raw_ref, dict):
+            continue
+        rid = str(raw_ref.get("assetId") or "").strip()
+        if raw_ref.get("kind") == "storyboard_grid" or rid.startswith("grid:"):
+            continue
+        rcode = str(raw_ref.get("assetCode") or "").strip()
+        matched = by_uuid.get(rid) or by_code.get(rcode) or by_code.get(rid)
+        if matched is not None:
+            img_url = (matched.image_url or "").strip()
+            if not img_url.startswith(("http://", "https://")) or img_url in seen_urls:
+                continue
+            seen_urls.add(img_url)
+            label = (
+                f"{matched.name}（{matched.variant_label}）"
+                if matched.variant_label
+                else matched.name
+            )
+            items.append(
+                {
+                    "slot": len(items) + 1,
+                    "kind": matched.kind,
+                    "name": label,
+                    "appearance": (matched.description or matched.prompt or "")[:160],
+                    "url": img_url,
+                    "assetId": str(matched.id),
+                }
+            )
+        else:
+            media_kind = str(raw_ref.get("mediaKind") or "").strip().lower()
+            raw_kind = str(raw_ref.get("kind") or "image").strip().lower()
+            if media_kind == "image" or (not media_kind and raw_kind not in ("video", "audio")):
+                img_url = str(raw_ref.get("mediaUrl") or "").strip()
+                if not img_url.startswith(("http://", "https://")) or img_url in seen_urls:
+                    continue
+                seen_urls.add(img_url)
+                ref_name = str(raw_ref.get("name") or "参考图片").strip()
+                items.append(
+                    {
+                        "slot": len(items) + 1,
+                        "kind": "image",
+                        "name": ref_name,
+                        "appearance": "",
+                        "url": img_url,
+                        "assetId": rid,
+                    }
+                )
+        if max_count is not None and len(items) >= max_count:
+            break
+    return items
+
+
+def collect_clip_grid_planning_inputs(
+    project: Project,
+    clip: StoryboardClip,
+    project_assets: list[ProjectAsset],
+) -> tuple[str, str, list[dict[str, Any]], list[tuple[str, str]], tuple[str, ...]]:
+    """提取分镜宫格规划所需的画风、世界观、资产文本槽位、实际参考图及角色禁用名。"""
+    proj_settings = dict(project.settings or {})
+    visual_style = str(
+        proj_settings.get("visualStyleLabel")
+        or proj_settings.get("visualStyle")
+        or "电影写实"
+    )
+    outline = project.outline if isinstance(project.outline, dict) else {}
+    world = outline.get("world") if isinstance(outline.get("world"), dict) else {}
+    world_summary = "；".join(
+        part
+        for part in (
+            str(world.get("era") or "").strip(),
+            str(world.get("baseline") or "").strip(),
+        )
+        if part
+    )
+    grid_refs = collect_clip_grid_image_references(clip, project_assets)
+    ref_assets_payload: list[dict[str, Any]] = [
+        {
+            "slot": item["slot"],
+            "token": f"@[图片{item['slot']}]",
+            "kind": item["kind"],
+            "name": item["name"],
+            "appearance": item["appearance"],
+        }
+        for item in grid_refs
+    ]
+    reference_visuals: list[tuple[str, str]] = [
+        (f"图片{item['slot']} · {item['name']}", item["url"]) for item in grid_refs
+    ]
+
+    forbidden_names = tuple(
+        a.name.strip()
+        for a in project_assets
+        if a.kind == "character" and a.name and a.name.strip()
+    )
+    return visual_style, world_summary, ref_assets_payload, reference_visuals, forbidden_names
+
+
 def _parse_history_items(raw: list[dict[str, Any]] | None) -> list[MediaHistoryItemOut]:
     items: list[MediaHistoryItemOut] = []
     for entry in raw or []:
@@ -165,7 +329,13 @@ def serialize_asset_out(asset: ProjectAsset, last_job: Job | None = None) -> Pro
         image_history=_parse_history_items(asset.image_history),
         last_job_id=asset.last_job_id,
         last_job_status=last_job.status if last_job is not None else None,
-        last_job_error=last_job.error_message if last_job is not None else None,
+        last_job_error=(
+            sanitize_user_job_error(
+                last_job.error_code, last_job.error_message, job_type=last_job.job_type
+            )
+            if last_job is not None
+            else None
+        ),
     )
 
 
@@ -178,6 +348,7 @@ def serialize_clip_out(clip: StoryboardClip, last_job: Job | None = None) -> Sto
         prompt=clip.prompt,
         prompt_customized=clip.prompt_customized,
         references=list(clip.references or []),
+        grid_plan=dict(clip.grid_plan) if isinstance(clip.grid_plan, dict) else None,
         beats=clip.beats,
         blocking=clip.blocking,
         cuts=clip.cuts,
@@ -188,7 +359,13 @@ def serialize_clip_out(clip: StoryboardClip, last_job: Job | None = None) -> Sto
         video_history=_parse_history_items(clip.video_history),
         last_job_id=clip.last_job_id,
         last_job_status=last_job.status if last_job is not None else None,
-        last_job_error=last_job.error_message if last_job is not None else None,
+        last_job_error=(
+            sanitize_user_job_error(
+                last_job.error_code, last_job.error_message, job_type=last_job.job_type
+            )
+            if last_job is not None
+            else None
+        ),
     )
 
 

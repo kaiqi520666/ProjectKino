@@ -5,6 +5,7 @@ import { useUserAssetsStore } from '@/features/assets/user-assets-store'
 import { apiErrorMessage } from '@/lib/api-error'
 import { isJobWatchAbortedError, JobFailureError, watchJob, type JobOut } from '@/lib/jobs'
 import { uploadFileToOss } from '@/lib/oss'
+import { useModelCatalogStore } from '@/stores/modelCatalog'
 import {
   archiveCanvasApi,
   createCanvasApi,
@@ -22,10 +23,13 @@ import {
   canvasNodeLabels,
   createCanvasNode,
   hydrateCanvasGraph,
+  isCanvasNodesTopologicallyOrdered,
+  isGroupNode,
   isPersistedMediaUrl,
   MAX_CANVAS_NODE_HISTORY,
   outputKind,
   serializeCanvasGraph,
+  sortCanvasNodesTopologically,
   type CanvasAsset,
   type CanvasDocument,
   type CanvasMedia,
@@ -102,6 +106,9 @@ function mapSummaryToDocument(summary: CanvasSummaryOut, existing?: CanvasDocume
       name: summary.name,
       description: summary.description,
       cover: summary.coverUrl ?? existing.cover,
+      sourceProjectId: summary.sourceProjectId ?? existing.sourceProjectId ?? null,
+      sourceEpisodeNumber: summary.sourceEpisodeNumber ?? existing.sourceEpisodeNumber ?? null,
+      sourceProjectName: summary.sourceProjectName ?? existing.sourceProjectName ?? null,
       updatedAt: summary.updatedAt,
       createdAt: summary.createdAt,
       version: Math.max(existing.version, summary.version),
@@ -114,6 +121,9 @@ function mapSummaryToDocument(summary: CanvasSummaryOut, existing?: CanvasDocume
     description: summary.description,
     cover: summary.coverUrl ?? undefined,
     coverKey: null,
+    sourceProjectId: summary.sourceProjectId ?? null,
+    sourceEpisodeNumber: summary.sourceEpisodeNumber ?? null,
+    sourceProjectName: summary.sourceProjectName ?? null,
     updatedAt: summary.updatedAt,
     createdAt: summary.createdAt,
     version: summary.version,
@@ -132,6 +142,9 @@ function mapDetailToDocument(detail: CanvasDetailOut): CanvasDocument {
     description: detail.description,
     cover: detail.coverUrl ?? undefined,
     coverKey: detail.coverKey ?? null,
+    sourceProjectId: detail.sourceProjectId ?? null,
+    sourceEpisodeNumber: detail.sourceEpisodeNumber ?? null,
+    sourceProjectName: detail.sourceProjectName ?? null,
     updatedAt: detail.updatedAt,
     createdAt: detail.createdAt,
     version: detail.version,
@@ -163,6 +176,17 @@ export const useCanvasStore = defineStore('canvases', {
   actions: {
     getCanvas(id: string): CanvasDocument | undefined {
       return this.canvases.find((item) => item.id === id)
+    },
+
+    applyImportedSummary(summary: CanvasSummaryOut) {
+      const idx = this.canvases.findIndex((c) => c.id === summary.id)
+      const mapped = mapSummaryToDocument(summary)
+      if (idx >= 0) {
+        this.canvases[idx] = mapped
+      } else {
+        this.canvases.unshift(mapped)
+      }
+      this.saveStatus[summary.id] = 'saved'
     },
 
     async fetchCanvases() {
@@ -341,7 +365,11 @@ export const useCanvasStore = defineStore('canvases', {
 
     addNode(canvas: CanvasDocument, type: CanvasNodeKind, x: number, y: number, data?: CanvasNodeData) {
       const node = { ...createCanvasNode(crypto.randomUUID(), type, x, y, data), selected: true }
-      canvas.nodes = [...canvas.nodes.map((item) => (item.selected ? { ...item, selected: false } : item)), node]
+      const nextNodes = sortCanvasNodesTopologically([
+        ...canvas.nodes.map((item) => (item.selected ? { ...item, selected: false } : item)),
+        node,
+      ])
+      canvas.nodes = nextNodes
       canvas.edges = canvas.edges.map((item) => (item.selected ? { ...item, selected: false } : item))
       canvas.nodeCount = canvas.nodes.length
       canvas.updatedAt = new Date().toISOString()
@@ -397,12 +425,28 @@ export const useCanvasStore = defineStore('canvases', {
 
     replaceNodes(canvas: CanvasDocument, nodes: CanvasNode[]) {
       const keptIds = new Set(nodes.map((node) => node.id))
-      const removedNodes = canvas.nodes.filter((node) => !keptIds.has(node.id))
-      canvas.nodes = nodes
-      canvas.nodeCount = nodes.length
-      if (!removedNodes.length) return
+      const removedGroupIds = new Set(
+        canvas.nodes
+          .filter((node) => isGroupNode(node.type) && !keptIds.has(node.id))
+          .map((node) => node.id),
+      )
+      const hasOrphanedChildren = removedGroupIds.size > 0
+        && nodes.some((node) => Boolean(node.parentId && removedGroupIds.has(node.parentId)))
+      const cascadeNodes = hasOrphanedChildren
+        ? nodes.filter((node) => !(node.parentId && removedGroupIds.has(node.parentId)))
+        : nodes
+      const finalNodes = isCanvasNodesTopologicallyOrdered(cascadeNodes)
+        ? cascadeNodes
+        : sortCanvasNodesTopologically(cascadeNodes)
+      const finalIds = new Set(finalNodes.map((node) => node.id))
+      const removedCount = canvas.nodes.filter((node) => !finalIds.has(node.id)).length
+      canvas.nodes = finalNodes
+      if (canvas.nodeCount !== finalNodes.length) {
+        canvas.nodeCount = finalNodes.length
+      }
+      if (!removedCount) return
 
-      canvas.edges = canvas.edges.filter((edge) => keptIds.has(edge.source) && keptIds.has(edge.target))
+      canvas.edges = canvas.edges.filter((edge) => finalIds.has(edge.source) && finalIds.has(edge.target))
       canvas.updatedAt = new Date().toISOString()
       this.scheduleSave(canvas)
     },
@@ -415,6 +459,7 @@ export const useCanvasStore = defineStore('canvases', {
     },
 
     async collectAsset(canvasId: string, node: CanvasNode, title: string) {
+      if (isGroupNode(node.type)) return
       const userAssets = useUserAssetsStore()
       const { media, text } = node.data
       const kind = outputKind(node.type)
@@ -585,12 +630,19 @@ export const useCanvasStore = defineStore('canvases', {
                   ? res.videoKey
                   : undefined
             const modelId = typeof res.modelId === 'string' ? res.modelId : undefined
+            const rawMediaName = typeof res.mediaName === 'string' ? res.mediaName.trim() : ''
             if (url) {
               const ext = finalJob.jobType === 'canvas_video' ? 'mp4' : 'png'
+              const catalog = useModelCatalogStore()
+              const catalogModel = modelId
+                ? [...catalog.imageModels, ...catalog.videoModels].find((item) => item.id === modelId)
+                : undefined
+              const displayName = rawMediaName
+                || (catalogModel?.displayName ? `${catalogModel.displayName}.${ext}` : `generated.${ext}`)
               const media: CanvasMedia = {
                 url,
                 key,
-                name: modelId ? `${modelId}.${ext}` : `generated.${ext}`,
+                name: displayName,
                 jobId: finalJob.id,
                 modelId,
                 createdAt: finalJob.finishedAt || new Date().toISOString(),

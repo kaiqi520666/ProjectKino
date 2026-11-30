@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { Bookmark, Download, Loader2, X } from 'lucide-vue-next'
 import { DialogClose, DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle, DialogTrigger } from 'reka-ui'
-import UiButton from './UiButton.vue'
 
 withDefaults(
   defineProps<{
@@ -85,23 +84,20 @@ function handleBackdropClick(event: MouseEvent) {
           <DialogTitle class="media-preview-title" :title="title">{{ title }}</DialogTitle>
           <div class="media-preview-header-actions">
             <slot name="header-actions" />
-            <UiButton
+            <button
               v-if="canCollect"
-              variant="secondary"
-              size="md"
-              class="media-preview-library-btn"
+              type="button"
+              class="ui-icon-button media-preview-action media-preview-library-btn"
               :class="{ 'is-saved': isSavedInLibrary }"
-              :loading="togglingLibrary"
+              :disabled="togglingLibrary"
               :aria-pressed="isSavedInLibrary"
               :aria-label="isSavedInLibrary ? '已在素材库（点击移出）' : '保存到素材库'"
               :title="isSavedInLibrary ? '已在素材库（点击移出）' : '保存到素材库'"
               @click="$emit('toggleLibrary')"
             >
-              <template #leading>
-                <Bookmark :size="16" :fill="isSavedInLibrary ? 'currentColor' : 'none'" aria-hidden="true" />
-              </template>
-              <span class="media-preview-library-label">{{ isSavedInLibrary ? '已入库' : '存素材库' }}</span>
-            </UiButton>
+              <Loader2 v-if="togglingLibrary" class="media-preview-spin" :size="18" aria-hidden="true" />
+              <Bookmark v-else :size="18" :fill="isSavedInLibrary ? 'currentColor' : 'none'" aria-hidden="true" />
+            </button>
             <button
               v-if="canDownload"
               type="button"
@@ -150,19 +146,11 @@ function handleBackdropClick(event: MouseEvent) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.media-preview-header-actions .media-preview-library-btn {
-  gap: 6px;
-  padding-inline: 12px;
-  color: var(--color-text);
-  background: var(--color-elevated);
-  border-color: var(--border-control);
-}
-.media-preview-header-actions .media-preview-library-btn:is(:hover, :focus-visible):not(:disabled),
 .media-preview-action:is(:hover, :focus-visible):not(:disabled) {
   border-color: rgb(240 184 75 / 45%);
   color: var(--color-gold-soft);
 }
-.media-preview-header-actions .media-preview-library-btn.is-saved {
+.media-preview-library-btn.is-saved {
   border-color: rgb(240 184 75 / 55%);
   background: rgb(26 22 14 / 92%);
   color: var(--color-gold-soft);
@@ -181,7 +169,5 @@ function handleBackdropClick(event: MouseEvent) {
 .media-preview-footer { display: flex; justify-content: center; padding-top: 12px; }
 @media (max-width: 560px) {
   .media-preview-dialog { padding-inline: max(10px, env(safe-area-inset-left)) max(10px, env(safe-area-inset-right)); }
-  .media-preview-header-actions .media-preview-library-btn { width: 40px; padding-inline: 0; }
-  .media-preview-library-label { display: none; }
 }
 </style>

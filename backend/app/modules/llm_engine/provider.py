@@ -1,5 +1,6 @@
 import os
 
+import structlog
 from pydantic_ai import UsageLimits
 from pydantic_ai.models.openrouter import OpenRouterModel, OpenRouterModelSettings
 from pydantic_ai.providers.openrouter import OpenRouterProvider
@@ -9,6 +10,8 @@ from sqlalchemy.orm import undefer
 
 from app.core.errors import AppError
 from app.modules.catalog.models import AiModel, AiProvider
+
+logger = structlog.get_logger(__name__)
 
 DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_TEXT_MODEL_ID = "or-ds-baidu"
@@ -75,10 +78,11 @@ async def resolve_text_model(
     if row is None:
         env_key = os.getenv("OPENROUTER_API_KEY", "").strip()
         if not env_key:
+            logger.warning("llm_provider_not_configured", requested_model_id=model_id)
             raise AppError(
                 503,
                 "llm_provider_unavailable",
-                "未配置可用的 OpenRouter 文本模型，请先在管理后台启用并填写 API Key",
+                "文本生成服务暂未就绪，请稍后重试或联系客服",
             )
         fallback_upstream = (
             os.getenv("OPENROUTER_MODEL", DEFAULT_UPSTREAM_PRESET).strip()
@@ -100,10 +104,13 @@ async def resolve_text_model(
     db_key = (ai_provider.api_key or "").strip()
     key = db_key or os.getenv("OPENROUTER_API_KEY", "").strip()
     if not key:
+        logger.warning(
+            "llm_api_key_missing", provider_key=ai_provider.key, model_id=ai_model.id
+        )
         raise AppError(
             503,
             "llm_api_key_missing",
-            f"尚未配置 {ai_provider.display_name} API Key，请在管理后台「供应商与定价」中填写",
+            "文本生成服务暂未就绪，请稍后重试或联系客服",
         )
 
     base_url = (ai_provider.base_url or "").strip() or DEFAULT_OPENROUTER_BASE_URL

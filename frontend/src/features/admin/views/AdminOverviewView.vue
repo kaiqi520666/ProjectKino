@@ -4,8 +4,6 @@ import {
   Activity,
   AlertTriangle,
   ArrowDownCircle,
-  CheckCircle2,
-  Cloud,
   Coins,
   Flame,
   FolderKanban,
@@ -13,7 +11,6 @@ import {
   RefreshCw,
   UserPlus,
   Users,
-  XCircle,
 } from 'lucide-vue-next'
 import UiBadge, { type UiBadgeTone } from '@/components/ui/UiBadge.vue'
 import UiButton from '@/components/ui/UiButton.vue'
@@ -34,7 +31,6 @@ const loading = ref(false)
 const overview = ref<AdminOverview | null>(null)
 
 const topModels = computed(() => overview.value?.topModels7d ?? [])
-const providers = computed(() => overview.value?.providers ?? [])
 
 const modelUsageColumns: DataTableColumn[] = [
   { key: 'model', label: '模型' },
@@ -42,14 +38,6 @@ const modelUsageColumns: DataTableColumn[] = [
   { key: 'callCount', label: '调用次数', align: 'right' },
   { key: 'successRate', label: '成功率', align: 'right' },
   { key: 'creditsSpent', label: '消耗积分', align: 'right' },
-]
-
-const providerColumns: DataTableColumn[] = [
-  { key: 'provider', label: '供应商' },
-  { key: 'adapter', label: '适配器' },
-  { key: 'baseUrl', label: '接口地址' },
-  { key: 'apiKey', label: 'API Key' },
-  { key: 'enabled', label: '状态' },
 ]
 
 function mediaTypeLabel(type: AdminModelUsageItem['mediaType']): string {
@@ -243,54 +231,6 @@ onMounted(loadOverview)
             <span class="admin-num">{{ formatCredits(row.creditsSpent) }}</span>
           </template>
         </UiDataTable>
-      </div>
-
-      <div class="admin-health-grid">
-        <div class="admin-card">
-          <div class="admin-card-head">
-            <h3>阿里云 OSS</h3>
-            <Cloud :size="16" />
-          </div>
-          <UiBadge :tone="overview.ossConfigured ? 'success' : 'danger'">
-            <template #leading>
-              <CheckCircle2 v-if="overview.ossConfigured" :size="12" />
-              <XCircle v-else :size="12" />
-            </template>
-            {{ overview.ossConfigured ? '已配置' : '未配置' }}
-          </UiBadge>
-        </div>
-
-        <div class="admin-card">
-          <div class="admin-card-head">
-            <h3>AI 供应商连接状态</h3>
-            <span>共 {{ providers.length }} 个</span>
-          </div>
-          <UiDataTable :columns="providerColumns" :rows="providers" row-key="key">
-            <template #cell-provider="{ row }">
-              <div class="admin-inline-meta">
-                <strong>{{ row.displayName }}</strong>
-                <span class="admin-inline-sep">·</span>
-                <span class="admin-inline-sub admin-mono">{{ row.key }}</span>
-              </div>
-            </template>
-            <template #cell-adapter="{ row }">
-              <span class="admin-mono">{{ row.adapter }}</span>
-            </template>
-            <template #cell-baseUrl="{ row }">
-              <span class="admin-mono">{{ row.baseUrl || '-' }}</span>
-            </template>
-            <template #cell-apiKey="{ row }">
-              <UiBadge :tone="row.hasApiKey ? 'success' : 'danger'">
-                {{ row.hasApiKey ? '已配置' : '未配置' }}
-              </UiBadge>
-            </template>
-            <template #cell-enabled="{ row }">
-              <UiBadge :tone="row.enabled ? 'gold' : 'neutral'">
-                {{ row.enabled ? '启用中' : '已停用' }}
-              </UiBadge>
-            </template>
-          </UiDataTable>
-        </div>
       </div>
     </template>
   </section>

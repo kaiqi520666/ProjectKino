@@ -69,13 +69,29 @@ def resolve_canvas_generation_inputs(body: CanvasGenerateRequest) -> ResolvedCan
                     "unsupported_image_reference",
                     "图片生成节点仅支持连接文本或图片节点，请先断开视频/音频连线",
                 )
+            if ref.kind == "image" and not (ref.media_url or "").strip():
+                name = ref.title.strip() or "图片"
+                raise AppError(
+                    400,
+                    "upstream_media_missing",
+                    f"上游「{name}」尚未生成或上传图片，请先完成生成或断开连线",
+                )
             if ref.kind == "image" and ref.media_url:
                 image_refs.append(ref)
                 image_index_by_node[ref.node_id] = len(image_refs)
             elif ref.kind == "text":
                 text_refs.append(ref)
     elif body.kind == "video":
+        kind_labels = {"image": "图片", "video": "视频", "audio": "音频"}
         for ref in body.references:
+            if ref.kind in ("image", "video", "audio") and not (ref.media_url or "").strip():
+                label = kind_labels[ref.kind]
+                name = ref.title.strip() or label
+                raise AppError(
+                    400,
+                    "upstream_media_missing",
+                    f"上游「{name}」尚未生成或上传{label}，请先完成生成或断开连线",
+                )
             if ref.kind == "image" and ref.media_url:
                 image_refs.append(ref)
                 image_index_by_node[ref.node_id] = len(image_refs)

@@ -359,7 +359,7 @@ async def _run_script_step_job(
                     db_job.dispatch_after = retry_at
                     db_job.next_attempt_at = retry_at
                     db_job.step_label = (
-                        f"{step_desc}遇到上游波动，{delay} 秒后自动重试（第 {next_attempt}/{max_retries} 次）"
+                        f"{step_desc}服务响应较慢，{delay} 秒后自动重试（第 {next_attempt}/{max_retries} 次）"
                     )
                 await session.commit()
                 if db_job is not None:
@@ -617,7 +617,7 @@ async def _run_assets_extract_job(
                     db_job.dispatch_after = retry_at
                     db_job.next_attempt_at = retry_at
                     db_job.step_label = (
-                        f"资产识别遇到上游波动，{delay} 秒后自动重试（第 {next_attempt}/{max_retries} 次）"
+                        f"资产识别服务响应较慢，{delay} 秒后自动重试（第 {next_attempt}/{max_retries} 次）"
                     )
                 await session.commit()
                 if db_job is not None:
@@ -1162,7 +1162,7 @@ async def _run_storyboard_job(
                     db_job.dispatch_after = retry_at
                     db_job.next_attempt_at = retry_at
                     db_job.step_label = (
-                        f"{target_desc}遇到上游波动，{delay} 秒后自动重试"
+                        f"{target_desc}服务响应较慢，{delay} 秒后自动重试"
                         f"（第 {next_attempt}/{max_retries} 次）"
                     )
                 await session.commit()
@@ -1454,6 +1454,8 @@ async def run_llm_job_core(
                     node_id=job.target_id,
                     error_message=message,
                     job_id=job_id,
+                    error_code=code,
+                    job_type=job.job_type,
                 )
             db_job = await session.scalar(select(Job).where(Job.id == job_id))
             if db_job is not None:

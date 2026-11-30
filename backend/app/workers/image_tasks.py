@@ -34,6 +34,7 @@ from app.modules.jobs.service import (
 )
 from app.modules.llm_engine.keyframe_grid_gen import (
     GRID_LAYOUT_LABELS,
+    allocate_cut_cells,
     plan_keyframe_grid,
     upsert_storyboard_grid_prompt,
 )
@@ -52,6 +53,8 @@ from app.modules.storage.oss import OssStorage, load_storage
 from app.modules.studio.models import Project, ProjectAsset, StoryboardClip
 from app.modules.studio.service import (
     append_asset_image_history,
+    append_storyboard_grid_history,
+    collect_clip_grid_planning_inputs,
 )
 from app.workers.llm_limiter import (
     acquire_llm_slot,
@@ -177,47 +180,14 @@ async def _execute_asset_image_under_slot(
                     text_model, text_model_id = await resolve_text_model(read_db)
 
                 proj_settings = dict(project.settings or {})
-                visual_style = str(
-                    proj_settings.get("visualStyleLabel")
-                    or proj_settings.get("visualStyle")
-                    or "电影写实"
-                )
-                outline = project.outline if isinstance(project.outline, dict) else {}
-                world = outline.get("world") if isinstance(outline.get("world"), dict) else {}
-                world_summary = "；".join(
-                    part
-                    for part in (
-                        str(world.get("era") or "").strip(),
-                        str(world.get("baseline") or "").strip(),
-                    )
-                    if part
-                )
                 ratio_for_plan = str(payload_in.get("ratio") or proj_settings.get("ratio") or "16:9")
-                by_uuid = {str(a.id): a for a in project_assets}
-                by_code = {a.asset_code: a for a in project_assets}
-                ref_assets_payload: list[dict[str, Any]] = []
-                for pos, raw_ref in enumerate(list(db_clip.references or []), 1):
-                    if not isinstance(raw_ref, dict):
-                        continue
-                    if raw_ref.get("kind") == "storyboard_grid":
-                        continue
-                    rid = str(raw_ref.get("assetId") or "").strip()
-                    rcode = str(raw_ref.get("assetCode") or "").strip()
-                    matched = by_uuid.get(rid) or by_code.get(rcode) or by_code.get(rid)
-                    if matched is not None:
-                        ref_assets_payload.append(
-                            {
-                                "slot": pos,
-                                "kind": matched.kind,
-                                "name": matched.name,
-                                "appearance": (matched.description or matched.prompt or "")[:160],
-                            }
-                        )
-                forbidden_names = tuple(
-                    a.name.strip()
-                    for a in project_assets
-                    if a.kind == "character" and a.name and a.name.strip()
-                )
+                (
+                    visual_style,
+                    world_summary,
+                    ref_assets_payload,
+                    reference_visuals,
+                    forbidden_names,
+                ) = collect_clip_grid_planning_inputs(project, db_clip, project_assets)
                 clip_cuts = list(db_clip.cuts or [])
                 clip_blocking = str(db_clip.blocking or "")
                 clip_prompt_text = str(db_clip.prompt or "")
@@ -235,6 +205,7 @@ async def _execute_asset_image_under_slot(
                     world_summary=world_summary,
                     reference_assets=ref_assets_payload,
                     forbidden_names=forbidden_names,
+                    reference_visuals=reference_visuals,
                     usage=plan_usage,
                 )
             grid_layout = planned.grid_layout
@@ -304,6 +275,7 @@ async def _execute_asset_image_under_slot(
             model = await session.scalar(select(AiModel).where(AiModel.id == model_id))
             if model is None:
                 raise MediaProviderError("model_not_found", f"图片模型 {model_id} 不存在", rejected=True)
+            model_display_name = (model.display_name or "").strip() or model_id
             max_ref_images = int(model.capabilities.get("maxReferenceImages") or 9)
             if len(reference_urls) > max_ref_images:
                 raise MediaProviderError(
@@ -348,9 +320,10 @@ async def _execute_asset_image_under_slot(
 
         if not existing_task_id:
             submit_label = (
-                f"正在提交图生图任务（{model_id} · {tier} · {ratio} · {len(reference_urls)} 张参考图）..."
+                f"正在提交生图任务（{model_display_name} · {tier.upper()} · "
+                f"{ratio} · {len(reference_urls)} 张参考图）..."
                 if reference_urls
-                else f"正在向图片引擎提交任务（{model_id} · {tier} · {ratio}）..."
+                else f"正在提交生图任务（{model_display_name} · {tier.upper()} · {ratio}）..."
             )
             await set_progress(1, submit_label, 15)
             submit_result = await client_adapter.submit(
@@ -440,7 +413,7 @@ async def _execute_asset_image_under_slot(
         if not result.url:
             raise MediaProviderError("result_url_missing", "图片生成完成但未返回下载地址", uncertain=True)
 
-        await set_progress(3, "正在将成图转存至阿里云 OSS...", 85)
+        await set_progress(3, "正在保存成图...", 85)
         try:
             image_bytes = await downloader(result.url)
             ext, mime_type = detect_image_format(image_bytes)
@@ -501,7 +474,7 @@ async def _execute_asset_image_under_slot(
                     media={
                         "url": public_url,
                         "key": key,
-                        "name": f"{model_id}.{ext}",
+                        "name": f"{model_display_name}.{ext}",
                         "modelId": model_id,
                     },
                     job_id=job_id,
@@ -511,8 +484,60 @@ async def _execute_asset_image_under_slot(
                     select(StoryboardClip).where(StoryboardClip.id == clip_id)
                 )
                 if db_clip is not None:
-                    layout_key = grid_layout or "3x3"
+                    existing_refs = [
+                        dict(item) for item in (db_clip.references or []) if isinstance(item, dict)
+                    ]
+                    existing_grid_idx = next(
+                        (
+                            idx
+                            for idx, item in enumerate(existing_refs)
+                            if item.get("kind") == "storyboard_grid"
+                            or str(item.get("assetId") or "").startswith("grid:")
+                        ),
+                        None,
+                    )
+                    existing_grid_ref = (
+                        existing_refs[existing_grid_idx] if existing_grid_idx is not None else None
+                    )
+                    prev_plan = (
+                        dict(db_clip.grid_plan) if isinstance(db_clip.grid_plan, dict) else {}
+                    )
+                    layout_key = (
+                        grid_layout
+                        or str(prev_plan.get("gridLayout") or "").strip()
+                        or (
+                            str(existing_grid_ref.get("gridLayout") or "").strip()
+                            if existing_grid_ref
+                            else ""
+                        )
+                    )
+                    if not cell_mapping:
+                        raw_plan_map = prev_plan.get("cellMapping")
+                        if isinstance(raw_plan_map, list) and raw_plan_map:
+                            cell_mapping = list(raw_plan_map)
+                        elif existing_grid_ref and isinstance(
+                            existing_grid_ref.get("cellMapping"), list
+                        ):
+                            cell_mapping = list(existing_grid_ref["cellMapping"])
+                    if not layout_key or not cell_mapping:
+                        (_, _, fallback_layout), _, fallback_mapping = allocate_cut_cells(
+                            list(db_clip.cuts or [])
+                        )
+                        if not layout_key:
+                            layout_key = fallback_layout
+                        if not cell_mapping:
+                            cell_mapping = fallback_mapping
+
                     layout_label = GRID_LAYOUT_LABELS.get(layout_key, layout_key.replace("x", "×"))
+                    grid_history = append_storyboard_grid_history(
+                        existing_grid_ref,
+                        url=public_url,
+                        key=key,
+                        job_id=job_id,
+                        model_id=model_id,
+                        tier=tier,
+                        ratio=ratio,
+                    )
                     grid_ref_entry: dict[str, Any] = {
                         "index": 1,
                         "assetId": f"grid:{db_clip.id}",
@@ -520,21 +545,19 @@ async def _execute_asset_image_under_slot(
                         "kind": "storyboard_grid",
                         "mediaKind": "image",
                         "mediaUrl": public_url,
+                        "mediaKey": key,
+                        "prompt": prompt,
+                        "modelId": model_id,
+                        "tier": tier,
+                        "ratio": ratio,
+                        "jobId": str(job_id),
+                        "imageHistory": grid_history,
                         "gridLayout": layout_key,
                         "cellMapping": cell_mapping,
                     }
-                    existing_refs = [
-                        dict(item) for item in (db_clip.references or []) if isinstance(item, dict)
-                    ]
-                    replaced = False
-                    for idx, item in enumerate(existing_refs):
-                        if item.get("kind") == "storyboard_grid" or str(
-                            item.get("assetId") or ""
-                        ).startswith("grid:"):
-                            existing_refs[idx] = grid_ref_entry
-                            replaced = True
-                            break
-                    if not replaced:
+                    if existing_grid_idx is not None:
+                        existing_refs[existing_grid_idx] = grid_ref_entry
+                    else:
                         existing_refs.append(grid_ref_entry)
                     reindexed_refs: list[dict[str, Any]] = []
                     img_slot = 0
@@ -554,6 +577,15 @@ async def _execute_asset_image_under_slot(
                             grid_image_slot = img_slot
                         reindexed_refs.append(item)
                     db_clip.references = reindexed_refs
+                    db_clip.grid_plan = {
+                        **prev_plan,
+                        "prompt": prompt,
+                        "gridLayout": layout_key,
+                        "cellMapping": cell_mapping,
+                        "ratio": ratio,
+                        "modelId": model_id,
+                        "tier": tier,
+                    }
                     if grid_image_slot > 0:
                         db_clip.prompt = upsert_storyboard_grid_prompt(
                             db_clip.prompt or "",
@@ -600,6 +632,7 @@ async def _execute_asset_image_under_slot(
                     "imageUrl": public_url,
                     "imageKey": key,
                     "modelId": model_id,
+                    "mediaName": f"{model_display_name}.{ext}",
                     "tier": tier,
                     "ratio": ratio,
                 }
@@ -685,6 +718,8 @@ async def _execute_asset_image_under_slot(
                     node_id=canvas_node_id,
                     error_message=message,
                     job_id=job_id,
+                    error_code=code,
+                    job_type=job.job_type,
                 )
             elif asset_id is not None:
                 db_asset = await session.scalar(select(ProjectAsset).where(ProjectAsset.id == asset_id))

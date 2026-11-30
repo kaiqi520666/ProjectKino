@@ -138,23 +138,26 @@ test('remapPromptOnReferenceReorder atomically swaps same-modality slots without
   assert.equal(noop.prompt, '@[图片1] 与 @[视频1]')
 })
 
-test('removeStoryboardGridPromptBlock strips new and legacy grid header blocks cleanly', () => {
+test('removeStoryboardGridPromptBlock strips new, inline Option-A badges, and legacy grid header blocks cleanly', () => {
   const promptWithNewGrid = [
     '角色外观参考：@[图片1]',
     '场景环境参考：@[图片2]',
-    '分镜构图参考：@[图片3]（2×3 无字分镜宫格，按格1至格6依次对应：镜头1=格1–格2；镜头2=格3–格4；仅输出单画幅全屏连续画面，严禁分屏、黑边或画中画）',
+    '分镜构图参考：@[图片3]（2×3 无字分镜宫格，严格按从左到右、从上到下依次为第1格至第6格，严禁跳格或颠倒顺序；仅输出单画幅全屏连续画面，严禁分屏、黑边或画中画）',
     '',
     '视觉风格与场景基调：电影写实。@[图片2]大窗在左。',
     '',
     '分镜时间轴：',
-    '[0-5s] 中景，35mm，固定镜头。@[图片1]翻动教案。无台词。',
+    '[0-5s] 对应宫格第1–2格，中景，35mm，固定镜头。@[图片1]翻动教案。无台词。',
+    '[5-8s]（对应宫格第3格）特写，85mm。@[图片1]抬头。无台词。',
   ].join('\n')
 
   const strippedNew = removeStoryboardGridPromptBlock(promptWithNewGrid)
   assert.equal(strippedNew.changed, true)
   assert.equal(strippedNew.prompt.includes('分镜构图参考：'), false)
   assert.equal(strippedNew.prompt.includes('分镜宫格'), false)
-  assert.equal(strippedNew.prompt.includes('[0-5s] 中景'), true)
+  assert.equal(strippedNew.prompt.includes('对应宫格'), false)
+  assert.equal(strippedNew.prompt.includes('[0-5s] 中景，35mm，固定镜头。'), true)
+  assert.equal(strippedNew.prompt.includes('[5-8s] 特写，85mm。'), true)
 
   const remappedNew = remapPromptOnSlotRemove(strippedNew.prompt, 'image', 3, '分镜宫格（2×3）')
   assert.equal(remappedNew.removedCount, 0)

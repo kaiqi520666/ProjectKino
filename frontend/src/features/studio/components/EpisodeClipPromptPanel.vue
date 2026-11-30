@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { AlertCircle, Bookmark, Clock, History, Sparkles, Video, X } from 'lucide-vue-next'
+import { AlertCircle, Clock, History, Sparkles, Video, Workflow, X } from 'lucide-vue-next'
 import RichPromptInput from '@/components/business/RichPromptInput.vue'
 import type { PromptReferenceOption } from '@/components/business/prompt-references'
 import UiButton from '@/components/ui/UiButton.vue'
-import { isCollectableMediaUrl } from '@/features/assets/user-assets-helpers'
 import type { ModelCatalogItemOut } from '../api-types'
 import type { StoryboardClip } from '../studio-storyboard'
 import VideoModelPicker from './VideoModelPicker.vue'
@@ -36,8 +35,6 @@ defineProps<{
   recommendedLongVideoModel: ModelCatalogItemOut | null
   videoModels: ModelCatalogItemOut[]
   currentVideoModel: ModelCatalogItemOut | null
-  isClipInLibrary: boolean
-  isClipLibraryBusy: boolean
   isClipGenerating: boolean
   isSubmittingClip: boolean
   estimatedVideoQuote: EstimatedVideoQuote | null
@@ -54,8 +51,8 @@ const emit = defineEmits<{
   rewriteStaleClip: []
   switchToLongVideoModel: []
   commitDuration: [seconds: number]
-  toggleClipLibrary: []
   openHistory: []
+  importClipToCanvas: []
   generateVideo: []
 }>()
 </script>
@@ -164,21 +161,14 @@ const emit = defineEmits<{
 
       <div class="episode-video-controls">
         <UiButton
-          v-if="persisted && clip.videoUrl && isCollectableMediaUrl(clip.videoUrl)"
-          class="episode-bookmark-btn"
-          :class="{ 'is-saved': isClipInLibrary }"
+          v-if="persisted && clip.backendId"
           variant="outline"
           size="sm"
-          :loading="isClipLibraryBusy"
           :disabled="currentClipLocked"
-          :aria-pressed="isClipInLibrary"
-          :title="isClipInLibrary ? '已在素材库（点击取消收藏）' : '将当前片段视频加入素材库'"
-          @click="emit('toggleClipLibrary')"
+          @click="emit('importClipToCanvas')"
         >
-          <template v-if="!isClipLibraryBusy" #leading>
-            <Bookmark :size="14" :fill="isClipInLibrary ? 'currentColor' : 'none'" aria-hidden="true" />
-          </template>
-          {{ isClipInLibrary ? '已入素材库' : '加入素材库' }}
+          <template #leading><Workflow :size="14" aria-hidden="true" /></template>
+          导入片段到画布
         </UiButton>
         <UiButton
           v-if="persisted && clip.backendId && (clip.videoHistory?.length ?? 0) >= 2"
@@ -387,12 +377,6 @@ const emit = defineEmits<{
 .episode-clip-job-close:hover {
   opacity: 1;
   background: rgb(255 255 255 / 8%);
-}
-
-.episode-bookmark-btn.ui-button.is-saved {
-  border-color: rgb(240 184 75 / 42%);
-  background: var(--gold-tint);
-  color: var(--color-gold-soft);
 }
 
 @container (max-width: 640px) {

@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import XSender, { type AnyTagProps, type MentionItem } from 'x-sender'
 import 'x-sender/lib/XSender.css'
+import { ossImageUrl } from '@/lib/oss-media'
 import {
   formatPromptToken,
   hasPromptToken,
@@ -80,7 +81,7 @@ const mentions = computed<MentionItem[]>(() =>
   props.references.map((item) => ({
     id: item.tokenKey,
     name: item.label,
-    avatar: item.kind === 'image' && item.thumbnailUrl ? item.thumbnailUrl : POPUP_AVATARS[item.kind],
+    avatar: item.kind === 'image' && item.thumbnailUrl ? ossImageUrl(item.thumbnailUrl, 'thumb') : POPUP_AVATARS[item.kind],
   })),
 )
 
@@ -114,8 +115,10 @@ function buildReferenceElement(tokenKey: string, removedLabel?: string): HTMLSpa
 
   if (item.kind === 'image' && item.thumbnailUrl) {
     const img = document.createElement('img')
-    img.src = item.thumbnailUrl
+    img.src = ossImageUrl(item.thumbnailUrl, 'thumb')
     img.alt = ''
+    img.loading = 'lazy'
+    img.decoding = 'async'
     tag.append(img)
   } else {
     tag.append(createInlineIcon(item.kind))

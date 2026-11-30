@@ -243,10 +243,10 @@ function preview(media: CanvasMedia) {
             @load="onImageLoad"
             @error="fallbackImgToOriginal($event, data.media.url)"
           />
-          <VideoThumbnail v-else-if="mediaKind === 'video'" :key="data.media.url" class="canvas-node-video nodrag nopan"
+          <VideoThumbnail v-else-if="mediaKind === 'video'" :key="data.media.url" class="canvas-node-video"
             :style="mediaHeightStyle"
             :src="data.media.url" :label="'预览视频 ' + data.media.name"
-            @ratio="intrinsicRatio = $event" @click.stop="preview(data.media)" />
+            @ratio="intrinsicRatio = $event" @play="preview(data.media)" />
           <MediaPlayer v-else-if="mediaKind === 'audio'" :key="data.media.url" kind="audio" :src="data.media.url" :label="data.media.name" />
         </template>
         <div v-else-if="!canGenerate" class="canvas-node-empty canvas-upload">

@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query
-from sqlalchemy import select
+from sqlalchemy import asc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
@@ -10,6 +10,7 @@ from app.db.session import get_session
 from app.modules.auth.deps import get_current_user
 from app.modules.auth.models import User
 from app.modules.canvas.generation import resolve_canvas_generation_inputs
+from app.modules.canvas.models import Canvas
 from app.modules.canvas.schemas import (
     CanvasCreateRequest,
     CanvasDetailOut,
@@ -17,6 +18,10 @@ from app.modules.canvas.schemas import (
     CanvasJobAcceptedOut,
     CanvasListOut,
     CanvasUpdateRequest,
+    StudioCanvasImportOut,
+    StudioCanvasImportPreviewOut,
+    StudioCanvasImportRequest,
+    StudioImportTargetCanvasOut,
     UserAssetCreateRequest,
     UserAssetListOut,
     UserAssetOut,
@@ -28,11 +33,20 @@ from app.modules.canvas.service import (
     delete_user_asset,
     get_user_canvas,
     list_canvas_active_jobs,
+    list_episode_linked_canvases,
     list_user_assets,
     list_user_canvases,
+    resolve_canvas_source_project_names,
     serialize_canvas_detail,
     serialize_canvas_summary,
     update_canvas,
+)
+from app.modules.canvas.studio_import import (
+    ImportAssetSpec,
+    ImportClipSpec,
+    StudioImportSourceData,
+    build_or_merge_studio_import_graph,
+    extract_imported_clip_ids,
 )
 from app.modules.catalog.models import AiModel, AiProvider
 from app.modules.catalog.service import quote_image_price, quote_video_price
@@ -54,6 +68,8 @@ from app.modules.jobs.service import (
     create_job_with_status,
     find_job_by_idempotency_key,
 )
+from app.modules.studio.models import Episode, ProjectAsset, StoryboardClip
+from app.modules.studio.service import get_owned_project
 
 router = APIRouter(prefix="/canvases", tags=["canvases"])
 assets_router = APIRouter(prefix="/assets", tags=["assets"])
@@ -65,7 +81,20 @@ async def list_canvases(
     session: AsyncSession = Depends(get_session),
 ) -> ApiResponse[CanvasListOut]:
     canvases = await list_user_canvases(session, user_id=user.id)
-    return ApiResponse(data=CanvasListOut(items=[serialize_canvas_summary(c) for c in canvases]))
+    project_names = await resolve_canvas_source_project_names(session, canvases)
+    return ApiResponse(
+        data=CanvasListOut(
+            items=[
+                serialize_canvas_summary(
+                    c,
+                    source_project_name=(
+                        project_names.get(c.source_project_id) if c.source_project_id else None
+                    ),
+                )
+                for c in canvases
+            ]
+        )
+    )
 
 
 @router.post("", response_model=ApiResponse[CanvasDetailOut], status_code=201)
@@ -80,6 +109,230 @@ async def create_canvas_endpoint(
     return ApiResponse(data=serialize_canvas_detail(canvas, []))
 
 
+@router.get("/studio-import/preview", response_model=ApiResponse[StudioCanvasImportPreviewOut])
+async def preview_studio_import_endpoint(
+    project_id: UUID = Query(alias="projectId"),
+    episode_number: int = Query(alias="episodeNumber", ge=1),
+    clip_id: UUID | None = Query(default=None, alias="clipId"),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ApiResponse[StudioCanvasImportPreviewOut]:
+    project = await get_owned_project(session, project_id=project_id, user_id=user.id)
+    episode = await session.scalar(
+        select(Episode).where(Episode.project_id == project.id, Episode.number == episode_number)
+    )
+    if episode is None:
+        raise AppError(404, "episode_not_found", f"第 {episode_number} 集不存在")
+
+    clips = list(
+        await session.scalars(
+            select(StoryboardClip)
+            .where(StoryboardClip.episode_id == episode.id)
+            .order_by(asc(StoryboardClip.clip_index), asc(StoryboardClip.id))
+        )
+    )
+    if clip_id is not None:
+        target_clips = [c for c in clips if c.id == clip_id]
+        if not target_clips:
+            raise AppError(404, "clip_not_found", "片段不存在")
+    else:
+        target_clips = clips
+
+    linked = await list_episode_linked_canvases(
+        session,
+        user_id=user.id,
+        project_id=project.id,
+        episode_number=episode_number,
+    )
+    default_name = f"《{project.name}》· 第 {episode_number} 集"[:120]
+    ep_title = episode.title.strip() or f"第 {episode_number} 集"
+    return ApiResponse(
+        data=StudioCanvasImportPreviewOut(
+            project_id=project.id,
+            project_name=project.name,
+            episode_number=episode_number,
+            episode_title=ep_title,
+            total_clips=len(target_clips),
+            target_clip_ids=[str(c.id) for c in target_clips],
+            default_canvas_name=default_name,
+            existing_canvases=[
+                StudioImportTargetCanvasOut(
+                    id=c.id,
+                    name=c.name,
+                    node_count=c.node_count,
+                    updated_at=c.updated_at,
+                    imported_clip_ids=extract_imported_clip_ids(c.graph_data),
+                )
+                for c in linked
+            ],
+        )
+    )
+
+
+@router.post("/studio-import", response_model=ApiResponse[StudioCanvasImportOut])
+async def import_studio_to_canvas_endpoint(
+    body: StudioCanvasImportRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ApiResponse[StudioCanvasImportOut]:
+    project = await get_owned_project(session, project_id=body.project_id, user_id=user.id)
+    episode = await session.scalar(
+        select(Episode).where(
+            Episode.project_id == project.id, Episode.number == body.episode_number
+        )
+    )
+    if episode is None:
+        raise AppError(404, "episode_not_found", f"第 {body.episode_number} 集不存在")
+
+    clips = list(
+        await session.scalars(
+            select(StoryboardClip)
+            .where(StoryboardClip.episode_id == episode.id)
+            .order_by(asc(StoryboardClip.clip_index), asc(StoryboardClip.id))
+        )
+    )
+    if body.scope == "clip":
+        if body.clip_id is None:
+            raise AppError(400, "clip_id_required", "单片段导入必须指定片段 ID")
+        target_clips = [c for c in clips if c.id == body.clip_id]
+        if not target_clips:
+            raise AppError(404, "clip_not_found", "片段不存在")
+    else:
+        if not clips:
+            raise AppError(400, "episode_clips_empty", "当前分集暂无分镜片段可导入")
+        target_clips = clips
+
+    asset_rows = list(
+        await session.scalars(
+            select(ProjectAsset).where(ProjectAsset.project_id == project.id)
+        )
+    )
+    settings_dict = dict(project.settings or {})
+
+    source_data = StudioImportSourceData(
+        project_id=str(project.id),
+        project_name=project.name,
+        project_ratio=str(settings_dict.get("ratio") or "9:16"),
+        default_image_model_id=(
+            str(settings_dict.get("imageModelId")).strip()
+            if settings_dict.get("imageModelId")
+            else None
+        ),
+        default_image_tier=(
+            str(settings_dict.get("imageTier")).strip()
+            if settings_dict.get("imageTier")
+            else None
+        ),
+        default_video_model_id=(
+            str(settings_dict.get("videoModelId")).strip()
+            if settings_dict.get("videoModelId")
+            else None
+        ),
+        episode_number=body.episode_number,
+        assets_by_id={
+            str(a.id): ImportAssetSpec(
+                id=str(a.id),
+                kind=a.kind,
+                name=a.name,
+                prompt=a.prompt,
+                variant_label=a.variant_label or "",
+                parent_asset_id=str(a.parent_asset_id) if a.parent_asset_id else None,
+                image_url=a.image_url,
+                image_key=a.image_key,
+                image_model_id=a.image_model_id,
+                image_tier=a.image_tier,
+                image_history=list(a.image_history or []),
+            )
+            for a in asset_rows
+        },
+        clips=[
+            ImportClipSpec(
+                id=str(c.id),
+                clip_index=c.clip_index,
+                duration_seconds=c.duration_seconds,
+                prompt=c.prompt,
+                references=list(c.references or []),
+                video_url=c.video_url,
+                video_key=c.video_key,
+                video_model_id=c.video_model_id,
+                video_history=list(c.video_history or []),
+            )
+            for c in target_clips
+        ],
+    )
+
+    created_canvas = False
+    canvas: Canvas | None = None
+    if body.target_mode == "existing":
+        if body.target_canvas_id is not None:
+            canvas = await get_user_canvas(
+                session, canvas_id=body.target_canvas_id, user_id=user.id, for_update=True
+            )
+        else:
+            linked = await list_episode_linked_canvases(
+                session,
+                user_id=user.id,
+                project_id=project.id,
+                episode_number=body.episode_number,
+            )
+            if linked:
+                canvas = await get_user_canvas(
+                    session, canvas_id=linked[0].id, user_id=user.id, for_update=True
+                )
+
+    if canvas is None:
+        created_canvas = True
+        canvas_name = (
+            (body.canvas_name or "").strip() or f"《{project.name}》· 第 {body.episode_number} 集"
+        )[:120]
+        canvas = Canvas(
+            user_id=user.id,
+            name=canvas_name,
+            description=f"来自短剧《{project.name}》第 {body.episode_number} 集分镜",
+            source_project_id=project.id,
+            source_episode_number=body.episode_number,
+            status="active",
+            schema_version=1,
+            version=1,
+            node_count=0,
+            graph_data={"nodes": [], "edges": []},
+        )
+        session.add(canvas)
+        await session.flush()
+
+    existing_clip_action = "skip" if body.scope == "episode" else body.existing_clip_action
+    plan = build_or_merge_studio_import_graph(
+        existing_graph=canvas.graph_data,
+        source=source_data,
+        existing_clip_action=existing_clip_action,
+    )
+    canvas.graph_data = plan.graph_data
+    canvas.node_count = plan.node_count
+    if not created_canvas:
+        canvas.version += 1
+        if canvas.source_project_id is None:
+            canvas.source_project_id = project.id
+        if canvas.source_episode_number is None:
+            canvas.source_episode_number = body.episode_number
+    if not canvas.cover_url and plan.suggested_cover_url:
+        canvas.cover_url = plan.suggested_cover_url
+        canvas.cover_key = plan.suggested_cover_key
+
+    await session.commit()
+    await session.refresh(canvas)
+    return ApiResponse(
+        data=StudioCanvasImportOut(
+            canvas=serialize_canvas_summary(canvas, source_project_name=project.name),
+            created_canvas=created_canvas,
+            added_clips=plan.added_clips,
+            updated_clips=plan.updated_clips,
+            skipped_clips=plan.skipped_clips,
+            added_assets=plan.added_assets,
+            merged_asset_histories=plan.merged_asset_histories,
+        )
+    )
+
+
 @router.get("/{canvas_id}", response_model=ApiResponse[CanvasDetailOut])
 async def get_canvas_endpoint(
     canvas_id: UUID,
@@ -88,7 +341,16 @@ async def get_canvas_endpoint(
 ) -> ApiResponse[CanvasDetailOut]:
     canvas = await get_user_canvas(session, canvas_id=canvas_id, user_id=user.id)
     active_jobs = await list_canvas_active_jobs(session, canvas_id=canvas.id, user_id=user.id)
-    return ApiResponse(data=serialize_canvas_detail(canvas, active_jobs))
+    project_names = await resolve_canvas_source_project_names(session, [canvas])
+    return ApiResponse(
+        data=serialize_canvas_detail(
+            canvas,
+            active_jobs,
+            source_project_name=(
+                project_names.get(canvas.source_project_id) if canvas.source_project_id else None
+            ),
+        )
+    )
 
 
 @router.patch("/{canvas_id}", response_model=ApiResponse[CanvasDetailOut])
@@ -102,7 +364,16 @@ async def update_canvas_endpoint(
     await session.commit()
     await session.refresh(canvas)
     active_jobs = await list_canvas_active_jobs(session, canvas_id=canvas.id, user_id=user.id)
-    return ApiResponse(data=serialize_canvas_detail(canvas, active_jobs))
+    project_names = await resolve_canvas_source_project_names(session, [canvas])
+    return ApiResponse(
+        data=serialize_canvas_detail(
+            canvas,
+            active_jobs,
+            source_project_name=(
+                project_names.get(canvas.source_project_id) if canvas.source_project_id else None
+            ),
+        )
+    )
 
 
 @router.delete("/{canvas_id}", response_model=ApiResponse[dict])

@@ -1,16 +1,15 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import {
   ArrowLeft,
-  Bookmark,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Download,
   Film,
   Play,
   Sparkles,
   Video,
+  Workflow,
 } from 'lucide-vue-next'
 import {
   DropdownMenuContent,
@@ -21,8 +20,6 @@ import {
 } from 'reka-ui'
 import UiButton from '@/components/ui/UiButton.vue'
 import VideoPreview from '@/components/ui/VideoPreview.vue'
-import { isCollectableMediaUrl } from '@/features/assets/user-assets-helpers'
-import { downloadMediaUrl } from '@/lib/media-download'
 import type { StudioEpisode } from '../studio-project'
 
 export interface EpisodeNavItem {
@@ -44,8 +41,6 @@ const props = defineProps<{
   clipCount: number
   readyCount: number
   missingVideoCount: number
-  isComposedInLibrary: boolean
-  togglingComposedLibrary: boolean
   episodeActionsLocked: boolean
   isSplitOrRegenRunning: boolean
   isComposeRunning: boolean
@@ -58,9 +53,9 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   switchEpisode: [episodeNumber: number]
-  toggleComposedLibrary: []
   openBatchDialog: []
   openRegenDialog: []
+  openCanvasImport: []
   composeEpisode: []
 }>()
 
@@ -75,19 +70,6 @@ const nextTooltip = computed(() => {
   const item = props.episodeNavItems.find((ep) => ep.number === props.nextEpisodeNumber)
   return item?.title ? `下一集：第 ${item.number} 集 · ${item.title} (Alt+→)` : `下一集：第 ${props.nextEpisodeNumber} 集 (Alt+→)`
 })
-
-const downloadingComposed = ref(false)
-
-async function handleDownloadComposed() {
-  const url = props.episode?.composedVideoUrl
-  if (!url || !props.episode || downloadingComposed.value) return
-  downloadingComposed.value = true
-  try {
-    await downloadMediaUrl(url, `${props.projectName}-第${props.episode.number}集.mp4`)
-  } finally {
-    downloadingComposed.value = false
-  }
-}
 </script>
 
 <template>
@@ -186,31 +168,6 @@ async function handleDownloadComposed() {
             </UiButton>
           </template>
         </VideoPreview>
-        <UiButton
-          variant="outline"
-          size="sm"
-          :loading="downloadingComposed"
-          @click="handleDownloadComposed"
-        >
-          <template v-if="!downloadingComposed" #leading><Download :size="14" aria-hidden="true" /></template>
-          下载成片
-        </UiButton>
-        <UiButton
-          v-if="persisted && isCollectableMediaUrl(episode.composedVideoUrl)"
-          class="episode-bookmark-btn"
-          :class="{ 'is-saved': isComposedInLibrary }"
-          variant="outline"
-          size="sm"
-          :loading="togglingComposedLibrary"
-          :aria-pressed="isComposedInLibrary"
-          :title="isComposedInLibrary ? '已在素材库（点击取消收藏）' : '将成片加入素材库'"
-          @click="emit('toggleComposedLibrary')"
-        >
-          <template v-if="!togglingComposedLibrary" #leading>
-            <Bookmark :size="14" :fill="isComposedInLibrary ? 'currentColor' : 'none'" aria-hidden="true" />
-          </template>
-          {{ isComposedInLibrary ? '已入素材库' : '加入素材库' }}
-        </UiButton>
       </template>
       <UiButton
         v-if="hasStoryboard && clipCount && persisted"
@@ -221,6 +178,16 @@ async function handleDownloadComposed() {
       >
         <template #leading><Video :size="14" aria-hidden="true" /></template>
         {{ missingVideoCount > 0 ? `批量生视频 (${missingVideoCount})` : '批量重新生成' }}
+      </UiButton>
+      <UiButton
+        v-if="hasStoryboard && clipCount && persisted"
+        variant="outline"
+        size="sm"
+        :disabled="episodeActionsLocked"
+        @click="emit('openCanvasImport')"
+      >
+        <template #leading><Workflow :size="14" aria-hidden="true" /></template>
+        导入本集到画布
       </UiButton>
       <UiButton
         v-if="hasStoryboard"
@@ -252,7 +219,11 @@ async function handleDownloadComposed() {
 .episode-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+}
+
+.episode-actions {
+  flex-wrap: wrap;
 }
 
 .episode-toolbar {
@@ -399,12 +370,6 @@ async function handleDownloadComposed() {
   flex: 0 0 var(--control-height-sm);
   width: var(--control-height-sm);
   padding: 0;
-}
-
-.episode-bookmark-btn.ui-button.is-saved {
-  border-color: rgb(240 184 75 / 42%);
-  background: var(--gold-tint);
-  color: var(--color-gold-soft);
 }
 
 :global(.episode-switcher-menu) {

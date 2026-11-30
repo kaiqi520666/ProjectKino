@@ -121,7 +121,7 @@ async def run_episode_compose_job_core(
                 ffprobe_path=getattr(settings, "ffprobe_path", "ffprobe"),
             )
 
-            await set_progress(3, "正在上传合成本集视频至阿里云 OSS...", 85)
+            await set_progress(3, "正在保存合成本集视频...", 85)
             key = storage.make_key(job.user_id, f"episodes/{episode_id}", f"{job.id}.mp4")
             await asyncio.to_thread(storage.put_file, key, str(output_path), "video/mp4")
             public_url = storage.public_url(key)

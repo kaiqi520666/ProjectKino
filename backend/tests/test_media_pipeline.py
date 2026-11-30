@@ -1076,7 +1076,8 @@ def test_studio_media_history_dedupe_cap_and_serialization():
     out = serialize_asset_out(asset, failed_job)
     assert len(out.image_history) == MAX_STUDIO_MEDIA_HISTORY
     assert out.last_job_status == "review"
-    assert out.last_job_error == "[HTTP 503] 上游超时待核对"
+    assert failed_job.error_message == "[HTTP 503] 上游超时待核对"
+    assert out.last_job_error == "图片生成超时，系统核对结果后将自动结算或退回积分"
 
     clip = StoryboardClip(
         id=uuid4(),

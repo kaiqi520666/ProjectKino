@@ -2,7 +2,13 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from pydantic import model_validator
+
 from app.core.schemas import CamelModel
+from app.modules.jobs.error_sanitizer import (
+    sanitize_user_job_error,
+    sanitize_user_result_payload,
+)
 
 
 class JobOut(CamelModel):
@@ -24,6 +30,14 @@ class JobOut(CamelModel):
     created_at: datetime
     started_at: datetime | None = None
     finished_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def _sanitize_for_user(self) -> "JobOut":
+        self.error_message = sanitize_user_job_error(
+            self.error_code, self.error_message, job_type=self.job_type
+        )
+        self.result_payload = sanitize_user_result_payload(self.result_payload)
+        return self
 
 
 class JobListOut(CamelModel):

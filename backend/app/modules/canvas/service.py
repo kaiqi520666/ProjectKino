@@ -17,19 +17,26 @@ from app.modules.canvas.schemas import (
     CanvasViewportPayload,
     UserAssetCreateRequest,
 )
+from app.modules.jobs.error_sanitizer import sanitize_user_job_error
 from app.modules.jobs.models import Job
 from app.modules.jobs.schemas import JobOut
 from app.modules.jobs.service import ACTIVE_JOB_STATUSES
+from app.modules.studio.models import Project
 
 MAX_NODE_HISTORY = 20
 
 
-def serialize_canvas_summary(canvas: Canvas) -> CanvasSummaryOut:
+def serialize_canvas_summary(
+    canvas: Canvas, *, source_project_name: str | None = None
+) -> CanvasSummaryOut:
     return CanvasSummaryOut(
         id=canvas.id,
         name=canvas.name,
         description=canvas.description,
         cover_url=canvas.cover_url,
+        source_project_id=canvas.source_project_id,
+        source_episode_number=canvas.source_episode_number,
+        source_project_name=source_project_name,
         status=canvas.status,
         version=canvas.version,
         node_count=canvas.node_count,
@@ -38,7 +45,9 @@ def serialize_canvas_summary(canvas: Canvas) -> CanvasSummaryOut:
     )
 
 
-def serialize_canvas_detail(canvas: Canvas, active_jobs: list[Job]) -> CanvasDetailOut:
+def serialize_canvas_detail(
+    canvas: Canvas, active_jobs: list[Job], *, source_project_name: str | None = None
+) -> CanvasDetailOut:
     graph = CanvasGraphPayload.model_validate(canvas.graph_data or {"nodes": [], "edges": []})
     viewport = CanvasViewportPayload.model_validate(canvas.viewport) if canvas.viewport else None
     return CanvasDetailOut(
@@ -47,6 +56,9 @@ def serialize_canvas_detail(canvas: Canvas, active_jobs: list[Job]) -> CanvasDet
         description=canvas.description,
         cover_key=canvas.cover_key,
         cover_url=canvas.cover_url,
+        source_project_id=canvas.source_project_id,
+        source_episode_number=canvas.source_episode_number,
+        source_project_name=source_project_name,
         status=canvas.status,
         schema_version=canvas.schema_version,
         version=canvas.version,
@@ -59,11 +71,40 @@ def serialize_canvas_detail(canvas: Canvas, active_jobs: list[Job]) -> CanvasDet
     )
 
 
+async def resolve_canvas_source_project_names(
+    session: AsyncSession, canvases: list[Canvas]
+) -> dict[UUID, str]:
+    project_ids = {c.source_project_id for c in canvases if c.source_project_id is not None}
+    if not project_ids:
+        return {}
+    rows = (
+        await session.execute(select(Project.id, Project.name).where(Project.id.in_(project_ids)))
+    ).all()
+    return {pid: name for pid, name in rows}
+
+
 async def list_user_canvases(session: AsyncSession, *, user_id: int) -> list[Canvas]:
     return list(
         await session.scalars(
             select(Canvas)
             .where(Canvas.user_id == user_id, Canvas.status == "active")
+            .order_by(desc(Canvas.updated_at), desc(Canvas.id))
+        )
+    )
+
+
+async def list_episode_linked_canvases(
+    session: AsyncSession, *, user_id: int, project_id: UUID, episode_number: int
+) -> list[Canvas]:
+    return list(
+        await session.scalars(
+            select(Canvas)
+            .where(
+                Canvas.user_id == user_id,
+                Canvas.status == "active",
+                Canvas.source_project_id == project_id,
+                Canvas.source_episode_number == episode_number,
+            )
             .order_by(desc(Canvas.updated_at), desc(Canvas.id))
         )
     )
@@ -258,6 +299,8 @@ async def patch_canvas_node_error(
     node_id: str,
     error_message: str,
     job_id: UUID,
+    error_code: str | None = None,
+    job_type: str | None = None,
 ) -> bool:
     canvas = await session.scalar(select(Canvas).where(Canvas.id == canvas_id).with_for_update())
     if canvas is None:
@@ -277,8 +320,12 @@ async def patch_canvas_node_error(
         data = {}
         target["data"] = data
 
+    safe_message = (
+        sanitize_user_job_error(error_code, error_message, job_type=job_type)
+        or "生成失败，请稍后重试"
+    )
     data["lastJobId"] = str(job_id)
-    data["lastError"] = error_message[:500]
+    data["lastError"] = safe_message[:500]
     canvas.graph_data = graph
     canvas.version += 1
     await session.flush()

@@ -320,6 +320,15 @@ export interface StoryboardGridCellMappingItem {
   cells: number[]
 }
 
+export interface StoryboardGridPlanOut {
+  prompt: string
+  gridLayout: string
+  cellMapping: StoryboardGridCellMappingItem[]
+  ratio?: string
+  modelId?: string
+  tier?: 'web' | '1k' | '2k' | '4k'
+}
+
 export interface PersistedClipReference {
   index: number
   assetId: string
@@ -329,6 +338,12 @@ export interface PersistedClipReference {
   mediaKind?: ClipReferenceMediaKind
   mediaUrl?: string
   syncedImageUrl?: string
+  prompt?: string
+  modelId?: string
+  tier?: 'web' | '1k' | '2k' | '4k'
+  ratio?: string
+  jobId?: string
+  imageHistory?: MediaHistoryItemOut[]
   gridLayout?: string
   cellMapping?: StoryboardGridCellMappingItem[]
 }
@@ -341,6 +356,7 @@ export interface PersistedClipOut {
   prompt: string
   promptCustomized: boolean
   references: PersistedClipReference[]
+  gridPlan?: StoryboardGridPlanOut | null
   beats?: [number, number] | null
   blocking?: string | null
   cuts?: BackendCut[] | null

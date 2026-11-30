@@ -150,6 +150,7 @@ class StoryboardClip(TimestampMixin, Base):
     references: Mapped[list[dict[str, Any]]] = mapped_column(
         JSONB, nullable=False, server_default=text("'[]'::jsonb")
     )
+    grid_plan: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     beats: Mapped[list[int] | None] = mapped_column(JSONB)
     blocking: Mapped[str | None] = mapped_column(Text)
     cuts: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)

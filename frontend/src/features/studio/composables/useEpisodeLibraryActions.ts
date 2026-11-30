@@ -3,14 +3,13 @@ import { formatBatchCollectSummary, isCollectableMediaUrl } from '@/features/ass
 import { useUserAssetsStore } from '@/features/assets/user-assets-store'
 import { useUiStore } from '@/stores/ui'
 import { apiErrorMessage } from '@/lib/api-error'
-import type { StudioEpisode, StudioProject } from '../studio-project'
+import type { StudioProject } from '../studio-project'
 import type { StoryboardClip } from '../studio-storyboard'
 
 interface UseEpisodeLibraryActionsOptions {
   project: ComputedRef<StudioProject>
   projectName: ComputedRef<string>
   episodeNumber: ComputedRef<number>
-  episode: ComputedRef<StudioEpisode | null>
   clips: ComputedRef<StoryboardClip[]>
   checkedSet: ComputedRef<Set<string>>
 }
@@ -19,8 +18,6 @@ export function useEpisodeLibraryActions(options: UseEpisodeLibraryActionsOption
   const userAssets = useUserAssetsStore()
   const ui = useUiStore()
 
-  const togglingClipLibraryKey = ref<string | null>(null)
-  const togglingComposedLibrary = ref(false)
   const batchCollectingClips = ref(false)
 
   onMounted(() => {
@@ -40,82 +37,6 @@ export function useEpisodeLibraryActions(options: UseEpisodeLibraryActionsOption
 
   function clipVideoTitle(item: StoryboardClip): string {
     return `${options.projectName.value} · 第${options.episodeNumber.value}集 片段${item.id}`
-  }
-
-  function isClipInLibrary(item?: StoryboardClip): boolean {
-    return Boolean(item && isCollectableMediaUrl(item.videoUrl) && userAssets.isSaved('video', item.videoUrl))
-  }
-
-  function isClipLibraryBusy(item: StoryboardClip): boolean {
-    return togglingClipLibraryKey.value === (item.backendId || String(item.id))
-  }
-
-  async function toggleClipLibrary(item?: StoryboardClip) {
-    if (!options.project.value.persisted || !item || !isCollectableMediaUrl(item.videoUrl)) return
-    const lockKey = item.backendId || String(item.id)
-    if (togglingClipLibraryKey.value === lockKey) return
-    togglingClipLibraryKey.value = lockKey
-    const videoTitle = clipVideoTitle(item)
-    try {
-      const result = await userAssets.toggleMediaAsset({
-        kind: 'video',
-        title: videoTitle,
-        mediaUrl: item.videoUrl,
-        mediaKey: null,
-        mediaName: `${videoTitle}.mp4`,
-        sourceType: 'studio',
-        sourceId: item.backendId ?? null,
-      })
-      ui.notify(
-        result.saved ? `已加入「${videoTitle}」到素材库` : `已从素材库移除「${videoTitle}」`,
-        result.saved ? 'success' : 'info',
-      )
-    } catch (error) {
-      ui.notify(apiErrorMessage(error), 'error')
-    } finally {
-      if (togglingClipLibraryKey.value === lockKey) togglingClipLibraryKey.value = null
-    }
-  }
-
-  const isComposedInLibrary = computed(() =>
-    Boolean(
-      options.episode.value
-      && isCollectableMediaUrl(options.episode.value.composedVideoUrl)
-      && userAssets.isSaved('video', options.episode.value.composedVideoUrl),
-    ),
-  )
-
-  async function toggleComposedLibrary() {
-    const ep = options.episode.value
-    if (
-      !options.project.value.persisted
-      || !ep
-      || !isCollectableMediaUrl(ep.composedVideoUrl)
-      || togglingComposedLibrary.value
-    ) {
-      return
-    }
-    togglingComposedLibrary.value = true
-    const videoTitle = `${options.projectName.value} · 第${ep.number}集成片`
-    try {
-      const result = await userAssets.toggleMediaAsset({
-        kind: 'video',
-        title: videoTitle,
-        mediaUrl: ep.composedVideoUrl,
-        mediaKey: null,
-        mediaName: `${options.projectName.value}-第${ep.number}集.mp4`,
-        sourceType: 'studio',
-        sourceId: options.project.value.id,
-      })
-      ui.notify(
-        result.saved ? `已加入「${videoTitle}」到素材库` : `已从素材库移除「${videoTitle}」`,
-        result.saved ? 'success' : 'info',
-      )
-    } catch (error) {
-      ui.notify(apiErrorMessage(error), 'error')
-    } finally {
-      togglingComposedLibrary.value = false
-    }
   }
 
   async function collectSelectedClips() {
@@ -148,14 +69,8 @@ export function useEpisodeLibraryActions(options: UseEpisodeLibraryActionsOption
   }
 
   return {
-    togglingComposedLibrary,
     batchCollectingClips,
     checkedCollectableClips,
-    isClipInLibrary,
-    isClipLibraryBusy,
-    toggleClipLibrary,
-    isComposedInLibrary,
-    toggleComposedLibrary,
     collectSelectedClips,
   }
 }

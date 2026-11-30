@@ -118,7 +118,7 @@ async def sweep_stale_jobs_once(
             job.lease_until = None
             if job.job_type in _MEDIA_JOB_TYPES and (job.provider_task_id or "").strip():
                 job.status = "queued"
-                job.step_label = "后台进程已恢复，正在续查供应商进度..."
+                job.step_label = "任务已恢复，正在同步生成进度..."
                 job.next_attempt_at = current + timedelta(seconds=queued_stale_seconds)
                 to_dispatch.append((job.job_type, str(job.id)))
                 to_publish.append(job)
@@ -155,6 +155,8 @@ async def sweep_stale_jobs_once(
                         node_id=job.target_id,
                         error_message=job.error_message,
                         job_id=job.id,
+                        error_code=job.error_code,
+                        job_type=job.job_type,
                     )
                 to_publish.append(job)
                 counts["reviewed"] += 1
@@ -200,6 +202,8 @@ async def sweep_stale_jobs_once(
                         node_id=job.target_id,
                         error_message=job.error_message,
                         job_id=job.id,
+                        error_code=job.error_code,
+                        job_type=job.job_type,
                     )
                 to_publish.append(job)
                 counts["failed"] += 1

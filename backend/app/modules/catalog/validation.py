@@ -1,3 +1,4 @@
+import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
@@ -5,6 +6,8 @@ from sqlalchemy.orm import undefer
 from app.core.errors import AppError
 from app.modules.catalog.models import AiModel, AiProvider
 from app.modules.storage.oss import load_storage
+
+logger = structlog.get_logger(__name__)
 
 
 async def validate_image_model_and_infra(
@@ -40,10 +43,13 @@ async def validate_image_model_and_infra(
         .where(AiProvider.id == model.provider_id, AiProvider.enabled.is_(True))
     )
     if provider is None or not provider.api_key.strip():
+        logger.warning(
+            "image_provider_not_configured", model_id=model_id, provider_id=model.provider_id
+        )
         raise AppError(
             503,
             "provider_not_configured",
-            "尚未配置沧元图片供应商 API Key，请先配置或从 Moonflow 导入",
+            "图片生成服务暂未就绪，请稍后重试或联系客服",
         )
 
     # 预先校验阿里云 OSS 已配置，避免生图成功扣费后无法转存。
@@ -71,7 +77,7 @@ async def validate_video_model_and_infra(
         raise AppError(
             400,
             "video_model_upstream_offline",
-            f"视频模型 {model.display_name} 当前上游已下架，请切换其他可用模型",
+            f"模型 {model.display_name} 当前暂不可用，请切换其他模型",
         )
 
     caps = model.capabilities or {}
@@ -107,10 +113,13 @@ async def validate_video_model_and_infra(
         .where(AiProvider.id == model.provider_id, AiProvider.enabled.is_(True))
     )
     if provider is None or not provider.api_key.strip():
+        logger.warning(
+            "video_provider_not_configured", model_id=model_id, provider_id=model.provider_id
+        )
         raise AppError(
             503,
             "provider_not_configured",
-            "尚未配置 CC 视频供应商 API Key，请先配置或从 Moonflow 导入",
+            "视频生成服务暂未就绪，请稍后重试或联系客服",
         )
 
     await load_storage(session)

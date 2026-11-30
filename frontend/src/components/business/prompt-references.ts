@@ -19,12 +19,14 @@ const REMOVED_TOKEN_RE = /^@\[已移除:([^\]]+)\]$/
 const LEGACY_CANVAS_REF_RE = /\{\{ref:([\w-]+)\}\}/g
 const GRID_HEADER_LINE_RE = /^(?:分镜构图参考[：:]\s*@\[图片\d+\]|@\[图片\d+\]\s*=\s*分镜宫格)[^\n]*\n?/gm
 const GRID_DRIVE_BLOCK_RE = /\n*【分镜宫格驱动】\n[\s\S]*?(?=\n\n(?:【|视觉风格与场景基调|角色音色|分镜时间轴)|$)/g
+const GRID_INLINE_TIMELINE_BADGE_RE = /^(\[\d+(?:\.\d+)?-\d+(?:\.\d+)?s\])[ \t]*(?:（对应宫格第\d+(?:[–-]\d+)?格）|对应宫格第\d+(?:[–-]\d+)?格[，,])[ \t]*/gm
 
 export function removeStoryboardGridPromptBlock(prompt: string): { prompt: string; changed: boolean } {
   if (!prompt) return { prompt: '', changed: false }
   const next = prompt
     .replace(GRID_HEADER_LINE_RE, '')
     .replace(GRID_DRIVE_BLOCK_RE, '')
+    .replace(GRID_INLINE_TIMELINE_BADGE_RE, '$1 ')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
   return { prompt: next, changed: next !== prompt }
