@@ -39,8 +39,11 @@ from app.modules.llm_engine.keyframe_grid_gen import (
     upsert_storyboard_grid_prompt,
 )
 from app.modules.llm_engine.provider import resolve_text_model
-from app.modules.llm_engine.scene_views_gen import plan_scene_views
-from app.modules.llm_engine.schema import World
+from app.modules.llm_engine.scene_views_gen import (
+    DEFAULT_SCENE_VIEWS_MODEL_ID,
+    DEFAULT_SCENE_VIEWS_TIER,
+    build_scene_views_2x2_prompt,
+)
 from app.modules.media.scene_view_cropper import (
     crop_2x2_scene_views,
     detect_image_aspect_ratio,
@@ -56,12 +59,11 @@ from app.modules.storage.media import (
     format_exception_detail,
 )
 from app.modules.storage.oss import OssStorage, load_storage
-from app.modules.studio.models import Episode, Project, ProjectAsset, StoryboardClip
+from app.modules.studio.models import Project, ProjectAsset, StoryboardClip
 from app.modules.studio.service import (
     append_asset_image_history,
     append_storyboard_grid_history,
     collect_clip_grid_planning_inputs,
-    collect_scene_clues,
 )
 from app.workers.llm_limiter import (
     acquire_llm_slot,
@@ -262,7 +264,7 @@ async def _execute_asset_image_under_slot(
                 await write_db.commit()
 
         if is_scene_views and not existing_task_id and not str(payload_in.get("prompt") or "").strip():
-            await set_progress(1, "正在分析场景主图空间方位...", 8)
+            await set_progress(1, "正在准备场景四视角任务...", 8)
             async with sessions() as read_db:
                 db_asset = await read_db.scalar(
                     select(ProjectAsset).where(ProjectAsset.id == asset_id)
@@ -272,43 +274,17 @@ async def _execute_asset_image_under_slot(
                 project = await read_db.scalar(select(Project).where(Project.id == db_asset.project_id))
                 if project is None:
                     raise MediaProviderError("project_not_found", "关联项目不存在", rejected=True)
-                episodes = list(
-                    await read_db.scalars(
-                        select(Episode)
-                        .where(Episode.project_id == project.id)
-                        .order_by(Episode.number)
-                    )
-                )
-                char_names = list(
-                    await read_db.scalars(
-                        select(ProjectAsset.name).where(
-                            ProjectAsset.project_id == project.id,
-                            ProjectAsset.kind == "character",
-                        )
-                    )
-                )
                 img_model_row = await read_db.scalar(
-                    select(AiModel).where(AiModel.id == str(payload_in.get("modelId") or "gpt-image-2"))
+                    select(AiModel).where(
+                        AiModel.id == str(payload_in.get("modelId") or DEFAULT_SCENE_VIEWS_MODEL_ID)
+                    )
                 )
                 supported_ratios = (
                     list((img_model_row.capabilities or {}).get("ratios") or [])
                     if img_model_row
                     else []
                 )
-                if grid_planner_model_override is not None:
-                    text_model, text_model_id = grid_planner_model_override
-                else:
-                    text_model, text_model_id = await resolve_text_model(read_db)
-
                 proj_settings = dict(project.settings or {})
-                visual_style = str(
-                    proj_settings.get("visualStyleLabel")
-                    or proj_settings.get("visualStyle")
-                    or "电影写实"
-                )
-                outline = project.outline if isinstance(project.outline, dict) else {}
-                raw_world = outline.get("world") if isinstance(outline.get("world"), dict) else None
-                world_obj = World.model_validate(raw_world) if raw_world else None
                 source_image_url = str(
                     payload_in.get("sourceImageUrl") or db_asset.image_url or ""
                 ).strip()
@@ -317,10 +293,6 @@ async def _execute_asset_image_under_slot(
                         "scene_main_image_required", "场景主图缺失，无法生成多视角", rejected=True
                     )
                 fallback_ratio = str(payload_in.get("ratio") or proj_settings.get("ratio") or "16:9")
-                scene_name = db_asset.name
-                scene_desc = db_asset.description or db_asset.name
-                scene_prompt = db_asset.prompt or db_asset.name
-                scene_clues = collect_scene_clues(episodes, db_asset.asset_code)
 
             detected_ratio = fallback_ratio
             try:
@@ -334,24 +306,9 @@ async def _execute_asset_image_under_slot(
             except Exception:
                 logger.warning("scene_views_ratio_detect_fallback", job_id=str(job_id))
 
-            plan_usage = RunUsage()
-            async with acquire_llm_slot(redis, settings, text_model_id):
-                sv_plan = await plan_scene_views(
-                    text_model,
-                    scene_name=scene_name,
-                    scene_description=scene_desc,
-                    scene_prompt=scene_prompt,
-                    main_image_url=source_image_url,
-                    ratio=detected_ratio,
-                    visual_style=visual_style,
-                    world=world_obj,
-                    clues=scene_clues,
-                    forbidden_names=char_names,
-                    usage=plan_usage,
-                )
             payload_in = {
                 **payload_in,
-                "prompt": sv_plan.sheetPrompt,
+                "prompt": build_scene_views_2x2_prompt(),
                 "ratio": detected_ratio,
                 "sourceImageUrl": source_image_url,
                 "referenceUrls": [source_image_url],
@@ -360,25 +317,6 @@ async def _execute_asset_image_under_slot(
                 db_job_plan = await write_db.scalar(select(Job).where(Job.id == job_id))
                 if db_job_plan is not None:
                     db_job_plan.input_payload = payload_in
-                if plan_usage.input_tokens > 0 or plan_usage.output_tokens > 0:
-                    try:
-                        ledger = await charge_llm_usage(
-                            write_db,
-                            user_id=job.user_id,
-                            model_id=text_model_id,
-                            input_tokens=plan_usage.input_tokens,
-                            cache_read_tokens=plan_usage.cache_read_tokens,
-                            output_tokens=plan_usage.output_tokens,
-                            job_id=job_id,
-                            idempotency_key=f"llm_scene_views_plan:{job_id}",
-                            reason=f"场景「{scene_name}」多视角空间规划",
-                        )
-                        if db_job_plan is not None and ledger is not None:
-                            db_job_plan.usage_summary = _merge_usage_summary(
-                                db_job_plan.usage_summary, ledger.token_usage
-                            )
-                    except Exception:
-                        logger.exception("scene_views_llm_charge_failed", job_id=str(job_id))
                 await write_db.commit()
 
         async with sessions() as session:
@@ -402,8 +340,10 @@ async def _execute_asset_image_under_slot(
                 asset = await session.scalar(select(ProjectAsset).where(ProjectAsset.id == asset_id))
                 if asset is None:
                     raise MediaProviderError("asset_not_found", "关联资产不存在", rejected=True)
-                model_id = str(payload_in.get("modelId") or "gpt-image-2")
-                tier = str(payload_in.get("tier") or "1k")
+                default_model = DEFAULT_SCENE_VIEWS_MODEL_ID if is_scene_views else "gpt-image-2"
+                default_tier = DEFAULT_SCENE_VIEWS_TIER if is_scene_views else "1k"
+                model_id = str(payload_in.get("modelId") or default_model)
+                tier = str(payload_in.get("tier") or default_tier)
                 ratio = str(payload_in.get("ratio") or asset_aspect_ratio(asset.kind))
                 prompt = str(payload_in.get("prompt") or asset.prompt or "").strip()
             if not prompt:

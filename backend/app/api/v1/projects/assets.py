@@ -543,7 +543,6 @@ async def generate_asset_scene_views(
     if existing_active is not None:
         raise AppError(409, "asset_image_in_progress", f"场景「{asset.name}」正在生图中，请等待当前任务完成")
 
-    await assert_llm_balance_positive(session, user.id)
     model = await validate_image_model_and_infra(
         session, model_id=body.model_id, tier=body.tier, ratio=None
     )

@@ -216,7 +216,6 @@ def skill_instructions(
         "analyze-assets",
         "plan-storyboard",
         "plan-keyframe-grid",
-        "plan-scene-views",
     ],
 ) -> str:
     path = SKILLS_DIR / name / "SKILL.md"

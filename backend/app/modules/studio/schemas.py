@@ -202,7 +202,7 @@ class GenerateAssetImageRequest(CamelModel):
 
 
 class GenerateSceneViewsRequest(CamelModel):
-    model_id: str = Field(default="gpt-image-2", min_length=1, max_length=48)
+    model_id: str = Field(default="gpt-image-2.6-sunburst", min_length=1, max_length=48)
     tier: Literal["2k", "4k"] = "2k"
 
 

@@ -119,7 +119,8 @@ const selectedTier = ref<'web' | '1k' | '2k' | '4k'>('1k')
 const selectedRatio = ref('16:9')
 const selectedRefs = ref<ReferenceImageItem[]>([])
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput')
-const sceneViewModelId = ref('gpt-image-2')
+const DEFAULT_SCENE_VIEW_MODEL_ID = 'gpt-image-2.6-sunburst'
+const sceneViewModelId = ref(DEFAULT_SCENE_VIEW_MODEL_ID)
 const sceneViewTier = ref<'2k' | '4k'>('2k')
 const sceneViewFileInput = useTemplateRef<HTMLInputElement>('sceneViewFileInput')
 const pendingUploadViewKey = ref<SceneViewKey | null>(null)
@@ -416,9 +417,9 @@ function applyInitialImageDefaults(source?: StudioAsset, hasParentRef = false) {
 
   const svModel = resolveDefaultImageModel(
     modelCatalogList.value,
-    source?.sceneViews?.modelId || props.defaultModelId || chosenModel?.id,
+    source?.sceneViews?.modelId || DEFAULT_SCENE_VIEW_MODEL_ID,
   )
-  sceneViewModelId.value = svModel?.id ?? 'gpt-image-2'
+  sceneViewModelId.value = svModel?.id ?? DEFAULT_SCENE_VIEW_MODEL_ID
   sceneViewTier.value = source?.sceneViews?.tier === '4k' ? '4k' : '2k'
 }
 

@@ -491,7 +491,7 @@ defineExpose({ scrollToEnd, focusSelectedOrAdd })
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--color-gold);
+  background: var(--color-info);
   flex: none;
 }
 .episode-clip-caption span { color: var(--color-muted); }

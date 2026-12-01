@@ -14,6 +14,11 @@ from app.modules.canvas.studio_import import (
     StudioImportSourceData,
     build_or_merge_studio_import_graph,
 )
+from app.modules.llm_engine.scene_views_gen import (
+    DEFAULT_SCENE_VIEWS_MODEL_ID,
+    DEFAULT_SCENE_VIEWS_TIER,
+    build_scene_views_2x2_prompt,
+)
 from app.modules.llm_engine.schema import (
     Asset,
     AssetResult,
@@ -39,6 +44,7 @@ from app.modules.media.scene_view_cropper import (
 )
 from app.modules.studio.models import Episode as DbEpisode
 from app.modules.studio.models import ProjectAsset, StoryboardClip
+from app.modules.studio.schemas import GenerateSceneViewsRequest
 from app.modules.studio.service import (
     collect_clip_grid_image_references,
     compute_recommended_scene_codes,
@@ -479,3 +485,24 @@ def test_four_end_alignment_video_grid_and_canvas():
     nodes_by_id = {n["id"]: n for n in nodes}
     linked_urls = [nodes_by_id[nid]["data"]["media"]["url"] for nid in ref_order]
     assert linked_urls == imgs
+
+
+def test_universal_scene_views_prompt_and_defaults():
+    prompt_text = build_scene_views_2x2_prompt()
+    lower = prompt_text.lower()
+    assert "2x2 grid" in lower
+    assert "top-left panel" in lower
+    assert "top-right panel" in lower
+    assert "bottom-left panel" in lower
+    assert "bottom-right panel" in lower
+    assert "no people" in lower
+    # Must stay scene-agnostic (no indoor-only assumptions, no mirror/flip triggers)
+    for forbidden in ("mirror", "flip", "wall", "ceiling", "door", "room"):
+        assert forbidden not in lower
+
+    req = GenerateSceneViewsRequest()
+    assert DEFAULT_SCENE_VIEWS_MODEL_ID == "gpt-image-2.6-sunburst"
+    assert DEFAULT_SCENE_VIEWS_TIER == "2k"
+    assert req.model_id == "gpt-image-2.6-sunburst"
+    assert req.tier == "2k"
+

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AlertCircle, Clock, History, Sparkles, Video, Workflow, X } from 'lucide-vue-next'
+import { AlertCircle, Clock, History, Info, Sparkles, Video, Workflow, X } from 'lucide-vue-next'
 import RichPromptInput from '@/components/business/RichPromptInput.vue'
 import type { PromptReferenceOption } from '@/components/business/prompt-references'
 import UiButton from '@/components/ui/UiButton.vue'
@@ -85,10 +85,10 @@ const emit = defineEmits<{
 
     <div
       v-if="staleSceneNames?.length"
-      class="episode-clip-job-banner is-review is-inline-action"
+      class="episode-clip-job-banner is-info is-inline-action"
       role="status"
     >
-      <AlertCircle :size="14" aria-hidden="true" />
+      <Info :size="14" aria-hidden="true" />
       <span class="episode-clip-job-banner-text">
         场景图「{{ staleSceneNames.join('、') }}」已更新
       </span>
@@ -345,6 +345,12 @@ const emit = defineEmits<{
   border: 1px solid color-mix(in srgb, var(--color-gold) 40%, transparent);
   background: color-mix(in srgb, var(--color-gold) 10%, transparent);
   color: var(--color-gold-soft);
+}
+
+.episode-clip-job-banner.is-info {
+  border: 1px solid color-mix(in srgb, var(--color-info) 38%, transparent);
+  background: color-mix(in srgb, var(--color-info) 10%, transparent);
+  color: var(--color-info);
 }
 
 .episode-clip-job-banner.is-inline-action {
