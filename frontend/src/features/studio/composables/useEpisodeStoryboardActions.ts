@@ -302,7 +302,7 @@ export function useEpisodeStoryboardActions(options: UseEpisodeStoryboardActions
           }
         },
       })
-      ui.notify(`片段 ${clipNumber} 正在按最新场景图重写提示词`, 'info')
+      ui.notify(`片段 ${clipNumber} 正在按最新资产图重写提示词`, 'info')
     } catch (error) {
       ui.notify(apiErrorMessage(error), 'error')
     } finally {

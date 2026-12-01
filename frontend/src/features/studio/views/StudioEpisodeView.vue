@@ -26,7 +26,11 @@ import { useModelCatalogStore } from '@/stores/modelCatalog'
 import { useEpisodeLibraryActions } from '../composables/useEpisodeLibraryActions'
 import { useEpisodeStoryboardActions } from '../composables/useEpisodeStoryboardActions'
 import { useEpisodeVideoBatch } from '../composables/useEpisodeVideoBatch'
-import { findClipStaleSceneReferences, findEpisodeMissingAssetImages } from '../storyboard-asset-readiness'
+import {
+  findClipStaleAssetReferences,
+  findEpisodeMissingAssetImages,
+  type StaleAssetReference,
+} from '../storyboard-asset-readiness'
 import { computeStoryboardLocks, formatElapsedSeconds } from '../storyboard-job-helpers'
 import { useStoryboardJobStore } from '../storyboard-job-store'
 import {
@@ -67,20 +71,20 @@ const clip = computed(() => clips.value.find(({ id }) => selectedId.value === id
 const episodeMissingAssets = computed(() =>
   findEpisodeMissingAssetImages(props.project, number.value),
 )
-const staleScenesByClipId = computed(() => {
-  const map = new Map<number, string[]>()
+const staleAssetsByClipId = computed(() => {
+  const map = new Map<number, StaleAssetReference[]>()
   const assets = props.project.assets ?? []
   for (const item of clips.value) {
-    const names = findClipStaleSceneReferences(item, assets)
-    if (names.length > 0) {
-      map.set(item.id, names)
+    const stale = findClipStaleAssetReferences(item, assets)
+    if (stale.length > 0) {
+      map.set(item.id, stale)
     }
   }
   return map
 })
-const staleClipIds = computed(() => new Set(staleScenesByClipId.value.keys()))
-const currentClipStaleScenes = computed(() =>
-  clip.value ? (staleScenesByClipId.value.get(clip.value.id) ?? []) : [],
+const staleClipIds = computed(() => new Set(staleAssetsByClipId.value.keys()))
+const currentClipStaleAssets = computed(() =>
+  clip.value ? (staleAssetsByClipId.value.get(clip.value.id) ?? []) : [],
 )
 const selectedClipIndex = computed(() =>
   clip.value ? clips.value.findIndex((item) => item.id === clip.value!.id) : -1,
@@ -527,7 +531,7 @@ function openBatchFromSelection() {
           :is-clip-generating="isClipGenerating(clip)"
           :is-submitting-clip="submittingClipId === clip.backendId"
           :estimated-video-quote="estimatedVideoQuote"
-          :stale-scene-names="currentClipStaleScenes"
+          :stale-assets="currentClipStaleAssets"
           @update-prompt="updatePrompt"
           @dismiss-clip-alert="dismissClipJobAlert"
           @switch-to-long-video-model="switchToLongVideoModel"

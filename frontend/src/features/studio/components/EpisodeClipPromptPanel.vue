@@ -4,6 +4,7 @@ import RichPromptInput from '@/components/business/RichPromptInput.vue'
 import type { PromptReferenceOption } from '@/components/business/prompt-references'
 import UiButton from '@/components/ui/UiButton.vue'
 import type { ModelCatalogItemOut } from '../api-types'
+import { formatStaleAssetNotice, type StaleAssetReference } from '../storyboard-asset-readiness'
 import type { StoryboardClip } from '../studio-storyboard'
 import VideoModelPicker from './VideoModelPicker.vue'
 import VideoParamsPopover from './VideoParamsPopover.vue'
@@ -30,7 +31,7 @@ defineProps<{
   currentClipLocked: boolean
   episodeActionsLocked: boolean
   clipAlert: ClipJobAlertInfo | null
-  staleSceneNames?: string[]
+  staleAssets?: StaleAssetReference[]
   durationMismatch: { exceeded: boolean; maxDuration: number }
   recommendedLongVideoModel: ModelCatalogItemOut | null
   videoModels: ModelCatalogItemOut[]
@@ -84,13 +85,13 @@ const emit = defineEmits<{
     </div>
 
     <div
-      v-if="staleSceneNames?.length"
+      v-if="staleAssets?.length"
       class="episode-clip-job-banner is-info is-inline-action"
       role="status"
     >
       <Info :size="14" aria-hidden="true" />
       <span class="episode-clip-job-banner-text">
-        场景图「{{ staleSceneNames.join('、') }}」已更新
+        {{ formatStaleAssetNotice(staleAssets) }}
       </span>
       <UiButton
         variant="outline"

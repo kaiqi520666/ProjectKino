@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  findClipStaleSceneReferences,
+  findClipStaleAssetReferences,
   findEpisodeMissingAssetImages,
+  formatStaleAssetNotice,
   shouldRefreshRefsOnStaleRewrite,
 } from '../src/features/studio/storyboard-asset-readiness.ts'
 import type { StudioAsset } from '../src/features/studio/studio-assets.ts'
@@ -121,7 +122,7 @@ test('findEpisodeMissingAssetImages groups missing root assets by kind across fa
   assert.equal(ready.missingCount, 0)
 })
 
-test('findClipStaleSceneReferences ignores legacy undefined syncedImageUrl and non-scene assets', () => {
+test('findClipStaleAssetReferences tracks scene, character, and prop updates while ignoring legacy undefined syncedImageUrl', () => {
   const projectAssets: StudioAsset[] = [
     makeAsset({
       id: 'S01',
@@ -142,6 +143,20 @@ test('findClipStaleSceneReferences ignores legacy undefined syncedImageUrl and n
       name: '林晚',
       imageUrl: 'https://cdn.example.com/c01-v2.png',
     }),
+    makeAsset({
+      id: 'C01_v1',
+      parentAssetId: 'C01',
+      kind: 'character',
+      name: '林晚',
+      variantLabel: '雨衣',
+      imageUrl: 'https://cdn.example.com/c01-v1-new.png',
+    }),
+    makeAsset({
+      id: 'P01',
+      kind: 'prop',
+      name: '怀表',
+      imageUrl: 'https://cdn.example.com/p01-v2.png',
+    }),
   ]
 
   const legacyClip: StoryboardClip = {
@@ -151,13 +166,13 @@ test('findClipStaleSceneReferences ignores legacy undefined syncedImageUrl and n
     assetIds: ['uuid-s01'],
     references: [{ index: 1, assetId: 'uuid-s01', name: '雪茄吧', kind: 'scene' }],
   }
-  assert.deepEqual(findClipStaleSceneReferences(legacyClip, projectAssets), [])
+  assert.deepEqual(findClipStaleAssetReferences(legacyClip, projectAssets), [])
 
-  const clipCreatedWithoutSceneImg: StoryboardClip = {
+  const clipWithMultiStale: StoryboardClip = {
     id: 2,
     durationSeconds: 8,
-    prompt: 'no-img-at-gen',
-    assetIds: ['uuid-s01', 'C01'],
+    prompt: 'stale-all-kinds',
+    assetIds: ['uuid-s01', 'C01', 'C01_v1', 'P01'],
     references: [
       { index: 1, assetId: 'uuid-s01', name: '雪茄吧', kind: 'scene', syncedImageUrl: '' },
       {
@@ -167,9 +182,42 @@ test('findClipStaleSceneReferences ignores legacy undefined syncedImageUrl and n
         kind: 'character',
         syncedImageUrl: 'https://cdn.example.com/c01-v1.png',
       },
+      {
+        index: 3,
+        assetId: 'C01_v1',
+        name: '林晚 · 雨衣',
+        kind: 'character',
+        syncedImageUrl: 'https://cdn.example.com/c01-v1-old.png',
+      },
+      {
+        index: 4,
+        assetId: 'P01',
+        name: '怀表',
+        kind: 'prop',
+        syncedImageUrl: 'https://cdn.example.com/p01-v1.png',
+      },
+      {
+        index: 5,
+        assetId: 'img-1',
+        name: '构图参考',
+        kind: 'image',
+        mediaUrl: 'https://cdn.example.com/custom.png',
+        syncedImageUrl: 'https://cdn.example.com/custom-old.png',
+      },
     ],
   }
-  assert.deepEqual(findClipStaleSceneReferences(clipCreatedWithoutSceneImg, projectAssets), ['雪茄吧'])
+  const stale = findClipStaleAssetReferences(clipWithMultiStale, projectAssets)
+  assert.deepEqual(stale, [
+    { kind: 'scene', name: '雪茄吧' },
+    { kind: 'character', name: '林晚' },
+    { kind: 'character', name: '林晚（雨衣）' },
+    { kind: 'prop', name: '怀表' },
+  ])
+  assert.equal(
+    formatStaleAssetNotice(stale),
+    '角色「林晚、林晚（雨衣）」、场景「雪茄吧」、道具「怀表」图片已更新',
+  )
+  assert.equal(formatStaleAssetNotice([{ kind: 'scene', name: '雪茄吧' }]), '场景「雪茄吧」图片已更新')
 
   const clipMatchingUrl: StoryboardClip = {
     id: 3,
@@ -186,7 +234,7 @@ test('findClipStaleSceneReferences ignores legacy undefined syncedImageUrl and n
       },
     ],
   }
-  assert.deepEqual(findClipStaleSceneReferences(clipMatchingUrl, projectAssets), [])
+  assert.deepEqual(findClipStaleAssetReferences(clipMatchingUrl, projectAssets), [])
 
   const clearedSceneAssets: StudioAsset[] = [
     makeAsset({ id: 'S01', kind: 'scene', name: '雪茄吧', imageUrl: '' }),
@@ -206,7 +254,7 @@ test('findClipStaleSceneReferences ignores legacy undefined syncedImageUrl and n
       },
     ],
   }
-  assert.deepEqual(findClipStaleSceneReferences(clipHadOldUrl, clearedSceneAssets), [])
+  assert.deepEqual(findClipStaleAssetReferences(clipHadOldUrl, clearedSceneAssets), [])
 })
 
 test('shouldRefreshRefsOnStaleRewrite locks custom media references and refreshes plain asset refs', () => {

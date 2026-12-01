@@ -238,8 +238,8 @@ defineExpose({ scrollToEnd, focusSelectedOrAdd })
               <span
                 v-if="staleClipIds?.has(item.id)"
                 class="episode-clip-stale-dot"
-                title="场景图已更新，建议重写此片段"
-                aria-label="场景图已更新"
+                title="关联资产图片已更新，建议重写此片段"
+                aria-label="关联资产图片已更新"
               ></span>
               片段 {{ item.id }}
             </strong>

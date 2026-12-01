@@ -6,7 +6,7 @@ import {
   selectGridImageReferences,
 } from '../src/features/studio/scene-view-helpers.ts'
 import {
-  findClipStaleSceneReferences,
+  findClipStaleAssetReferences,
   shouldRefreshRefsOnStaleRewrite,
 } from '../src/features/studio/storyboard-asset-readiness.ts'
 import {
@@ -106,7 +106,7 @@ test('selectGridImageReferences prioritizes characters, scene fronts, primary re
   assert.equal(result.items[8]?.tokenKey, '图片9')
 })
 
-test('findClipStaleSceneReferences and shouldRefreshRefsOnStaleRewrite handle scene sub-view viewKey cleanly', () => {
+test('findClipStaleAssetReferences and shouldRefreshRefsOnStaleRewrite handle scene sub-view viewKey cleanly', () => {
   const scene = makeSceneAsset()
   const freshClip: StoryboardClip = {
     id: 1,
@@ -137,7 +137,7 @@ test('findClipStaleSceneReferences and shouldRefreshRefsOnStaleRewrite handle sc
     ],
   }
 
-  assert.deepEqual(findClipStaleSceneReferences(freshClip, [scene]), [])
+  assert.deepEqual(findClipStaleAssetReferences(freshClip, [scene]), [])
   assert.equal(shouldRefreshRefsOnStaleRewrite(freshClip), true)
 
   const updatedScene = makeSceneAsset({
@@ -148,5 +148,7 @@ test('findClipStaleSceneReferences and shouldRefreshRefsOnStaleRewrite handle sc
       },
     },
   })
-  assert.deepEqual(findClipStaleSceneReferences(freshClip, [updatedScene]), ['独立团团部'])
+  assert.deepEqual(findClipStaleAssetReferences(freshClip, [updatedScene]), [
+    { kind: 'scene', name: '独立团团部' },
+  ])
 })

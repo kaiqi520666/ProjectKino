@@ -86,10 +86,25 @@ export function findEpisodeMissingAssetImages(
   }
 }
 
-export function findClipStaleSceneReferences(
+export interface StaleAssetReference {
+  kind: 'character' | 'scene' | 'prop'
+  name: string
+}
+
+const STALE_TRACKED_KINDS = new Set<'character' | 'scene' | 'prop'>(['character', 'scene', 'prop'])
+
+const STALE_KIND_LABELS: Record<StaleAssetReference['kind'], string> = {
+  character: '角色',
+  scene: '场景',
+  prop: '道具',
+}
+
+const STALE_KIND_ORDER: readonly StaleAssetReference['kind'][] = ['character', 'scene', 'prop']
+
+export function findClipStaleAssetReferences(
   clip: StoryboardClip | undefined,
   projectAssets: readonly StudioAsset[],
-): string[] {
+): StaleAssetReference[] {
   if (!clip?.references?.length) return []
   const byId = new Map<string, StudioAsset>()
   for (const asset of projectAssets) {
@@ -97,21 +112,47 @@ export function findClipStaleSceneReferences(
     if (asset.backendId) byId.set(asset.backendId, asset)
   }
 
-  const staleNames: string[] = []
+  const staleItems: StaleAssetReference[] = []
   const seen = new Set<string>()
   for (const ref of clip.references) {
-    if (ref.kind !== 'scene' || ref.syncedImageUrl === undefined) continue
+    if (!STALE_TRACKED_KINDS.has(ref.kind as StaleAssetReference['kind']) || ref.syncedImageUrl === undefined) {
+      continue
+    }
+    const kind = ref.kind as StaleAssetReference['kind']
     const live = byId.get(ref.assetId)
-    const liveUrl = (resolveAssetSceneViewUrl(live, ref.viewKey) ?? '').trim()
+    const liveUrl = kind === 'scene'
+      ? (resolveAssetSceneViewUrl(live, ref.viewKey) ?? '').trim()
+      : (live?.imageUrl ?? '').trim()
     const syncedUrl = ref.syncedImageUrl.trim()
     if (!liveUrl || liveUrl === syncedUrl) continue
-    const displayName = (live?.name || ref.name).trim()
-    if (displayName && !seen.has(displayName)) {
-      seen.add(displayName)
-      staleNames.push(displayName)
+    const baseName = (live?.name || ref.name).trim()
+    const variantLabel = (live?.variantLabel || '').trim()
+    const displayName = baseName && variantLabel ? `${baseName}（${variantLabel}）` : baseName
+    const dedupKey = `${kind}:${displayName}`
+    if (displayName && !seen.has(dedupKey)) {
+      seen.add(dedupKey)
+      staleItems.push({ kind, name: displayName })
     }
   }
-  return staleNames
+  return staleItems
+}
+
+export function formatStaleAssetNotice(items: readonly StaleAssetReference[]): string {
+  if (!items.length) return ''
+  const grouped = new Map<StaleAssetReference['kind'], string[]>()
+  for (const item of items) {
+    const list = grouped.get(item.kind) ?? []
+    list.push(item.name)
+    grouped.set(item.kind, list)
+  }
+  const segments: string[] = []
+  for (const kind of STALE_KIND_ORDER) {
+    const names = grouped.get(kind)
+    if (names?.length) {
+      segments.push(`${STALE_KIND_LABELS[kind]}「${names.join('、')}」`)
+    }
+  }
+  return segments.length ? `${segments.join('、')}图片已更新` : ''
 }
 
 export function shouldRefreshRefsOnStaleRewrite(clip: StoryboardClip): boolean {
