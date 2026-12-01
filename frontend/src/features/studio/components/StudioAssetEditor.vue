@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, useId, useTemplateRef, watch } from 'vue'
 import {
-  Bookmark,
   Download,
   FolderOpen,
   History,
   ImageIcon,
+  LayoutGrid,
   Plus,
   RefreshCw,
   Save,
@@ -16,26 +16,29 @@ import {
 } from 'lucide-vue-next'
 import ImagePreview from '@/components/ui/ImagePreview.vue'
 import UiAlert from '@/components/ui/UiAlert.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
 import UiInput from '@/components/ui/UiInput.vue'
+import UiSegmented from '@/components/ui/UiSegmented.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
 import UiTextarea from '@/components/ui/UiTextarea.vue'
 import AssetLibraryDialog from '@/features/assets/AssetLibraryDialog.vue'
 import type { AssetLibraryItem } from '@/features/assets/asset-library-types'
-import { useUserAssetsStore } from '@/features/assets/user-assets-store'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import { apiErrorMessage } from '@/lib/api-error'
 import { downloadMediaUrl } from '@/lib/media-download'
 import { uploadFileToOss } from '@/lib/oss'
 import { fallbackImgToOriginal, ossImageUrl } from '@/lib/oss-media'
-import { suggestVariantPromptApi } from '../api'
-import type { ModelCatalogItemOut } from '../api-types'
+import { suggestVariantPromptApi, updateAssetSceneViewApi } from '../api'
+import type { ModelCatalogItemOut, PersistedAssetOut, SceneViewKey } from '../api-types'
 import {
-  assetDisplayName,
   assetKindOptions,
+  countAssetSceneViews,
   findParentAsset,
+  SCENE_VIEW_KEYS,
+  SCENE_VIEW_LABELS,
   variantLabelSuggestions,
 } from '../studio-assets'
 import type { StudioAsset, StudioAssetDraft, StudioAssetKind } from '../studio-assets'
@@ -58,6 +61,7 @@ const props = withDefaults(
     defaultTier?: ImageTier
     persisted?: boolean
     generatingImage?: boolean
+    activeSceneViewAssetIds?: ReadonlySet<string>
   }>(),
   {
     projectId: '',
@@ -67,6 +71,7 @@ const props = withDefaults(
     defaultTier: undefined,
     persisted: false,
     generatingImage: false,
+    activeSceneViewAssetIds: () => new Set<string>(),
   },
 )
 
@@ -83,12 +88,19 @@ const emit = defineEmits<{
       draft: StudioAssetDraft
     },
   ]
+  generateSceneViews: [
+    asset: StudioAsset,
+    options: {
+      modelId: string
+      tier: '2k' | '4k'
+    },
+  ]
+  sceneViewsUpdated: [updated: PersistedAssetOut]
   openHistory: [asset: StudioAsset]
 }>()
 
 const auth = useAuthStore()
 const ui = useUiStore()
-const userAssets = useUserAssetsStore()
 const formId = useId()
 const open = ref(false)
 const asset = ref<StudioAsset>()
@@ -99,7 +111,6 @@ const libraryOpen = ref(false)
 const pickingTarget = ref<'image' | 'ref'>('image')
 const loadingImage = ref(false)
 const downloadingImage = ref(false)
-const collectingAsset = ref(false)
 const suggestingVariantPrompt = ref(false)
 const imageError = ref('')
 const imageNotice = ref('')
@@ -108,9 +119,143 @@ const selectedTier = ref<'web' | '1k' | '2k' | '4k'>('1k')
 const selectedRatio = ref('16:9')
 const selectedRefs = ref<ReferenceImageItem[]>([])
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput')
+const sceneViewModelId = ref('gpt-image-2')
+const sceneViewTier = ref<'2k' | '4k'>('2k')
+const sceneViewFileInput = useTemplateRef<HTMLInputElement>('sceneViewFileInput')
+const pendingUploadViewKey = ref<SceneViewKey | null>(null)
+const uploadingSceneViewKey = ref<SceneViewKey | null>(null)
+const deletingSceneViewKey = ref<SceneViewKey | null>(null)
+
+const sceneViewTierOptions = [
+  { value: '2k', label: '2K' },
+  { value: '4k', label: '4K' },
+] as const
 
 const labelSuggestions = computed(() => variantLabelSuggestions[kind.value])
 const modelCatalogList = computed<ModelCatalogItemOut[]>(() => props.imageModels)
+
+const isGeneratingSceneViews = computed(
+  () => Boolean(asset.value?.backendId && props.activeSceneViewAssetIds.has(asset.value.backendId)),
+)
+
+const sceneViewCurrentModel = computed(
+  () => modelCatalogList.value.find((m) => m.id === sceneViewModelId.value) ?? modelCatalogList.value[0] ?? null,
+)
+
+const sceneViewTierOptionsForModel = computed(() => {
+  const prices = sceneViewCurrentModel.value?.imagePrices ?? []
+  const supported = new Set(prices.map((p) => p.tier))
+  return sceneViewTierOptions.map((opt) => ({
+    ...opt,
+    disabled: supported.size > 0 && !supported.has(opt.value),
+  }))
+})
+
+watch(sceneViewCurrentModel, (model) => {
+  if (!model?.imagePrices?.length) return
+  const supported = new Set(model.imagePrices.map((p) => p.tier))
+  if (!supported.has(sceneViewTier.value)) {
+    if (supported.has('2k')) sceneViewTier.value = '2k'
+    else if (supported.has('4k')) sceneViewTier.value = '4k'
+  }
+})
+
+const sceneViewEstimatedAmount = computed(() => {
+  const price = sceneViewCurrentModel.value?.imagePrices.find((p) => p.tier === sceneViewTier.value)
+  if (!price) return ''
+  const num = Number(price.creditPrice)
+  return Number.isFinite(num) ? String(Number(num.toFixed(2))) : ''
+})
+
+const sceneViewCount = computed(() => countAssetSceneViews(asset.value))
+
+const sceneViewPreviewItems = computed(() => {
+  const items: Array<{ src: string; title: string }> = []
+  const baseName = draft.value?.name.trim() || asset.value?.name || '场景'
+  if (draft.value?.imageUrl) {
+    items.push({ src: draft.value.imageUrl, title: `${baseName} · ${SCENE_VIEW_LABELS.front}` })
+  }
+  const views = asset.value?.sceneViews?.views
+  if (views) {
+    for (const key of SCENE_VIEW_KEYS) {
+      const url = views[key]?.url
+      if (url) items.push({ src: url, title: `${baseName} · ${SCENE_VIEW_LABELS[key]}` })
+    }
+  }
+  return items
+})
+
+const canGenerateSceneViews = computed(
+  () =>
+    props.persisted
+    && kind.value === 'scene'
+    && !!asset.value?.backendId
+    && !!draft.value?.imageUrl
+    && isHttpUrl(draft.value.imageUrl)
+    && !!sceneViewCurrentModel.value
+    && !loadingImage.value
+    && !props.generatingImage
+    && !isGeneratingSceneViews.value,
+)
+
+function triggerSceneViewsGenerate() {
+  if (!asset.value || !canGenerateSceneViews.value) return
+  emit('generateSceneViews', asset.value, {
+    modelId: sceneViewCurrentModel.value?.id ?? sceneViewModelId.value,
+    tier: sceneViewTier.value,
+  })
+}
+
+function startUploadSceneView(viewKey: SceneViewKey) {
+  if (!props.persisted || !asset.value?.backendId || uploadingSceneViewKey.value) return
+  pendingUploadViewKey.value = viewKey
+  sceneViewFileInput.value?.click()
+}
+
+async function uploadSceneView(event: Event) {
+  const input = event.currentTarget as HTMLInputElement
+  const file = input.files?.[0]
+  const viewKey = pendingUploadViewKey.value
+  const targetAsset = asset.value
+  input.value = ''
+  pendingUploadViewKey.value = null
+  if (!file || !viewKey || !targetAsset?.backendId || !props.projectId) return
+  if (!imageTypes.includes(file.type)) {
+    ui.notify('请选择 JPG、PNG、WebP、GIF、AVIF 或 BMP 图片', 'error')
+    return
+  }
+  uploadingSceneViewKey.value = viewKey
+  try {
+    const uploaded = await uploadFileToOss(file, 'image')
+    const updated = await updateAssetSceneViewApi(props.projectId, targetAsset.backendId, viewKey, {
+      url: uploaded.url,
+      key: uploaded.key,
+    })
+    emit('sceneViewsUpdated', updated)
+    ui.notify(`已更新「${SCENE_VIEW_LABELS[viewKey]}」`, 'success')
+  } catch (error) {
+    ui.notify(apiErrorMessage(error), 'error')
+  } finally {
+    if (uploadingSceneViewKey.value === viewKey) uploadingSceneViewKey.value = null
+  }
+}
+
+async function deleteSceneView(viewKey: SceneViewKey) {
+  const targetAsset = asset.value
+  if (!targetAsset?.backendId || !props.projectId || deletingSceneViewKey.value) return
+  deletingSceneViewKey.value = viewKey
+  try {
+    const updated = await updateAssetSceneViewApi(props.projectId, targetAsset.backendId, viewKey, {
+      url: null,
+    })
+    emit('sceneViewsUpdated', updated)
+    ui.notify(`已移除「${SCENE_VIEW_LABELS[viewKey]}」`, 'info')
+  } catch (error) {
+    ui.notify(apiErrorMessage(error), 'error')
+  } finally {
+    if (deletingSceneViewKey.value === viewKey) deletingSceneViewKey.value = null
+  }
+}
 
 const resolvedParent = computed<StudioAsset | undefined>(() => {
   if (parentForCreate.value) return parentForCreate.value
@@ -209,10 +354,6 @@ const canUseCurrentImageAsRef = computed(
     && selectedRefs.value.length < maxRefImages.value,
 )
 
-const canCollectToLibrary = computed(
-  () => props.persisted && !!draft.value?.imageUrl && isHttpUrl(draft.value.imageUrl),
-)
-
 const downloadName = computed(() => {
   const imageUrl = draft.value?.imageUrl ?? ''
   const extension = imageUrl.match(/^data:image\/(\w+);/u)?.[1] ?? imageUrl.match(/\.(\w+)$/u)?.[1]
@@ -272,6 +413,13 @@ function applyInitialImageDefaults(source?: StudioAsset, hasParentRef = false) {
   const chosenModel = resolveDefaultImageModel(modelCatalogList.value, preferredId)
   selectedModelId.value = chosenModel?.id ?? 'gpt-image-2'
   selectedTier.value = resolveImageTierForModel(chosenModel, source?.imageTier || props.defaultTier)
+
+  const svModel = resolveDefaultImageModel(
+    modelCatalogList.value,
+    source?.sceneViews?.modelId || props.defaultModelId || chosenModel?.id,
+  )
+  sceneViewModelId.value = svModel?.id ?? 'gpt-image-2'
+  sceneViewTier.value = source?.sceneViews?.tier === '4k' ? '4k' : '2k'
 }
 
 function edit(source: StudioAsset, trigger: HTMLButtonElement) {
@@ -403,37 +551,6 @@ function removeImage() {
   }
   imageError.value = ''
   imageNotice.value = ''
-}
-
-const isCollectedInLibrary = computed(
-  () =>
-    canCollectToLibrary.value &&
-    userAssets.isSaved('image', draft.value?.imageUrl, draft.value?.imageKey),
-)
-
-async function collectToLibrary() {
-  if (!draft.value?.imageUrl || !canCollectToLibrary.value || collectingAsset.value) return
-  collectingAsset.value = true
-  try {
-    const title = assetDisplayName({
-      name: draft.value.name.trim() || asset.value?.name || '短剧资产图',
-      variantLabel: draft.value.variantLabel,
-    })
-    const result = await userAssets.toggleMediaAsset({
-      kind: 'image',
-      title,
-      mediaUrl: draft.value.imageUrl,
-      mediaKey: draft.value.imageKey ?? null,
-      mediaName: downloadName.value,
-      sourceType: 'studio',
-      sourceId: asset.value?.backendId ?? null,
-    })
-    ui.notify(result.saved ? `已加入「${title}」到素材库` : `已从素材库移除「${title}」`, result.saved ? 'success' : 'info')
-  } catch (error) {
-    ui.notify(apiErrorMessage(error), 'error')
-  } finally {
-    collectingAsset.value = false
-  }
 }
 
 async function upload(event: Event) {
@@ -692,7 +809,13 @@ defineExpose({ create, createVariant, edit, close, syncAsset })
         <span class="ui-label">图片</span>
         <input ref="fileInput" type="file" :accept="imageTypes.join(',')" hidden @change="upload" />
         <div class="asset-edit-preview">
-          <ImagePreview v-if="draft.imageUrl" :src="draft.imageUrl" :title="draft.name.trim() || '资产图片'">
+          <ImagePreview
+            v-if="draft.imageUrl"
+            :src="draft.imageUrl"
+            :title="draft.name.trim() || '资产图片'"
+            :collectable="persisted"
+            :library-source-id="asset?.backendId ?? null"
+          >
             <template #trigger>
               <button type="button" class="asset-image-open" aria-label="预览资产图片">
                 <img
@@ -736,22 +859,6 @@ defineExpose({ create, createVariant, edit, close, syncAsset })
           >
             <template #leading><History :size="14" aria-hidden="true" /></template>历史 · {{ historyCount }}
           </UiButton>
-          <UiButton
-            v-if="canCollectToLibrary"
-            class="asset-collect-btn"
-            :class="{ 'is-saved': isCollectedInLibrary }"
-            variant="outline"
-            size="sm"
-            :loading="collectingAsset"
-            :aria-pressed="isCollectedInLibrary"
-            :title="isCollectedInLibrary ? '已在素材库（点击取消收藏）' : '加入素材库'"
-            @click="collectToLibrary"
-          >
-            <template v-if="!collectingAsset" #leading>
-              <Bookmark :size="14" :fill="isCollectedInLibrary ? 'currentColor' : 'none'" aria-hidden="true" />
-            </template>
-            {{ isCollectedInLibrary ? '已入素材库' : '加入素材库' }}
-          </UiButton>
           <UiButton variant="outline" size="sm" :disabled="loadingImage" @click="openPicker('image')">
             <template #leading><FolderOpen :size="14" aria-hidden="true" /></template>素材库
           </UiButton>
@@ -771,6 +878,184 @@ defineExpose({ create, createVariant, edit, close, syncAsset })
         <p v-if="imageError" class="ui-field-message is-error" role="alert">{{ imageError }}</p>
         <p v-else-if="imageNotice" class="asset-image-notice">{{ imageNotice }}</p>
       </div>
+
+      <section
+        v-if="asset && kind === 'scene' && persisted"
+        class="asset-scene-views"
+        aria-label="场景多视角"
+      >
+        <input
+          ref="sceneViewFileInput"
+          type="file"
+          :accept="imageTypes.join(',')"
+          hidden
+          @change="uploadSceneView"
+        />
+        <div class="asset-scene-views-head">
+          <div class="asset-scene-views-title">
+            <span class="ui-label">场景多视角</span>
+            <UiBadge v-if="asset.sceneViewsStale" tone="danger">视角过期</UiBadge>
+            <UiBadge
+              v-else-if="asset.sceneViews?.status === 'failed_crop' && sceneViewCount === 0"
+              tone="gold"
+            >
+              未分屏
+            </UiBadge>
+            <UiBadge v-else-if="sceneViewCount > 0" tone="success">{{ sceneViewCount }} 视角</UiBadge>
+            <UiBadge v-else-if="asset.sceneViewRecommended" tone="gold">推荐多视角</UiBadge>
+          </div>
+          <div class="asset-scene-views-controls">
+            <ImageModelPicker
+              v-model="sceneViewModelId"
+              :models="modelCatalogList"
+              :tier="sceneViewTier"
+              :disabled="isGeneratingSceneViews"
+            />
+            <UiSegmented
+              v-model="sceneViewTier"
+              :options="sceneViewTierOptionsForModel"
+              size="sm"
+              aria-label="多视角清晰度"
+            />
+            <div
+              class="asset-cta-split"
+              :class="{ 'is-solo': !sceneViewEstimatedAmount || isGeneratingSceneViews }"
+            >
+              <span
+                v-if="sceneViewEstimatedAmount && !isGeneratingSceneViews"
+                class="asset-cta-cost"
+              >
+                <Sparkles :size="13" class="asset-cta-cost-icon" aria-hidden="true" />
+                <strong class="asset-cta-cost-num">{{ sceneViewEstimatedAmount }}</strong>
+                <span class="asset-cta-cost-unit">积分</span>
+              </span>
+              <UiButton
+                class="asset-regenerate"
+                variant="primary"
+                size="sm"
+                :loading="isGeneratingSceneViews"
+                :disabled="!canGenerateSceneViews"
+                @click="triggerSceneViewsGenerate"
+              >
+                <template v-if="!isGeneratingSceneViews" #leading>
+                  <LayoutGrid :size="14" aria-hidden="true" />
+                </template>
+                {{ sceneViewCount > 0 ? '重新生成' : '生成多视角' }}
+              </UiButton>
+            </div>
+          </div>
+        </div>
+
+        <UiAlert
+          v-if="asset.sceneViewsStale"
+          tone="warning"
+          title="主图已更新，当前多视角已过期，请重新生成。"
+        />
+        <UiAlert
+          v-else-if="asset.sceneViews?.status === 'failed_crop'"
+          tone="warning"
+          title="本次未检测到 2×2 分屏，请重新生成。"
+        >
+          <ImagePreview
+            v-if="asset.sceneViews.sheetImageUrl"
+            :src="asset.sceneViews.sheetImageUrl"
+            :title="`${draft.name.trim() || asset.name} · 2×2 原图`"
+          >
+            <template #trigger>
+              <button type="button" class="asset-scene-sheet-link">查看本次生成原图</button>
+            </template>
+          </ImagePreview>
+        </UiAlert>
+
+        <div class="asset-scene-views-grid">
+          <div class="asset-scene-view-card">
+            <div class="asset-scene-view-thumb">
+              <ImagePreview
+                v-if="draft.imageUrl"
+                :src="draft.imageUrl"
+                :title="`${draft.name.trim() || asset.name} · ${SCENE_VIEW_LABELS.front}`"
+                :items="sceneViewPreviewItems"
+              >
+                <template #trigger>
+                  <button type="button" class="asset-scene-view-open" aria-label="预览主视角">
+                    <img
+                      :src="ossImageUrl(draft.imageUrl, 'card')"
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      @error="fallbackImgToOriginal($event, draft.imageUrl)"
+                    />
+                  </button>
+                </template>
+              </ImagePreview>
+              <ImageIcon v-else :size="20" :stroke-width="1.5" aria-hidden="true" />
+            </div>
+            <div class="asset-scene-view-foot">
+              <span class="asset-scene-view-label">{{ SCENE_VIEW_LABELS.front }}</span>
+            </div>
+          </div>
+
+          <div
+            v-for="viewKey in SCENE_VIEW_KEYS"
+            :key="viewKey"
+            class="asset-scene-view-card"
+          >
+            <div class="asset-scene-view-thumb">
+              <ImagePreview
+                v-if="asset.sceneViews?.views?.[viewKey]?.url"
+                :src="asset.sceneViews.views[viewKey]!.url"
+                :title="`${draft.name.trim() || asset.name} · ${SCENE_VIEW_LABELS[viewKey]}`"
+                :items="sceneViewPreviewItems"
+              >
+                <template #trigger>
+                  <button
+                    type="button"
+                    class="asset-scene-view-open"
+                    :aria-label="`预览${SCENE_VIEW_LABELS[viewKey]}`"
+                  >
+                    <img
+                      :src="ossImageUrl(asset.sceneViews.views[viewKey]!.url, 'card')"
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      @error="fallbackImgToOriginal($event, asset.sceneViews.views[viewKey]!.url)"
+                    />
+                  </button>
+                </template>
+              </ImagePreview>
+              <ImageIcon v-else :size="20" :stroke-width="1.5" aria-hidden="true" />
+            </div>
+            <div class="asset-scene-view-foot">
+              <span class="asset-scene-view-label">{{ SCENE_VIEW_LABELS[viewKey] }}</span>
+              <div class="asset-scene-view-actions">
+                <UiButton
+                  variant="outline"
+                  size="sm"
+                  :loading="uploadingSceneViewKey === viewKey"
+                  :disabled="isGeneratingSceneViews || !!uploadingSceneViewKey || !!deletingSceneViewKey"
+                  @click="startUploadSceneView(viewKey)"
+                >
+                  替换
+                </UiButton>
+                <UiButton
+                  v-if="asset.sceneViews?.views?.[viewKey]?.url"
+                  class="asset-scene-view-del"
+                  variant="secondary"
+                  size="sm"
+                  :loading="deletingSceneViewKey === viewKey"
+                  :disabled="isGeneratingSceneViews || !!uploadingSceneViewKey || !!deletingSceneViewKey"
+                  :aria-label="`删除${SCENE_VIEW_LABELS[viewKey]}`"
+                  @click="deleteSceneView(viewKey)"
+                >
+                  <template v-if="deletingSceneViewKey !== viewKey" #leading>
+                    <Trash2 :size="12" aria-hidden="true" />
+                  </template>
+                </UiButton>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
     </form>
 
     <template #footer>
@@ -1023,8 +1308,107 @@ defineExpose({ create, createVariant, edit, close, syncAsset })
 .asset-image-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .asset-image-actions--filled { justify-content: flex-end; }
 .asset-image-actions .ui-button { gap: 5px; padding-inline: 9px; }
-.asset-collect-btn.ui-button.is-saved { border-color: rgb(240 184 75 / 42%); background: var(--gold-tint); color: var(--color-gold-soft); }
 .asset-image-notice { margin: 0; color: var(--color-muted); font-size: 12px; }
+.asset-scene-views {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+.asset-scene-views-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.asset-scene-views-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.asset-scene-views-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.asset-scene-sheet-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-gold-soft);
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.asset-scene-views-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.asset-scene-view-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--color-canvas);
+  min-width: 0;
+}
+.asset-scene-view-thumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--color-elevated);
+  color: var(--color-muted);
+}
+.asset-scene-view-open {
+  position: absolute;
+  inset: 0;
+  cursor: zoom-in;
+}
+.asset-scene-view-open img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.asset-scene-view-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.asset-scene-view-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.asset-scene-view-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.asset-scene-view-del.ui-button {
+  width: 28px;
+  padding: 0;
+  color: var(--color-muted);
+}
+@media (max-width: 760px) {
+  .asset-scene-views-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 640px) {
   .asset-edit-form { grid-template-columns: 1fr; }
 }

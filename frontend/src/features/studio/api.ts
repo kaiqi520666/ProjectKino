@@ -14,6 +14,7 @@ import type {
   ProjectMetaOut,
   ProjectMetaUpdatePayload,
   ProjectSummaryOut,
+  SceneViewKey,
   StoryboardGridCellMappingItem,
   StoryboardGridPlanOut,
 } from './api-types'
@@ -158,6 +159,40 @@ export function startGenerateAssetImage(
   )
 }
 
+export function startGenerateAssetSceneViews(
+  projectId: string,
+  assetId: string,
+  body: {
+    modelId: string
+    tier: '2k' | '4k'
+  },
+  idempotencyKey?: string,
+) {
+  return unwrap<ProjectJobAcceptedOut>(
+    http.post(
+      `/projects/${projectId}/assets/${assetId}/scene-views/generate`,
+      body,
+      idempotencyConfig(idempotencyKey),
+    ),
+  )
+}
+
+export function updateAssetSceneViewApi(
+  projectId: string,
+  assetId: string,
+  viewKey: SceneViewKey,
+  body: {
+    url?: string | null
+    key?: string | null
+    width?: number | null
+    height?: number | null
+  },
+) {
+  return unwrap<PersistedAssetOut>(
+    http.patch(`/projects/${projectId}/assets/${assetId}/scene-views/${viewKey}`, body),
+  )
+}
+
 export function suggestVariantPromptApi(
   projectId: string,
   parentAssetId: string,
@@ -240,7 +275,7 @@ export function startGenerateClipVideo(
 export function planClipStoryboardGridApi(
   projectId: string,
   clipId: string,
-  body: { ratio?: string } = {},
+  body: { ratio?: string; modelId?: string } = {},
 ) {
   return unwrap<StoryboardGridPlanOut>(
     http.post(`/projects/${projectId}/clips/${clipId}/plan-storyboard-grid`, body, {

@@ -692,6 +692,7 @@ function openBatchFromSelection() {
       :image-models="imageModels"
       :current-grid-model="grid.currentGridModel.value"
       :grid-image-references="grid.gridImageReferences.value"
+      :grid-total-image-count="grid.gridTotalImageCount.value"
       :grid-prompt-references="grid.gridPromptReferences.value"
       :default-grid-ratio="selectedRatio || project.creation.settings.ratio || '16:9'"
       :planning-grid-prompt="grid.planningGridPrompt.value"

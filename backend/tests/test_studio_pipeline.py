@@ -504,11 +504,11 @@ async def test_analyze_assets_auto_variants_and_storyboard_variant_binding():
     assert by_id["C01_v1"].variantLabel == "便装雨衣"
     assert "严格参考参考图1" in by_id["C01_v1"].prompt
     assert "C01_v2" in by_id and by_id["C01_v2"].variantLabel == "战损"
-    assert "S01_v1" in by_id and by_id["S01_v1"].parentId == "S01"
-    assert "严格参考参考图1" in by_id["S01_v1"].prompt
+    # 场景已禁用变体，即使 LLM 返回也会被强制剥离
+    assert "S01_v1" not in by_id
 
-    # 1b: Storyboard receives variant options, rejects root+variant conflict on 1st attempt,
-    # then binds C01_v1 + S01_v1 cleanly and inherits parent C01's voice.
+    # 1b: Storyboard receives character variant options, rejects root+variant conflict on 1st attempt,
+    # then binds C01_v1 + S01 cleanly and inherits parent C01's voice.
     batch1_calls = 0
 
     def sb_respond_variants(messages, _info):
@@ -520,14 +520,14 @@ async def test_analyze_assets_auto_variants_and_storyboard_variant_binding():
         # Verify variant options were passed to the storyboard LLM
         first_seg_asset_ids = {item["id"] for item in data["segments"][0]["assets"]}
         assert "C01_v1" in first_seg_asset_ids
-        assert "S01_v1" in first_seg_asset_ids
+        assert "S01_v1" not in first_seg_asset_ids
 
         segs = []
         for seg in data["segments"]:
             refs = (
-                ["S01_v1", "C01", "C01_v1"]
+                ["S01", "C01", "C01_v1"]
                 if is_first_batch and batch1_calls == 1
-                else ["S01_v1", "C01_v1"]
+                else ["S01", "C01_v1"]
             )
             segs.append(
                 {
@@ -554,7 +554,7 @@ async def test_analyze_assets_auto_variants_and_storyboard_variant_binding():
     board = await storyboard(FunctionModel(sb_respond_variants), script, assets, only_episode=1)
     assert batch1_calls == 2  # 1st attempt rejected for root+variant conflict, 2nd succeeded
     clip0 = board.episodes[0].clips[0]
-    assert clip0.assetIds == ["C01_v1", "S01_v1"]
+    assert clip0.assetIds == ["C01_v1", "S01"]
     assert "角色外观参考：@[图片1]" in clip0.prompt
     assert "场景环境参考：@[图片2]" in clip0.prompt
     assert "角色音色：\n@[图片1]：二十六岁女性；清冷女中音；语速稳；普通话" in clip0.prompt
@@ -2441,14 +2441,12 @@ async def test_continuity_ledger_tracks_prop_trail_and_hard_facts_across_episode
 async def test_split_episode_packs_full_cap_15s_and_30s_and_rejects_lazy_filler():
     from app.modules.llm_engine.storyboard_gen import _resolve_segment_target_seconds, split_episode
 
-    # 分档智能吸附：主戏吃满 30s/15s，11-15s 中短戏吸附整 15s，极短切场保留自然整数秒
+    # 全集强制满时长：15s 模式严格等于 15s，30s 模式严格等于 30s，不再产出 8s/10s 碎片
     assert _resolve_segment_target_seconds(24.0, 30) == 30
-    assert _resolve_segment_target_seconds(12.5, 30) == 15
-    assert _resolve_segment_target_seconds(17.0, 30) == 17
-    assert _resolve_segment_target_seconds(8.2, 30) == 8
-    assert _resolve_segment_target_seconds(3.0, 30) == 5
+    assert _resolve_segment_target_seconds(12.5, 30) == 30
+    assert _resolve_segment_target_seconds(8.2, 30) == 30
     assert _resolve_segment_target_seconds(11.0, 15) == 15
-    assert _resolve_segment_target_seconds(7.4, 15) == 7
+    assert _resolve_segment_target_seconds(7.4, 15) == 15
 
     outline_dict = _valid_outline(count=1)
     script_15 = await generate_script(
@@ -2500,7 +2498,7 @@ async def test_split_episode_packs_full_cap_15s_and_30s_and_rejects_lazy_filler(
     )
     quick_segs = split_episode(quick_cut_ep, 30)
     assert len(quick_segs) == 1
-    assert quick_segs[0].seconds == 7
+    assert quick_segs[0].seconds == 30
 
     # 中短主戏（~11s）在 15s 档下自动吸附并插视觉补镜配满 15s，且禁止补镜写「原地发呆」
     short_ep = SchemaEpisode.model_validate(

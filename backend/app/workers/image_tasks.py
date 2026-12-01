@@ -39,6 +39,12 @@ from app.modules.llm_engine.keyframe_grid_gen import (
     upsert_storyboard_grid_prompt,
 )
 from app.modules.llm_engine.provider import resolve_text_model
+from app.modules.llm_engine.scene_views_gen import plan_scene_views
+from app.modules.llm_engine.schema import World
+from app.modules.media.scene_view_cropper import (
+    crop_2x2_scene_views,
+    detect_image_aspect_ratio,
+)
 from app.modules.media_providers.cangyuan_image import (
     CangyuanImageAdapter,
     MediaProviderError,
@@ -50,11 +56,12 @@ from app.modules.storage.media import (
     format_exception_detail,
 )
 from app.modules.storage.oss import OssStorage, load_storage
-from app.modules.studio.models import Project, ProjectAsset, StoryboardClip
+from app.modules.studio.models import Episode, Project, ProjectAsset, StoryboardClip
 from app.modules.studio.service import (
     append_asset_image_history,
     append_storyboard_grid_history,
     collect_clip_grid_planning_inputs,
+    collect_scene_clues,
 )
 from app.workers.llm_limiter import (
     acquire_llm_slot,
@@ -132,6 +139,7 @@ async def _execute_asset_image_under_slot(
     payload_in = dict(job.input_payload or {})
     is_canvas = job.job_type == "canvas_image"
     is_clip_grid = (not is_canvas) and payload_in.get("action") == "clip_storyboard_grid"
+    is_scene_views = (not is_canvas) and payload_in.get("action") == "scene_views_2x2"
     clip_id = UUID(str(job.target_id or payload_in["clipId"])) if is_clip_grid else None
     asset_id = (
         None
@@ -181,13 +189,25 @@ async def _execute_asset_image_under_slot(
 
                 proj_settings = dict(project.settings or {})
                 ratio_for_plan = str(payload_in.get("ratio") or proj_settings.get("ratio") or "16:9")
+                grid_model_row = await read_db.scalar(
+                    select(AiModel).where(
+                        AiModel.id == str(payload_in.get("modelId") or "gemini-nano-banana-2.1")
+                    )
+                )
+                grid_max_refs = (
+                    int((grid_model_row.capabilities or {}).get("maxReferenceImages") or 9)
+                    if grid_model_row is not None
+                    else 9
+                )
                 (
                     visual_style,
                     world_summary,
                     ref_assets_payload,
                     reference_visuals,
                     forbidden_names,
-                ) = collect_clip_grid_planning_inputs(project, db_clip, project_assets)
+                ) = collect_clip_grid_planning_inputs(
+                    project, db_clip, project_assets, max_count=grid_max_refs
+                )
                 clip_cuts = list(db_clip.cuts or [])
                 clip_blocking = str(db_clip.blocking or "")
                 clip_prompt_text = str(db_clip.prompt or "")
@@ -239,6 +259,126 @@ async def _execute_asset_image_under_slot(
                             )
                     except Exception:
                         logger.exception("clip_grid_llm_charge_failed", job_id=str(job_id))
+                await write_db.commit()
+
+        if is_scene_views and not existing_task_id and not str(payload_in.get("prompt") or "").strip():
+            await set_progress(1, "正在分析场景主图空间方位...", 8)
+            async with sessions() as read_db:
+                db_asset = await read_db.scalar(
+                    select(ProjectAsset).where(ProjectAsset.id == asset_id)
+                )
+                if db_asset is None:
+                    raise MediaProviderError("asset_not_found", "关联场景资产不存在", rejected=True)
+                project = await read_db.scalar(select(Project).where(Project.id == db_asset.project_id))
+                if project is None:
+                    raise MediaProviderError("project_not_found", "关联项目不存在", rejected=True)
+                episodes = list(
+                    await read_db.scalars(
+                        select(Episode)
+                        .where(Episode.project_id == project.id)
+                        .order_by(Episode.number)
+                    )
+                )
+                char_names = list(
+                    await read_db.scalars(
+                        select(ProjectAsset.name).where(
+                            ProjectAsset.project_id == project.id,
+                            ProjectAsset.kind == "character",
+                        )
+                    )
+                )
+                img_model_row = await read_db.scalar(
+                    select(AiModel).where(AiModel.id == str(payload_in.get("modelId") or "gpt-image-2"))
+                )
+                supported_ratios = (
+                    list((img_model_row.capabilities or {}).get("ratios") or [])
+                    if img_model_row
+                    else []
+                )
+                if grid_planner_model_override is not None:
+                    text_model, text_model_id = grid_planner_model_override
+                else:
+                    text_model, text_model_id = await resolve_text_model(read_db)
+
+                proj_settings = dict(project.settings or {})
+                visual_style = str(
+                    proj_settings.get("visualStyleLabel")
+                    or proj_settings.get("visualStyle")
+                    or "电影写实"
+                )
+                outline = project.outline if isinstance(project.outline, dict) else {}
+                raw_world = outline.get("world") if isinstance(outline.get("world"), dict) else None
+                world_obj = World.model_validate(raw_world) if raw_world else None
+                source_image_url = str(
+                    payload_in.get("sourceImageUrl") or db_asset.image_url or ""
+                ).strip()
+                if not source_image_url.startswith(("http://", "https://")):
+                    raise MediaProviderError(
+                        "scene_main_image_required", "场景主图缺失，无法生成多视角", rejected=True
+                    )
+                fallback_ratio = str(payload_in.get("ratio") or proj_settings.get("ratio") or "16:9")
+                scene_name = db_asset.name
+                scene_desc = db_asset.description or db_asset.name
+                scene_prompt = db_asset.prompt or db_asset.name
+                scene_clues = collect_scene_clues(episodes, db_asset.asset_code)
+
+            detected_ratio = fallback_ratio
+            try:
+                main_bytes = await downloader(source_image_url)
+                detected_ratio, _, _ = await asyncio.to_thread(
+                    detect_image_aspect_ratio,
+                    main_bytes,
+                    supported_ratios,
+                    fallback=fallback_ratio,
+                )
+            except Exception:
+                logger.warning("scene_views_ratio_detect_fallback", job_id=str(job_id))
+
+            plan_usage = RunUsage()
+            async with acquire_llm_slot(redis, settings, text_model_id):
+                sv_plan = await plan_scene_views(
+                    text_model,
+                    scene_name=scene_name,
+                    scene_description=scene_desc,
+                    scene_prompt=scene_prompt,
+                    main_image_url=source_image_url,
+                    ratio=detected_ratio,
+                    visual_style=visual_style,
+                    world=world_obj,
+                    clues=scene_clues,
+                    forbidden_names=char_names,
+                    usage=plan_usage,
+                )
+            payload_in = {
+                **payload_in,
+                "prompt": sv_plan.sheetPrompt,
+                "ratio": detected_ratio,
+                "sourceImageUrl": source_image_url,
+                "referenceUrls": [source_image_url],
+            }
+            async with sessions() as write_db:
+                db_job_plan = await write_db.scalar(select(Job).where(Job.id == job_id))
+                if db_job_plan is not None:
+                    db_job_plan.input_payload = payload_in
+                if plan_usage.input_tokens > 0 or plan_usage.output_tokens > 0:
+                    try:
+                        ledger = await charge_llm_usage(
+                            write_db,
+                            user_id=job.user_id,
+                            model_id=text_model_id,
+                            input_tokens=plan_usage.input_tokens,
+                            cache_read_tokens=plan_usage.cache_read_tokens,
+                            output_tokens=plan_usage.output_tokens,
+                            job_id=job_id,
+                            idempotency_key=f"llm_scene_views_plan:{job_id}",
+                            reason=f"场景「{scene_name}」多视角空间规划",
+                        )
+                        if db_job_plan is not None and ledger is not None:
+                            db_job_plan.usage_summary = _merge_usage_summary(
+                                db_job_plan.usage_summary, ledger.token_usage
+                            )
+                    except Exception:
+                        logger.exception("scene_views_llm_charge_failed", job_id=str(job_id))
                 await write_db.commit()
 
         async with sessions() as session:
@@ -413,13 +553,28 @@ async def _execute_asset_image_under_slot(
         if not result.url:
             raise MediaProviderError("result_url_missing", "图片生成完成但未返回下载地址", uncertain=True)
 
-        await set_progress(3, "正在保存成图...", 85)
+        await set_progress(3, "正在裁切并保存多视角图..." if is_scene_views else "正在保存成图...", 85)
+        scene_crop_detected = True
+        cropped_views_payload: dict[str, dict[str, Any]] = {}
         try:
             image_bytes = await downloader(result.url)
             ext, mime_type = detect_image_format(image_bytes)
             key = storage.make_key(job.user_id, "images", f"{job.id}.{ext}")
             await asyncio.to_thread(storage.put_bytes, key, image_bytes, mime_type)
             public_url = storage.public_url(key)
+            if is_scene_views:
+                crop_result = await asyncio.to_thread(crop_2x2_scene_views, image_bytes)
+                scene_crop_detected = crop_result.detected
+                if crop_result.detected:
+                    for vk, tile in crop_result.tiles.items():
+                        tile_key = storage.make_key(job.user_id, "images", f"{job.id}_{vk}.png")
+                        await asyncio.to_thread(storage.put_bytes, tile_key, tile.png_bytes, "image/png")
+                        cropped_views_payload[vk] = {
+                            "url": storage.public_url(tile_key),
+                            "key": tile_key,
+                            "width": tile.width,
+                            "height": tile.height,
+                        }
         except Exception as transfer_exc:
             async with sessions() as session:
                 db_job = await session.scalar(select(Job).where(Job.id == job_id))
@@ -457,7 +612,11 @@ async def _execute_asset_image_under_slot(
                     else (
                         f"片段 {clip_index} 分镜宫格完成结算（{tier.upper()}）"
                         if is_clip_grid
-                        else f"资产生图完成结算（{tier.upper()}）"
+                        else (
+                            f"场景 2×2 多视角生图完成结算（{tier.upper()}）"
+                            if is_scene_views
+                            else f"资产生图完成结算（{tier.upper()}）"
+                        )
                     )
                 )
                 await settle_media_credits(
@@ -593,6 +752,46 @@ async def _execute_asset_image_under_slot(
                             grid_layout=layout_key,
                             cell_mapping=cell_mapping,
                         )
+            elif is_scene_views and asset_id is not None:
+                db_asset = await session.scalar(
+                    select(ProjectAsset).where(ProjectAsset.id == asset_id).with_for_update()
+                )
+                if db_asset is not None:
+                    src_url = str(
+                        payload_in.get("sourceImageUrl") or db_asset.image_url or ""
+                    ).strip()
+                    now_iso = datetime.now(UTC).isoformat()
+                    if scene_crop_detected and cropped_views_payload:
+                        db_asset.scene_views = {
+                            "sourceImageUrl": src_url,
+                            "sheetImageUrl": public_url,
+                            "sheetImageKey": key,
+                            "modelId": model_id,
+                            "tier": tier,
+                            "ratio": ratio,
+                            "status": "ready",
+                            "warning": "",
+                            "updatedAt": now_iso,
+                            "views": cropped_views_payload,
+                        }
+                    else:
+                        prev_sv = (
+                            dict(db_asset.scene_views)
+                            if isinstance(db_asset.scene_views, dict)
+                            else {}
+                        )
+                        db_asset.scene_views = {
+                            **prev_sv,
+                            "sourceImageUrl": str(prev_sv.get("sourceImageUrl") or src_url),
+                            "sheetImageUrl": public_url,
+                            "sheetImageKey": key,
+                            "modelId": model_id,
+                            "tier": tier,
+                            "ratio": ratio,
+                            "status": "failed_crop",
+                            "warning": "本次未成功生成 2×2 分屏，请重新生成",
+                            "updatedAt": now_iso,
+                        }
             elif asset_id is not None:
                 db_asset = await session.scalar(select(ProjectAsset).where(ProjectAsset.id == asset_id))
                 if db_asset is not None:
@@ -622,7 +821,15 @@ async def _execute_asset_image_under_slot(
                 else (
                     f"片段 {clip_index} 分镜宫格图生成完成"
                     if is_clip_grid
-                    else "资产形象生成完成"
+                    else (
+                        (
+                            "场景多视角生成完成"
+                            if scene_crop_detected
+                            else "未检测到 2×2 分屏，请重新生成"
+                        )
+                        if is_scene_views
+                        else "资产形象生成完成"
+                    )
                 )
             )
             if is_canvas:
@@ -649,6 +856,20 @@ async def _execute_asset_image_under_slot(
                     "gridLayout": grid_layout or "3x3",
                     "cellMapping": cell_mapping,
                     "slotIndex": grid_image_slot,
+                }
+            elif is_scene_views:
+                db_job.result_payload = {
+                    "projectId": str(job.project_id) if job.project_id else None,
+                    "assetId": str(asset_id),
+                    "action": "scene_views_2x2",
+                    "cropDetected": scene_crop_detected,
+                    "warning": "" if scene_crop_detected else "本次未成功生成 2×2 分屏，请重新生成",
+                    "imageUrl": public_url,
+                    "imageKey": key,
+                    "modelId": model_id,
+                    "tier": tier,
+                    "ratio": ratio,
+                    "views": cropped_views_payload,
                 }
             else:
                 db_job.result_payload = {
@@ -721,7 +942,7 @@ async def _execute_asset_image_under_slot(
                     error_code=code,
                     job_type=job.job_type,
                 )
-            elif asset_id is not None:
+            elif asset_id is not None and not is_scene_views:
                 db_asset = await session.scalar(select(ProjectAsset).where(ProjectAsset.id == asset_id))
                 if db_asset is not None:
                     db_asset.image_status = "ready" if db_asset.image_url else "failed"

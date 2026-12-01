@@ -1,4 +1,4 @@
-import type { StudioAsset } from './studio-assets.ts'
+import { resolveAssetSceneViewUrl, type StudioAsset } from './studio-assets.ts'
 import type { StudioProject } from './studio-project.ts'
 import type { StoryboardClip } from './studio-storyboard.ts'
 
@@ -102,7 +102,7 @@ export function findClipStaleSceneReferences(
   for (const ref of clip.references) {
     if (ref.kind !== 'scene' || ref.syncedImageUrl === undefined) continue
     const live = byId.get(ref.assetId)
-    const liveUrl = (live?.imageUrl ?? '').trim()
+    const liveUrl = (resolveAssetSceneViewUrl(live, ref.viewKey) ?? '').trim()
     const syncedUrl = ref.syncedImageUrl.trim()
     if (!liveUrl || liveUrl === syncedUrl) continue
     const displayName = (live?.name || ref.name).trim()
@@ -116,7 +116,7 @@ export function findClipStaleSceneReferences(
 
 export function shouldRefreshRefsOnStaleRewrite(clip: StoryboardClip): boolean {
   for (const ref of clip.references ?? []) {
-    if (CUSTOM_REF_KINDS.has(ref.kind) || ref.mediaUrl) {
+    if (CUSTOM_REF_KINDS.has(ref.kind) || (ref.mediaUrl && !ref.viewKey)) {
       return false
     }
   }

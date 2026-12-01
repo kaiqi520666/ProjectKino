@@ -780,13 +780,26 @@ async def plan_clip_storyboard_grid(
     project_assets = list(
         await session.scalars(select(ProjectAsset).where(ProjectAsset.project_id == project.id))
     )
+    grid_model_id = (body.model_id if body else None) or ""
+    max_ref_images: int | None = None
+    if grid_model_id.strip():
+        from app.modules.catalog.models import AiModel
+
+        img_model = await session.scalar(
+            select(AiModel).where(AiModel.id == grid_model_id.strip(), AiModel.media_type == "image")
+        )
+        if img_model is not None:
+            max_ref_images = int((img_model.capabilities or {}).get("maxReferenceImages") or 9)
+    all_grid_refs = collect_clip_grid_image_references(clip, project_assets)
     (
         visual_style,
         world_summary,
         ref_assets_payload,
         reference_visuals,
         forbidden_names,
-    ) = collect_clip_grid_planning_inputs(project, clip, project_assets)
+    ) = collect_clip_grid_planning_inputs(
+        project, clip, project_assets, max_count=max_ref_images
+    )
 
     usage = RunUsage()
     planned = await plan_keyframe_grid(
@@ -830,6 +843,8 @@ async def plan_clip_storyboard_grid(
             grid_layout=planned.grid_layout,
             cell_mapping=planned.cell_mapping,
             ratio=ratio,
+            used_reference_count=len(ref_assets_payload),
+            total_reference_count=len(all_grid_refs),
         )
     )
 

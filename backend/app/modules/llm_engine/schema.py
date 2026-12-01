@@ -143,6 +143,7 @@ class Asset(Record):
     parentId: str | None = None
     variantLabel: str = ""
     imageUrl: str = ""
+    sceneViews: dict[str, str] = Field(default_factory=dict)
 
 
 class AssetResult(Record):
@@ -173,6 +174,9 @@ class StoryboardReference(Record):
     assetId: Text
     name: Text
     kind: AssetKind
+    viewKey: str | None = None
+    viewLabel: str | None = None
+    mediaUrl: str | None = None
 
 
 class StoryboardClip(Record):

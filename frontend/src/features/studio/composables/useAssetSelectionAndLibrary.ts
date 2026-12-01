@@ -18,7 +18,6 @@ export function useAssetSelectionAndLibrary(options: UseAssetSelectionAndLibrary
 
   const selectMode = ref(false)
   const checkedAssetIds = ref<string[]>([])
-  const togglingLibraryId = ref<string | null>(null)
   const batchCollecting = ref(false)
 
   onMounted(() => {
@@ -63,37 +62,6 @@ export function useAssetSelectionAndLibrary(options: UseAssetSelectionAndLibrary
     }
   }
 
-  function isAssetInLibrary(asset: StudioAsset): boolean {
-    return isCollectableMediaUrl(asset.imageUrl) && userAssets.isSaved('image', asset.imageUrl, asset.imageKey)
-  }
-
-  async function toggleAssetLibrary(asset: StudioAsset) {
-    if (!options.project.value.persisted || !isCollectableMediaUrl(asset.imageUrl)) return
-    const lockId = asset.backendId || asset.id
-    if (togglingLibraryId.value === lockId) return
-    togglingLibraryId.value = lockId
-    const title = assetDisplayName(asset)
-    try {
-      const result = await userAssets.toggleMediaAsset({
-        kind: 'image',
-        title,
-        mediaUrl: asset.imageUrl,
-        mediaKey: asset.imageKey ?? null,
-        mediaName: `${title}.png`,
-        sourceType: 'studio',
-        sourceId: asset.backendId ?? null,
-      })
-      ui.notify(
-        result.saved ? `已加入「${title}」到素材库` : `已从素材库移除「${title}」`,
-        result.saved ? 'success' : 'info',
-      )
-    } catch (error) {
-      ui.notify(apiErrorMessage(error), 'error')
-    } finally {
-      if (togglingLibraryId.value === lockId) togglingLibraryId.value = null
-    }
-  }
-
   async function collectSelectedAssets() {
     if (!options.project.value.persisted || batchCollecting.value || !checkedCollectableAssets.value.length) return
     batchCollecting.value = true
@@ -125,15 +93,12 @@ export function useAssetSelectionAndLibrary(options: UseAssetSelectionAndLibrary
     selectMode,
     checkedAssetIds,
     checkedSet,
-    togglingLibraryId,
     batchCollecting,
     checkedCollectableAssets,
     clearSelection,
     exitSelectMode,
     toggleSelectMode,
     toggleCardCheck,
-    isAssetInLibrary,
-    toggleAssetLibrary,
     collectSelectedAssets,
   }
 }

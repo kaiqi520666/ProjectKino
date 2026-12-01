@@ -121,6 +121,7 @@ class ProjectAsset(TimestampMixin, Base):
     image_history: Mapped[list[dict[str, Any]]] = mapped_column(
         JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
     )
+    scene_views: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     last_job_id: Mapped[UUID | None] = mapped_column()
 
 

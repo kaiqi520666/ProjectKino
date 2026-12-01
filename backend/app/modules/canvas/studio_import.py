@@ -47,6 +47,7 @@ class ImportAssetSpec:
     image_model_id: str | None = None
     image_tier: str | None = None
     image_history: list[dict[str, Any]] = field(default_factory=list)
+    scene_views: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -237,6 +238,58 @@ def _asset_title(asset: ImportAssetSpec) -> str:
     return base[:120]
 
 
+def _resolve_scene_view_media(
+    spec: ImportAssetSpec, view_key: str, ref: dict[str, Any] | None = None
+) -> tuple[str | None, str | None, str]:
+    default_labels = {
+        "reverse": "反打视角",
+        "left": "侧面视角",
+        "high": "俯拍全景",
+    }
+    label = (
+        str(ref.get("viewLabel") or "").strip()
+        if isinstance(ref, dict)
+        else ""
+    ) or default_labels.get(view_key, view_key)
+    raw_views = spec.scene_views.get("views") if isinstance(spec.scene_views, dict) else None
+    entry = raw_views.get(view_key) if isinstance(raw_views, dict) else None
+    if isinstance(entry, dict) and _is_persisted_url(entry.get("url")):
+        return (
+            str(entry["url"]).strip(),
+            str(entry.get("key") or "").strip() or None,
+            label,
+        )
+    fallback_url = str(ref.get("mediaUrl") or "").strip() if isinstance(ref, dict) else ""
+    if _is_persisted_url(fallback_url):
+        return fallback_url, None, label
+    return None, None, label
+
+
+def _collect_referenced_scene_views(
+    clips: list[ImportClipSpec], assets_by_id: dict[str, ImportAssetSpec]
+) -> list[tuple[str, str, dict[str, Any]]]:
+    ordered: list[tuple[str, str, dict[str, Any]]] = []
+    seen: set[tuple[str, str]] = set()
+    for clip in clips:
+        for ref in clip.references:
+            if not isinstance(ref, dict):
+                continue
+            ref_kind = str(ref.get("kind") or "").strip()
+            aid = str(ref.get("assetId") or "").strip()
+            vk = str(ref.get("viewKey") or "").strip()
+            if (
+                aid
+                and vk
+                and vk != "front"
+                and ref_kind != "storyboard_grid"
+                and aid in assets_by_id
+                and (aid, vk) not in seen
+            ):
+                seen.add((aid, vk))
+                ordered.append((aid, vk, ref))
+    return ordered
+
+
 def _collect_referenced_asset_ids(
     clips: list[ImportClipSpec], assets_by_id: dict[str, ImportAssetSpec]
 ) -> list[str]:
@@ -323,6 +376,7 @@ def build_or_merge_studio_import_graph(
     assets_group: dict[str, Any] | None = None
     clip_refs_group: dict[str, Any] | None = None
     existing_asset_nodes: dict[str, dict[str, Any]] = {}
+    existing_scene_view_nodes: dict[tuple[str, str], dict[str, Any]] = {}
     existing_clip_nodes: dict[str, dict[str, Any]] = {}
     existing_clip_ref_nodes: dict[tuple[str, str], dict[str, Any]] = {}
 
@@ -341,8 +395,12 @@ def build_or_merge_studio_import_graph(
         kind = meta.get("kind")
         if kind == "asset":
             aid = str(meta.get("assetId") or "").strip()
+            vk = str(meta.get("viewKey") or "").strip()
             if aid:
-                existing_asset_nodes[aid] = node
+                if vk and vk != "front":
+                    existing_scene_view_nodes[(aid, vk)] = node
+                else:
+                    existing_asset_nodes[aid] = node
         elif kind in ("grid", "clip_ref"):
             cid = str(meta.get("clipId") or "").strip()
             rk = str(meta.get("refKey") or "").strip()
@@ -353,9 +411,10 @@ def build_or_merge_studio_import_graph(
             if cid and cid not in existing_clip_nodes:
                 existing_clip_nodes[cid] = node
 
-    # 2) 收集并构建/合并引用到的项目资产（含换装变体主形象）
+    # 2) 收集并构建/合并引用到的项目资产（含换装变体主形象与场景多视角独立节点）
     target_clips = source.clips
     needed_asset_ids = _collect_referenced_asset_ids(target_clips, source.assets_by_id)
+    needed_scene_views = _collect_referenced_scene_views(target_clips, source.assets_by_id)
     has_variants_needed = any(
         bool(source.assets_by_id[aid].parent_asset_id) for aid in needed_asset_ids
     )
@@ -369,6 +428,11 @@ def build_or_merge_studio_import_graph(
         source.assets_by_id[aid]
         for aid in needed_asset_ids
         if aid not in existing_asset_nodes and bool(source.assets_by_id[aid].parent_asset_id)
+    ]
+    new_scene_views = [
+        (aid, vk, ref)
+        for aid, vk, ref in needed_scene_views
+        if (aid, vk) not in existing_scene_view_nodes
     ]
 
     # 先同步已有共享资产的新历史图（绝不覆盖画布当前主图与提示词）
@@ -388,8 +452,8 @@ def build_or_merge_studio_import_graph(
         if _merge_history_into_node(existing_node, history_entries):
             result.merged_asset_histories += 1
 
-    # 若有新资产需要导入，准备或扩展「本集资产」分组
-    if new_main_assets or new_variant_assets:
+    # 若有新资产或新场景副视角需要导入，准备或扩展「本集资产」分组
+    if new_main_assets or new_variant_assets or new_scene_views:
         if assets_group is None:
             has_right_col = has_variants_needed or bool(new_variant_assets)
             initial_w = ASSET_GROUP_W_2COL if has_right_col else ASSET_GROUP_W_1COL
@@ -493,6 +557,41 @@ def build_or_merge_studio_import_graph(
 
         for spec in new_main_assets:
             _spawn_asset_node(spec, ASSET_SUBCOL_LEFT_REL_X, next_left_y)
+            next_left_y += ASSET_STEP_Y
+
+        for aid, vk, ref in new_scene_views:
+            spec = source.assets_by_id[aid]
+            view_url, view_key_oss, view_label = _resolve_scene_view_media(spec, vk, ref)
+            title = f"{_asset_title(spec)} · {view_label}"[:120]
+            media = _to_canvas_media(
+                url=view_url,
+                key=view_key_oss,
+                name=f"{title}.png",
+            )
+            if media is not None and result.suggested_cover_url is None:
+                result.suggested_cover_url = media["url"]
+                result.suggested_cover_key = media.get("key")
+            view_node: dict[str, Any] = {
+                "id": str(uuid4()),
+                "type": "image",
+                "parentId": group_id,
+                "position": {"x": ASSET_SUBCOL_LEFT_REL_X, "y": next_left_y},
+                "data": {
+                    "title": title,
+                    **({"media": media} if media is not None else {}),
+                    "sourceMeta": {
+                        "projectId": source.project_id,
+                        "episodeNumber": source.episode_number,
+                        "kind": "asset",
+                        "assetId": spec.id,
+                        "viewKey": vk,
+                        "importedAt": now_iso,
+                    },
+                },
+            }
+            nodes.append(view_node)
+            existing_scene_view_nodes[(aid, vk)] = view_node
+            result.added_assets += 1
             next_left_y += ASSET_STEP_Y
 
         for spec in new_variant_assets:
@@ -629,7 +728,23 @@ def build_or_merge_studio_import_graph(
                 continue
             ref_kind = str(ref.get("kind") or "").strip()
             aid = str(ref.get("assetId") or "").strip()
+            vk = str(ref.get("viewKey") or "").strip()
             is_grid = ref_kind == "storyboard_grid" or aid.startswith("grid:")
+
+            # 场景副视角独立节点：按 (assetId, viewKey) 精确连接
+            if not is_grid and aid and vk and vk != "front" and (aid, vk) in existing_scene_view_nodes:
+                view_node = existing_scene_view_nodes[(aid, vk)]
+                node_id = str(view_node["id"])
+                resolved_slots[idx] = node_id
+                spec = source.assets_by_id.get(aid)
+                view_url = ""
+                if spec is not None:
+                    resolved_u, _, _ = _resolve_scene_view_media(spec, vk, ref)
+                    view_url = resolved_u or ""
+                if _is_persisted_url(view_url) and view_url not in grid_seen_urls:
+                    grid_seen_urls.add(view_url)
+                    image_ids_for_grid.append(node_id)
+                continue
 
             # 项目资产：视频提示词保留完整槽位顺序；宫格节点仅连入已出图且按 URL 去重后的图片以对齐 @[图片N]
             if not is_grid and aid and aid in existing_asset_nodes:

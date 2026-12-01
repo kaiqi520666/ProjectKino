@@ -21,6 +21,8 @@ export interface StoryboardReference {
   assetId: string
   name: string
   kind: 'character' | 'scene' | 'prop' | 'image' | 'video' | 'audio' | 'storyboard_grid'
+  viewKey?: string
+  viewLabel?: string
   mediaKind?: 'image' | 'video' | 'audio'
   mediaUrl?: string
   syncedImageUrl?: string

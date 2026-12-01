@@ -44,6 +44,7 @@ import {
   assetKindOptions,
   groupStudioAssets,
 } from '../studio-assets'
+import type { PersistedAssetOut } from '../api-types'
 import type { StudioAsset, StudioAssetDraft, StudioAssetGroup, StudioAssetKind } from '../studio-assets'
 import type { StudioProject } from '../studio-project'
 import { useStudioStore } from '../studio-store'
@@ -86,6 +87,7 @@ const {
   batchSubmitting,
   submittingAssetId,
   activeImageAssetIds,
+  activeSceneViewAssetIds,
   missingImageCount,
   pendingVariantWave,
   batchPhase,
@@ -93,32 +95,32 @@ const {
   cancelPendingVariantWave,
   dismissBatchBanner,
   isAssetGenerating,
+  isSceneViewsGenerating,
   assetJobAlert,
   dismissAssetJobAlert,
   openBatchDialog,
   submitBatchImageGeneration,
   retryFailedBatchAssets,
   generateAssetImage,
+  generateAssetSceneViews,
 } = useAssetImageBatch({
   project: projectRef,
   extractBusy,
   onAfterBatchSubmitted: () => exitSelectModeFn(),
   closeEditor: () => editor.value?.close(),
+  onAssetSynced: (updated) => editor.value?.syncAsset(updated),
 })
 
 const {
   selectMode,
   checkedAssetIds,
   checkedSet,
-  togglingLibraryId,
   batchCollecting,
   checkedCollectableAssets,
   clearSelection,
   exitSelectMode,
   toggleSelectMode,
   toggleCardCheck,
-  isAssetInLibrary,
-  toggleAssetLibrary,
   collectSelectedAssets,
 } = useAssetSelectionAndLibrary({
   project: projectRef,
@@ -399,6 +401,16 @@ async function deleteAsset() {
 function hasVariantAlert(asset: StudioAsset): boolean {
   return !!assetJobAlert(asset)
 }
+
+function handleEditorGenerateSceneViews(asset: StudioAsset, options: { modelId: string; tier: '2k' | '4k' }) {
+  void generateAssetSceneViews(asset, options)
+}
+
+function handleSceneViewsUpdated(updated: PersistedAssetOut) {
+  studio.applyPersistedAsset(props.project.id, updated)
+  const synced = (props.project.assets ?? []).find((a) => a.backendId === updated.id)
+  if (synced) editor.value?.syncAsset(synced)
+}
 </script>
 
 <template>
@@ -490,9 +502,8 @@ function hasVariantAlert(asset: StudioAsset): boolean {
                 :select-mode="selectMode"
                 :checked="!!card.active.backendId && checkedSet.has(card.active.backendId)"
                 :generating="isAssetGenerating(card.active)"
+                :generating-scene-views="isSceneViewsGenerating(card.active)"
                 :alert="assetJobAlert(card.active)"
-                :in-library="isAssetInLibrary(card.active)"
-                :toggling-library="togglingLibraryId === (card.active.backendId || card.active.id)"
                 :is-variant-generating="isAssetGenerating"
                 :has-variant-alert="hasVariantAlert"
                 @toggle-check="toggleCardCheck"
@@ -501,7 +512,6 @@ function hasVariantAlert(asset: StudioAsset): boolean {
                 @dismiss-alert="dismissAssetJobAlert"
                 @open-history="openAssetHistory"
                 @edit="editAsset"
-                @toggle-library="toggleAssetLibrary"
                 @delete="confirmAssetDeletion"
               />
             </li>
@@ -538,9 +548,12 @@ function hasVariantAlert(asset: StudioAsset): boolean {
       :default-tier="project.creation.settings.imageTier"
       :persisted="project.persisted"
       :generating-image="!!submittingAssetId"
+      :active-scene-view-asset-ids="activeSceneViewAssetIds"
       @create="createAsset"
       @save="saveAsset"
       @generate-image="generateAssetImage"
+      @generate-scene-views="handleEditorGenerateSceneViews"
+      @scene-views-updated="handleSceneViewsUpdated"
       @open-history="openAssetHistory"
     />
 

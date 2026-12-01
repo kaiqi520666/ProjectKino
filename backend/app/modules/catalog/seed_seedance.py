@@ -327,6 +327,7 @@ SEEDANCE_SPECS: list[SeedanceSpec] = [
         max_ref_audios=10,
         max_prompt_chars=15000,
         sort=25,
+        is_default_long=True,
     ),
     SeedanceSpec(
         model_id="cc-sd2.5-t-480",
@@ -490,7 +491,6 @@ SEEDANCE_SPECS: list[SeedanceSpec] = [
         max_ref_audios=5,
         max_prompt_chars=10000,
         sort=34,
-        is_default_long=True,
     ),
     SeedanceSpec(
         model_id="sd-2.5-f2-720",

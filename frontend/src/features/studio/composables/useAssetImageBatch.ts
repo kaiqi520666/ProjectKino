@@ -1,12 +1,13 @@
-import { computed, ref, type ComputedRef } from 'vue'
+import { computed, onBeforeUnmount, ref, watch, type ComputedRef } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import { apiErrorMessage } from '@/lib/api-error'
-import { getJob } from '@/lib/jobs'
+import { getJob, isJobWatchAbortedError, JobFailureError, watchJob } from '@/lib/jobs'
 import {
   getProjectDetail,
   startBatchGenerateAssetImages,
   startGenerateAssetImage,
+  startGenerateAssetSceneViews,
   updateAssetApi,
 } from '../api'
 import { useBatchJobTracker } from './useBatchJobTracker'
@@ -41,6 +42,7 @@ interface UseAssetImageBatchOptions {
   extractBusy: ComputedRef<boolean>
   onAfterBatchSubmitted?: () => void
   closeEditor?: () => void
+  onAssetSynced?: (asset: StudioAsset) => void
 }
 
 export function useAssetImageBatch(options: UseAssetImageBatchOptions) {
@@ -55,11 +57,104 @@ export function useAssetImageBatch(options: UseAssetImageBatchOptions) {
   const dismissedJobIds = ref<Set<string>>(new Set())
   const pendingVariantWave = ref<PendingVariantWave | null>(null)
   const batchPhase = ref<AssetBatchPhase>('single')
+  const submittingSceneViewAssetIds = ref<Set<string>>(new Set())
+  const liveSceneViewAssetIds = ref<Set<string>>(new Set())
+  const sceneViewControllers = new Map<string, AbortController>()
+
+  onBeforeUnmount(() => {
+    for (const controller of sceneViewControllers.values()) {
+      controller.abort()
+    }
+    sceneViewControllers.clear()
+  })
 
   const activeImageJobs = computed(() =>
     (options.project.value.activeJobs ?? []).filter(
-      (job) => job.jobType === 'asset_image' && job.jobMeta?.action !== 'clip_storyboard_grid',
+      (job) =>
+        job.jobType === 'asset_image'
+        && job.jobMeta?.action !== 'clip_storyboard_grid'
+        && job.jobMeta?.action !== 'scene_views_2x2',
     ),
+  )
+
+  const activeSceneViewJobs = computed(() =>
+    (options.project.value.activeJobs ?? []).filter(
+      (job) => job.jobType === 'asset_image' && job.jobMeta?.action === 'scene_views_2x2',
+    ),
+  )
+
+  const activeSceneViewAssetIds = computed(() => {
+    const ids = new Set<string>(submittingSceneViewAssetIds.value)
+    for (const id of liveSceneViewAssetIds.value) ids.add(id)
+    for (const job of activeSceneViewJobs.value) {
+      if (job.targetId) ids.add(job.targetId)
+    }
+    return ids
+  })
+
+  function setSceneViewTracking(assetId: string, active: boolean) {
+    const next = new Set(liveSceneViewAssetIds.value)
+    if (active) next.add(assetId)
+    else next.delete(assetId)
+    liveSceneViewAssetIds.value = next
+  }
+
+  function trackSceneViewsJob(jobId: string, targetAssetId: string, assetName: string) {
+    if (sceneViewControllers.has(jobId)) return
+    const controller = new AbortController()
+    sceneViewControllers.set(jobId, controller)
+    setSceneViewTracking(targetAssetId, true)
+
+    void watchJob(jobId, undefined, { signal: controller.signal })
+      .then(async () => {
+        try {
+          const detail = await getProjectDetail(options.project.value.id)
+          studio.hydrateProjectDetail(detail)
+        } catch {
+          // Ignore transient refresh error; next hydration will sync.
+        }
+        void auth.refreshBalance()
+        const updated = (options.project.value.assets ?? []).find(
+          (item) => item.backendId === targetAssetId,
+        )
+        if (updated) options.onAssetSynced?.(updated)
+        if (updated?.sceneViews?.status === 'failed_crop') {
+          ui.notify(`「${assetName}」未检测到 2×2 分屏，请重新生成`, 'info')
+        } else {
+          ui.notify(`「${assetName}」多视角已生成`, 'success')
+        }
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted || isJobWatchAbortedError(error)) return
+        void auth.refreshBalance()
+        if (error instanceof JobFailureError && error.status === 'review') {
+          ui.notify(error.message || `「${assetName}」多视角待后台核对（积分冻结中）`, 'info')
+        } else if (error instanceof JobFailureError) {
+          ui.notify(error.message || `「${assetName}」多视角生成失败（已退还冻结积分）`, 'error')
+        } else {
+          ui.notify(apiErrorMessage(error), 'error')
+        }
+      })
+      .finally(() => {
+        if (sceneViewControllers.get(jobId) === controller) {
+          sceneViewControllers.delete(jobId)
+        }
+        setSceneViewTracking(targetAssetId, false)
+      })
+  }
+
+  watch(
+    activeSceneViewJobs,
+    (jobs) => {
+      for (const job of jobs) {
+        if (!job.targetId) continue
+        const matched = (options.project.value.assets ?? []).find(
+          (item) => item.backendId === job.targetId,
+        )
+        trackSceneViewsJob(job.id, job.targetId, matched?.name || '场景')
+      }
+    },
+    { immediate: true },
   )
 
   const activeImageAssetIds = computed(() => {
@@ -177,7 +272,10 @@ export function useAssetImageBatch(options: UseAssetImageBatchOptions) {
     },
     isStillRunning: (detail) =>
       (detail.activeJobs ?? []).some(
-        (j) => j.jobType === 'asset_image' && j.jobMeta?.action !== 'clip_storyboard_grid',
+        (j) =>
+          j.jobType === 'asset_image'
+          && j.jobMeta?.action !== 'clip_storyboard_grid'
+          && j.jobMeta?.action !== 'scene_views_2x2',
       )
       || detail.assets.some((a) => a.imageStatus === 'generating'),
     onBatchComplete: ({ okCount, failCount }) => {
@@ -206,6 +304,10 @@ export function useAssetImageBatch(options: UseAssetImageBatchOptions) {
 
   function isAssetGenerating(asset: StudioAsset): boolean {
     return !!asset.backendId && activeImageAssetIds.value.has(asset.backendId)
+  }
+
+  function isSceneViewsGenerating(asset: StudioAsset): boolean {
+    return !!asset.backendId && activeSceneViewAssetIds.value.has(asset.backendId)
   }
 
   function assetJobAlert(asset: StudioAsset): AssetJobAlertInfo | null {
@@ -375,12 +477,58 @@ export function useAssetImageBatch(options: UseAssetImageBatchOptions) {
     }
   }
 
+  async function generateAssetSceneViews(
+    asset: StudioAsset,
+    genOptions: {
+      modelId: string
+      tier: '2k' | '4k'
+    },
+  ) {
+    if (!options.project.value.persisted || !asset.backendId) {
+      ui.notify('示例项目暂不支持生成场景多视角', 'info')
+      return
+    }
+    if (asset.kind !== 'scene') return
+    if (!asset.imageUrl || !/^https?:\/\//i.test(asset.imageUrl.trim())) {
+      ui.notify('请先生成或上传该场景的主图', 'info')
+      return
+    }
+    if (isSceneViewsGenerating(asset) || isAssetGenerating(asset)) return
+
+    const targetAssetId = asset.backendId
+    const nextSubmitting = new Set(submittingSceneViewAssetIds.value)
+    nextSubmitting.add(targetAssetId)
+    submittingSceneViewAssetIds.value = nextSubmitting
+    try {
+      const accepted = await startGenerateAssetSceneViews(options.project.value.id, targetAssetId, {
+        modelId: genOptions.modelId,
+        tier: genOptions.tier === '4k' ? '4k' : '2k',
+      })
+      void auth.refreshBalance()
+      trackSceneViewsJob(accepted.job.id, targetAssetId, asset.name)
+      try {
+        const detail = await getProjectDetail(options.project.value.id)
+        studio.hydrateProjectDetail(detail)
+      } catch {
+        // Tracking is already active via watchJob.
+      }
+      ui.notify(`已提交「${asset.name}」多视角生成`, 'success')
+    } catch (error) {
+      ui.notify(apiErrorMessage(error), 'error')
+    } finally {
+      const cleaned = new Set(submittingSceneViewAssetIds.value)
+      cleaned.delete(targetAssetId)
+      submittingSceneViewAssetIds.value = cleaned
+    }
+  }
+
   return {
     batchOpen,
     batchInitialIds,
     batchSubmitting,
     submittingAssetId,
     activeImageAssetIds,
+    activeSceneViewAssetIds,
     missingImageCount,
     pendingVariantWave,
     batchPhase,
@@ -388,11 +536,13 @@ export function useAssetImageBatch(options: UseAssetImageBatchOptions) {
     cancelPendingVariantWave,
     dismissBatchBanner,
     isAssetGenerating,
+    isSceneViewsGenerating,
     assetJobAlert,
     dismissAssetJobAlert,
     openBatchDialog,
     submitBatchImageGeneration,
     retryFailedBatchAssets,
     generateAssetImage,
+    generateAssetSceneViews,
   }
 }

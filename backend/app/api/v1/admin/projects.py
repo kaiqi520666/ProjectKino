@@ -196,9 +196,11 @@ async def admin_purge_archived_project(
 
     asset_rows = (
         await session.execute(
-            select(ProjectAsset.image_key, ProjectAsset.image_history).where(
-                ProjectAsset.project_id == project.id
-            )
+            select(
+                ProjectAsset.image_key,
+                ProjectAsset.image_history,
+                ProjectAsset.scene_views,
+            ).where(ProjectAsset.project_id == project.id)
         )
     ).all()
     clip_rows = (
@@ -218,12 +220,23 @@ async def admin_purge_archived_project(
         )
     )
     candidate_keys: set[str] = set()
-    for image_key, image_history in asset_rows:
+    for image_key, image_history, scene_views in asset_rows:
         if image_key:
             candidate_keys.add(image_key)
         for item in image_history or []:
             if isinstance(item, dict) and isinstance(item.get("key"), str) and item["key"].strip():
                 candidate_keys.add(item["key"].strip())
+        if isinstance(scene_views, dict):
+            sheet_key = scene_views.get("sheetImageKey")
+            if isinstance(sheet_key, str) and sheet_key.strip():
+                candidate_keys.add(sheet_key.strip())
+            raw_views = scene_views.get("views")
+            if isinstance(raw_views, dict):
+                for view_entry in raw_views.values():
+                    if isinstance(view_entry, dict):
+                        vk = view_entry.get("key")
+                        if isinstance(vk, str) and vk.strip():
+                            candidate_keys.add(vk.strip())
     for preview_key, video_key, video_history in clip_rows:
         if preview_key:
             candidate_keys.add(preview_key)

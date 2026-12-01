@@ -7,33 +7,22 @@ import { isJobWatchAbortedError, JobFailureError, watchJob } from '@/lib/jobs'
 import { getProjectDetail, planClipStoryboardGridApi, startGenerateClipStoryboardGrid } from '../api'
 import type { ModelCatalogItemOut, StoryboardGridCellMappingItem } from '../api-types'
 import { resolveDefaultImageModel, resolveImageTierForModel, type ImageTier } from '../model-defaults'
+import {
+  selectGridImageReferences,
+  type GridImageReferenceItem,
+  type GridReferenceCandidate,
+} from '../scene-view-helpers'
 import type { StudioProject } from '../studio-project'
 import type { StoryboardClip } from '../studio-storyboard'
 import { useStudioStore } from '../studio-store'
 
-interface ReferenceLike {
-  id: string
-  kind: string
-  displayName: string
-  mediaKind: 'image' | 'video' | 'audio'
-  imageUrl?: string
-}
-
-export interface GridImageReferenceItem {
-  id: string
-  slotIndex: number
-  tokenKey: string
-  label: string
-  displayName: string
-  kind: string
-  imageUrl: string
-}
+export { selectGridImageReferences, type GridImageReferenceItem }
 
 interface UseClipStoryboardGridOptions {
   project: ComputedRef<StudioProject>
   clips: ComputedRef<StoryboardClip[]>
   clip: ComputedRef<StoryboardClip | undefined>
-  references: ComputedRef<ReferenceLike[]>
+  references: ComputedRef<GridReferenceCandidate[]>
   selectedRatio: Ref<string>
   imageModels: Ref<ModelCatalogItemOut[]>
   ensureModelCatalog: () => Promise<unknown>
@@ -200,32 +189,14 @@ export function useClipStoryboardGrid(options: UseClipStoryboardGridOptions) {
     () => options.imageModels.value.find((m) => m.id === gridModelId.value) ?? options.imageModels.value[0] ?? null,
   )
 
-  const gridImageReferences = computed<GridImageReferenceItem[]>(() => {
+  const gridSelection = computed(() => {
     const rawMax = Number(currentGridModel.value?.capabilities?.maxReferenceImages)
     const maxRefs = Number.isFinite(rawMax) && rawMax > 0 ? Math.round(rawMax) : 9
-    const items: GridImageReferenceItem[] = []
-    const seenUrls = new Set<string>()
-    for (const refItem of options.references.value) {
-      if (refItem.kind === 'storyboard_grid' || refItem.id.startsWith('grid:')) continue
-      if (refItem.mediaKind !== 'image') continue
-      const url = (refItem.imageUrl ?? '').trim()
-      if (!/^https?:\/\//i.test(url) || seenUrls.has(url)) continue
-      seenUrls.add(url)
-      const slotIndex = items.length + 1
-      const tokenKey = `图片${slotIndex}`
-      items.push({
-        id: refItem.id,
-        slotIndex,
-        tokenKey,
-        label: `${tokenKey} · ${refItem.displayName}`,
-        displayName: refItem.displayName,
-        kind: refItem.kind,
-        imageUrl: url,
-      })
-      if (items.length >= maxRefs) break
-    }
-    return items
+    return selectGridImageReferences(options.references.value, maxRefs)
   })
+
+  const gridImageReferences = computed<GridImageReferenceItem[]>(() => gridSelection.value.items)
+  const gridTotalImageCount = computed(() => gridSelection.value.totalCount)
 
   const gridPromptReferences = computed<PromptReferenceOption[]>(() =>
     gridImageReferences.value.map((item) => ({
@@ -300,7 +271,10 @@ export function useClipStoryboardGrid(options: UseClipStoryboardGridOptions) {
       const planned = await planClipStoryboardGridApi(
         options.project.value.id,
         activeClip.backendId,
-        { ratio },
+        {
+          ratio,
+          ...(currentGridModel.value?.id ? { modelId: currentGridModel.value.id } : {}),
+        },
       )
       gridPrompt.value = planned.prompt
       gridLayout.value = planned.gridLayout
@@ -387,6 +361,7 @@ export function useClipStoryboardGrid(options: UseClipStoryboardGridOptions) {
     currentClipGridProgressLabel,
     currentGridModel,
     gridImageReferences,
+    gridTotalImageCount,
     gridPromptReferences,
     estimatedGridQuote,
     plannedGridSummary,

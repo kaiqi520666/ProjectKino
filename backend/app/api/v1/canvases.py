@@ -242,6 +242,7 @@ async def import_studio_to_canvas_endpoint(
                 image_model_id=a.image_model_id,
                 image_tier=a.image_tier,
                 image_history=list(a.image_history or []),
+                scene_views=dict(a.scene_views) if isinstance(a.scene_views, dict) else None,
             )
             for a in asset_rows
         },

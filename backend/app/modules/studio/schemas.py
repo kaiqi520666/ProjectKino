@@ -201,8 +201,21 @@ class GenerateAssetImageRequest(CamelModel):
     reference_urls: list[str] = Field(default_factory=list, max_length=16)
 
 
+class GenerateSceneViewsRequest(CamelModel):
+    model_id: str = Field(default="gpt-image-2", min_length=1, max_length=48)
+    tier: Literal["2k", "4k"] = "2k"
+
+
+class UpdateSceneViewRequest(CamelModel):
+    url: str | None = Field(default=None, max_length=2048)
+    key: str | None = Field(default=None, max_length=1024)
+    width: int | None = Field(default=None, ge=1, le=20000)
+    height: int | None = Field(default=None, ge=1, le=20000)
+
+
 class PlanClipGridRequest(CamelModel):
     ratio: str | None = Field(default=None, max_length=16)
+    model_id: str | None = Field(default=None, max_length=48)
 
 
 class PlanClipGridOut(CamelModel):
@@ -210,6 +223,8 @@ class PlanClipGridOut(CamelModel):
     grid_layout: str
     cell_mapping: list[dict[str, Any]]
     ratio: str
+    used_reference_count: int | None = None
+    total_reference_count: int | None = None
 
 
 class GenerateClipGridRequest(CamelModel):
@@ -327,6 +342,9 @@ class ProjectAssetOut(CamelModel):
     image_tier: str | None = None
     image_status: str
     image_history: list[MediaHistoryItemOut] = Field(default_factory=list)
+    scene_views: dict[str, Any] | None = None
+    scene_views_stale: bool = False
+    scene_view_recommended: bool = False
     last_job_id: UUID | None = None
     last_job_status: str | None = None
     last_job_error: str | None = None

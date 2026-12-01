@@ -271,6 +271,8 @@ def verify_designs(ctx: RunContext[DesignContext], batch: DesignBatch) -> Design
                 fail(f"道具 {design.id} 的生图提示词必须明确写出无手。")
             if not _PROP_SCALE.search(design.prompt):
                 fail(f"道具 {design.id} 的生图提示词必须写明尺度（手持级/桌面级/家具级尺度）。")
+        if ctx.deps.kind == "scene" and design.variants:
+            design.variants = []
         if len(design.variants) > MAX_VARIANTS_PER_ASSET:
             fail(
                 f"资产 {design.id} 的变体数量超过了上限（最多 {MAX_VARIANTS_PER_ASSET} 个），"

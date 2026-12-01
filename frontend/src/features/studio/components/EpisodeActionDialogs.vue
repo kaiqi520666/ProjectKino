@@ -34,6 +34,7 @@ const props = withDefaults(
     imageModels: ModelCatalogItemOut[]
     currentGridModel: ModelCatalogItemOut | null
     gridImageReferences?: GridImageReferenceItem[]
+    gridTotalImageCount?: number
     gridPromptReferences?: PromptReferenceOption[]
     defaultGridRatio: string
     planningGridPrompt: boolean
@@ -283,7 +284,13 @@ const addClipFormId = useId()
         />
       </div>
       <div v-if="gridImageReferences.length" class="episode-grid-refs">
-        <span class="ui-label">参考图（{{ gridImageReferences.length }}）</span>
+        <span class="ui-label">
+          参考图（{{
+            gridTotalImageCount && gridTotalImageCount > gridImageReferences.length
+              ? `${gridImageReferences.length}/${gridTotalImageCount}`
+              : gridImageReferences.length
+          }}）
+        </span>
         <div class="episode-grid-ref-strip">
           <ImagePreview
             v-for="refItem in gridImageReferences"

@@ -11,10 +11,18 @@ import { apiErrorMessage } from '@/lib/api-error'
 import { getProjectDetail, updateClipApi } from '../api'
 import type { ModelCatalogItemOut, PersistedClipReference } from '../api-types'
 import { assetCategoryItems, assetKindIcons } from '../asset-icons'
-import { assetDisplayName, assetStateLabel, findAssetSiblings, type StudioAsset } from '../studio-assets'
+import { resolveReferenceMediaUrl, resolveReferenceViewLabel } from '../scene-view-helpers'
+import {
+  assetDisplayName,
+  assetStateLabel,
+  findAssetSiblings,
+  type StudioAsset,
+} from '../studio-assets'
 import type { StudioProject } from '../studio-project'
 import type { EpisodeStoryboard, StoryboardClip } from '../studio-storyboard'
 import { useStudioStore } from '../studio-store'
+
+export { resolveReferenceMediaUrl, resolveReferenceViewLabel }
 
 export interface ResolvedClipReference {
   id: string
@@ -22,6 +30,8 @@ export interface ResolvedClipReference {
   displayName: string
   stateLabel: string
   kind: 'character' | 'scene' | 'prop' | 'image' | 'video' | 'audio' | 'storyboard_grid'
+  viewKey?: string
+  viewLabel?: string
   mediaKind: 'image' | 'video' | 'audio'
   modalityIndex: number
   mediaUrl?: string
@@ -84,7 +94,9 @@ export function useClipReferences(options: UseClipReferencesOptions) {
       return listed.map((reference) => {
         const live = projectAssetsById.value.get(reference.assetId)
         const boardAsset = assets.find((asset) => asset.id === reference.assetId)
-        const siblings = live ? findAssetSiblings(allAssets, live) : []
+        const siblings = live && live.kind !== 'scene' ? findAssetSiblings(allAssets, live) : []
+        const viewKey = reference.viewKey?.trim() || undefined
+        const viewLabel = resolveReferenceViewLabel(viewKey, reference.viewLabel)
         const mediaKind: 'image' | 'video' | 'audio' = live
           ? 'image'
           : reference.mediaKind
@@ -107,13 +119,20 @@ export function useClipReferences(options: UseClipReferencesOptions) {
                 : reference.kind === 'character' || reference.kind === 'scene' || reference.kind === 'prop'
                   ? assetKindIcons[reference.kind]
                   : ImageIcon
-        const mediaUrl = live?.imageUrl ?? boardAsset?.imageUrl ?? reference.mediaUrl
+        const mediaUrl = resolveReferenceMediaUrl(reference, live, boardAsset?.imageUrl)
+        const baseName = live ? assetDisplayName(live) : (boardAsset?.name || reference.name)
+        const displayName =
+          viewLabel && !baseName.endsWith(viewLabel)
+            ? `${baseName} · ${viewLabel}`
+            : baseName
         return {
           id: reference.assetId,
           name: live?.name || boardAsset?.name || reference.name,
-          displayName: live ? assetDisplayName(live) : (boardAsset?.name || reference.name),
+          displayName,
           stateLabel: live ? assetStateLabel(live) : '',
           kind: reference.kind,
+          ...(viewKey ? { viewKey } : {}),
+          ...(viewLabel ? { viewLabel } : {}),
           mediaKind,
           modalityIndex,
           mediaUrl,
@@ -170,9 +189,11 @@ export function useClipReferences(options: UseClipReferencesOptions) {
   const usedReferenceKeys = computed(() => {
     const keys: string[] = []
     for (const refItem of references.value) {
-      keys.push(refItem.id)
-      const live = projectAssetsById.value.get(refItem.id)
-      if (live?.backendId) keys.push(live.backendId)
+      if (!refItem.viewKey || refItem.viewKey === 'front') {
+        keys.push(refItem.id)
+        const live = projectAssetsById.value.get(refItem.id)
+        if (live?.backendId) keys.push(live.backendId)
+      }
       if (refItem.mediaUrl) keys.push(refItem.mediaUrl)
     }
     return keys
@@ -223,13 +244,18 @@ export function useClipReferences(options: UseClipReferencesOptions) {
   function serializeExistingRefs(): PersistedClipReference[] {
     return references.value.map((refItem, idx) => {
       const live = projectAssetsById.value.get(refItem.id)
+      const isSceneSubView = Boolean(refItem.viewKey && refItem.viewKey !== 'front')
       return {
         index: idx + 1,
         assetId: live?.backendId || refItem.id,
         assetCode: live ? refItem.id : undefined,
         name: refItem.displayName,
         kind: refItem.kind,
-        ...(!live && refItem.mediaUrl ? { mediaKind: refItem.mediaKind, mediaUrl: refItem.mediaUrl } : {}),
+        ...(refItem.viewKey ? { viewKey: refItem.viewKey } : {}),
+        ...(refItem.viewLabel ? { viewLabel: refItem.viewLabel } : {}),
+        ...((!live || isSceneSubView) && refItem.mediaUrl
+          ? { mediaKind: refItem.mediaKind, mediaUrl: refItem.mediaUrl }
+          : {}),
         ...(refItem.syncedImageUrl !== undefined ? { syncedImageUrl: refItem.syncedImageUrl } : {}),
         ...(refItem.gridLayout ? { gridLayout: refItem.gridLayout } : {}),
         ...(refItem.cellMapping?.length ? { cellMapping: refItem.cellMapping } : {}),

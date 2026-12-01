@@ -26,7 +26,8 @@ from app.modules.llm_engine.schema import (
 from app.modules.llm_engine.schema import (
     Episode as LlmEpisode,
 )
-from app.modules.llm_engine.timing import episode_seconds, render_script
+from app.modules.llm_engine.timing import ACTION_SECONDS, CHARS_PER_SECOND, episode_seconds, render_script
+from app.modules.media.scene_view_cropper import SCENE_VIEW_KEYS
 from app.modules.studio.models import Episode, Project, ProjectAsset, StoryboardClip
 from app.modules.studio.schemas import (
     AssetCreateRequest,
@@ -40,6 +41,7 @@ from app.modules.studio.schemas import (
     ProjectSummaryOut,
     StoryboardClipOut,
     UpdateProjectRequest,
+    UpdateSceneViewRequest,
 )
 
 _SCRIPT_CODE_RE = re.compile(r"^[CSP]\d+$")
@@ -188,15 +190,21 @@ def collect_clip_grid_image_references(
     *,
     max_count: int | None = None,
 ) -> list[dict[str, Any]]:
-    """统一收集片段宫格生图/规划/画布共用的有效参考图，按顺序连续编号 1..N（URL 去重）。"""
+    """统一收集片段宫格生图/规划/画布共用的有效参考图（支持场景多视角 viewKey）。
+
+    当有效参考图数超过 max_count（如 9 或 14 张图片模型上限）时，按固定优先级截取并连续重排 1..K：
+    角色 -> 场景主视角 -> 主场景 180°反打 -> 道具/自定义图片 -> 其余场景视角。
+    """
     by_uuid = {str(a.id): a for a in project_assets}
     by_code = {a.asset_code: a for a in project_assets}
     ordered_refs = sorted(
         list(clip.references or []),
         key=lambda item: int(item.get("index", 999)) if isinstance(item, dict) else 999,
     )
-    items: list[dict[str, Any]] = []
+    raw_items: list[dict[str, Any]] = []
     seen_urls: set[str] = set()
+    first_scene_asset_id: str | None = None
+
     for raw_ref in ordered_refs:
         if not isinstance(raw_ref, dict):
             continue
@@ -204,25 +212,38 @@ def collect_clip_grid_image_references(
         if raw_ref.get("kind") == "storyboard_grid" or rid.startswith("grid:"):
             continue
         rcode = str(raw_ref.get("assetCode") or "").strip()
+        view_key = str(raw_ref.get("viewKey") or "").strip() or None
+        view_label = str(raw_ref.get("viewLabel") or "").strip() or None
         matched = by_uuid.get(rid) or by_code.get(rcode) or by_code.get(rid)
         if matched is not None:
-            img_url = (matched.image_url or "").strip()
+            if view_key and view_key != "front":
+                view_urls = extract_scene_view_urls(matched)
+                img_url = (view_urls.get(view_key) or str(raw_ref.get("mediaUrl") or "")).strip()
+            else:
+                img_url = (matched.image_url or "").strip()
             if not img_url.startswith(("http://", "https://")) or img_url in seen_urls:
                 continue
             seen_urls.add(img_url)
-            label = (
+            if matched.kind == "scene" and first_scene_asset_id is None:
+                first_scene_asset_id = str(matched.id)
+            base_label = (
                 f"{matched.name}（{matched.variant_label}）"
                 if matched.variant_label
                 else matched.name
             )
-            items.append(
+            label = (
+                f"{base_label} · {view_label or view_key}"
+                if view_key and view_key != "front"
+                else base_label
+            )
+            raw_items.append(
                 {
-                    "slot": len(items) + 1,
                     "kind": matched.kind,
                     "name": label,
                     "appearance": (matched.description or matched.prompt or "")[:160],
                     "url": img_url,
                     "assetId": str(matched.id),
+                    "viewKey": view_key,
                 }
             )
         else:
@@ -234,25 +255,61 @@ def collect_clip_grid_image_references(
                     continue
                 seen_urls.add(img_url)
                 ref_name = str(raw_ref.get("name") or "参考图片").strip()
-                items.append(
+                raw_items.append(
                     {
-                        "slot": len(items) + 1,
                         "kind": "image",
                         "name": ref_name,
                         "appearance": "",
                         "url": img_url,
                         "assetId": rid,
+                        "viewKey": None,
                     }
                 )
-        if max_count is not None and len(items) >= max_count:
-            break
-    return items
+
+    chosen = raw_items
+    if max_count is not None and len(raw_items) > max_count:
+        def _grid_priority(entry_idx: int, entry: dict[str, Any]) -> tuple[int, int]:
+            kind = entry["kind"]
+            vk = entry.get("viewKey")
+            if kind == "character":
+                return (0, entry_idx)
+            if kind == "scene" and (not vk or vk == "front"):
+                return (1, entry_idx)
+            if kind == "scene" and vk == "reverse" and entry["assetId"] == first_scene_asset_id:
+                return (2, entry_idx)
+            if kind in ("prop", "image"):
+                return (3, entry_idx)
+            return (4, entry_idx)
+
+        keep_indices = {
+            idx
+            for idx, _ in sorted(
+                enumerate(raw_items),
+                key=lambda pair: _grid_priority(pair[0], pair[1]),
+            )[:max_count]
+        }
+        chosen = [item for idx, item in enumerate(raw_items) if idx in keep_indices]
+
+    return [
+        {
+            "slot": slot_no,
+            "kind": item["kind"],
+            "name": item["name"],
+            "appearance": item["appearance"],
+            "url": item["url"],
+            "assetId": item["assetId"],
+            **({"viewKey": item["viewKey"]} if item.get("viewKey") else {}),
+        }
+        for slot_no, item in enumerate(chosen, 1)
+    ]
 
 
 def collect_clip_grid_planning_inputs(
     project: Project,
     clip: StoryboardClip,
     project_assets: list[ProjectAsset],
+    *,
+    max_count: int | None = None,
 ) -> tuple[str, str, list[dict[str, Any]], list[tuple[str, str]], tuple[str, ...]]:
     """提取分镜宫格规划所需的画风、世界观、资产文本槽位、实际参考图及角色禁用名。"""
     proj_settings = dict(project.settings or {})
@@ -271,7 +328,7 @@ def collect_clip_grid_planning_inputs(
         )
         if part
     )
-    grid_refs = collect_clip_grid_image_references(clip, project_assets)
+    grid_refs = collect_clip_grid_image_references(clip, project_assets, max_count=max_count)
     ref_assets_payload: list[dict[str, Any]] = [
         {
             "slot": item["slot"],
@@ -310,7 +367,99 @@ async def load_jobs_by_id(session: AsyncSession, job_ids: set[UUID]) -> dict[UUI
     return {row.id: row for row in rows}
 
 
-def serialize_asset_out(asset: ProjectAsset, last_job: Job | None = None) -> ProjectAssetOut:
+def extract_scene_view_urls(asset: ProjectAsset) -> dict[str, str]:
+    """Return active non-empty viewKey -> http(s) URL mapping for a scene asset."""
+    if asset.kind != "scene" or not isinstance(asset.scene_views, dict):
+        return {}
+    raw_views = asset.scene_views.get("views")
+    if not isinstance(raw_views, dict):
+        return {}
+    result: dict[str, str] = {}
+    for key in SCENE_VIEW_KEYS:
+        entry = raw_views.get(key)
+        if not isinstance(entry, dict):
+            continue
+        url = str(entry.get("url") or "").strip()
+        if url.startswith(("http://", "https://")):
+            result[key] = url
+    return result
+
+
+def is_scene_views_stale(asset: ProjectAsset) -> bool:
+    if asset.kind != "scene" or not isinstance(asset.scene_views, dict):
+        return False
+    src = str(asset.scene_views.get("sourceImageUrl") or "").strip()
+    live = (asset.image_url or "").strip()
+    if not src or not live:
+        return False
+    return src != live
+
+
+def compute_recommended_scene_codes(episodes: list[Episode]) -> set[str]:
+    """Deterministic recommendation: >=2 appearances OR >=25s total OR >=2 speakers & >=3 dialogue beats."""
+    counts: dict[str, int] = {}
+    totals: dict[str, float] = {}
+    recommended: set[str] = set()
+    for ep in episodes:
+        for raw_scene in ep.scenes or []:
+            if not isinstance(raw_scene, dict):
+                continue
+            sid = str(raw_scene.get("sceneId") or "").strip()
+            if not sid:
+                continue
+            counts[sid] = counts.get(sid, 0) + 1
+            flow = raw_scene.get("flow") if isinstance(raw_scene.get("flow"), list) else []
+            scene_sec = 0.0
+            speakers: set[str] = set()
+            dialogue_beats = 0
+            for beat in flow:
+                if not isinstance(beat, dict):
+                    continue
+                line = beat.get("line")
+                if isinstance(line, str) and line.strip():
+                    chars = sum(not ch.isspace() for ch in line)
+                    scene_sec += chars / CHARS_PER_SECOND
+                    dialogue_beats += 1
+                    spk = str(beat.get("speaker") or "").strip()
+                    if spk and spk != "VO":
+                        speakers.add(spk)
+                else:
+                    scene_sec += ACTION_SECONDS
+            totals[sid] = totals.get(sid, 0.0) + scene_sec
+            if len(speakers) >= 2 and dialogue_beats >= 3:
+                recommended.add(sid)
+    for sid, cnt in counts.items():
+        if cnt >= 2 or totals.get(sid, 0.0) >= 25.0:
+            recommended.add(sid)
+    return recommended
+
+
+def collect_scene_clues(episodes: list[Episode], scene_code: str, *, limit: int = 10) -> list[str]:
+    clues: list[str] = []
+    for ep in episodes:
+        for raw_scene in ep.scenes or []:
+            if not isinstance(raw_scene, dict) or raw_scene.get("sceneId") != scene_code:
+                continue
+            lighting = str(raw_scene.get("lighting") or "").strip()
+            if lighting:
+                clues.append(f"第{ep.number}集·光线：{lighting[:80]}")
+            flow = raw_scene.get("flow") if isinstance(raw_scene.get("flow"), list) else []
+            for beat in flow:
+                if isinstance(beat, dict):
+                    action = str(beat.get("action") or "").strip()
+                    if action:
+                        clues.append(f"第{ep.number}集：{action[:80]}")
+                if len(clues) >= limit:
+                    return clues[:limit]
+    return clues[:limit]
+
+
+def serialize_asset_out(
+    asset: ProjectAsset,
+    last_job: Job | None = None,
+    *,
+    recommended_scene_codes: set[str] | None = None,
+) -> ProjectAssetOut:
     return ProjectAssetOut(
         id=asset.id,
         asset_code=asset.asset_code,
@@ -327,6 +476,13 @@ def serialize_asset_out(asset: ProjectAsset, last_job: Job | None = None) -> Pro
         image_tier=asset.image_tier,
         image_status=asset.image_status,
         image_history=_parse_history_items(asset.image_history),
+        scene_views=dict(asset.scene_views) if isinstance(asset.scene_views, dict) else None,
+        scene_views_stale=is_scene_views_stale(asset),
+        scene_view_recommended=(
+            asset.kind == "scene"
+            and recommended_scene_codes is not None
+            and asset.asset_code in recommended_scene_codes
+        ),
         last_job_id=asset.last_job_id,
         last_job_status=last_job.status if last_job is not None else None,
         last_job_error=(
@@ -707,6 +863,8 @@ async def get_project_detail(session: AsyncSession, *, project_id: UUID, user_id
             last_job = jobs_by_id.get(clip.last_job_id) if clip.last_job_id else None
             storyboards.setdefault(ep_num, []).append(serialize_clip_out(clip, last_job))
 
+    recommended_scene_codes = compute_recommended_scene_codes(episodes)
+
     return ProjectDetailOut(
         id=project.id,
         name=project.name,
@@ -719,7 +877,11 @@ async def get_project_detail(session: AsyncSession, *, project_id: UUID, user_id
         script_confirmed=project.script_confirmed,
         episodes=[EpisodeOut.model_validate(ep) for ep in episodes],
         assets=[
-            serialize_asset_out(a, jobs_by_id.get(a.last_job_id) if a.last_job_id else None)
+            serialize_asset_out(
+                a,
+                jobs_by_id.get(a.last_job_id) if a.last_job_id else None,
+                recommended_scene_codes=recommended_scene_codes,
+            )
             for a in assets
         ],
         storyboards=storyboards,
@@ -795,6 +957,7 @@ async def build_asset_result_from_db(
                 parentId=code_by_uuid.get(a.parent_asset_id) if a.parent_asset_id else None,
                 variantLabel=(a.variant_label or "") if a.parent_asset_id else "",
                 imageUrl=(a.image_url or "").strip(),
+                sceneViews=extract_scene_view_urls(a),
             )
             for a in ordered_rows
         ],
@@ -1093,11 +1256,29 @@ def _build_storyboard_clip_row(
             "index": ref.index,
             "assetId": str(matched.id) if matched else ref.assetId,
             "assetCode": ref.assetId,
-            "name": matched_name,
+            "name": ref.name if getattr(ref, "viewKey", None) else matched_name,
             "kind": ref.kind,
         }
+        view_key = getattr(ref, "viewKey", None)
+        view_label = getattr(ref, "viewLabel", None)
+        ref_media_url = (getattr(ref, "mediaUrl", None) or "").strip()
+        if view_key:
+            ref_entry["viewKey"] = view_key
+        if view_label:
+            ref_entry["viewLabel"] = view_label
+        if ref_media_url:
+            ref_entry["mediaKind"] = "image"
+            ref_entry["mediaUrl"] = ref_media_url
         if matched is not None:
-            ref_entry["syncedImageUrl"] = (matched.image_url or "").strip()
+            if view_key and view_key != "front":
+                view_urls = extract_scene_view_urls(matched)
+                resolved_url = view_urls.get(view_key) or ref_media_url
+                if resolved_url:
+                    ref_entry["mediaKind"] = "image"
+                    ref_entry["mediaUrl"] = resolved_url
+                    ref_entry["syncedImageUrl"] = resolved_url
+            else:
+                ref_entry["syncedImageUrl"] = (matched.image_url or "").strip()
         refs.append(ref_entry)
     return StoryboardClip(
         project_id=project_id,
@@ -1297,6 +1478,8 @@ async def create_project_asset(
             raise AppError(400, "nested_variant_not_allowed", "变体只能归属到主资产，不支持多级嵌套")
         if parent.kind != body.kind:
             raise AppError(400, "variant_kind_mismatch", "变体类型必须与主资产一致")
+        if body.kind == "scene" or parent.kind == "scene":
+            raise AppError(400, "scene_variant_not_supported", "场景资产不支持创建变体，请新建独立场景资产")
         if not variant_label:
             raise AppError(400, "variant_label_required", "请为变体填写状态标签（如 晚宴礼服、深夜、碎裂）")
 
@@ -1403,6 +1586,62 @@ async def delete_asset_image_history(
     if asset.image_url and entry.get("url") == asset.image_url:
         raise AppError(400, "cannot_delete_active_history", "当前正在使用的版本不可删除，请先切换其他版本")
     asset.image_history = [item for item in history if item.get("id") != history_id]
+    await session.flush()
+    return asset
+
+
+async def update_asset_scene_view(
+    session: AsyncSession,
+    *,
+    project: Project,
+    asset_id: UUID,
+    view_key: str,
+    body: UpdateSceneViewRequest,
+) -> ProjectAsset:
+    if view_key not in SCENE_VIEW_KEYS:
+        raise AppError(400, "invalid_scene_view_key", f"不支持的视角键：{view_key}")
+    asset = await session.scalar(
+        select(ProjectAsset)
+        .where(ProjectAsset.id == asset_id, ProjectAsset.project_id == project.id)
+        .with_for_update()
+    )
+    if asset is None:
+        raise AppError(404, "asset_not_found", "资产不存在")
+    if asset.kind != "scene":
+        raise AppError(400, "scene_asset_required", "仅场景资产支持多视角管理")
+
+    current = dict(asset.scene_views) if isinstance(asset.scene_views, dict) else {}
+    raw_views = current.get("views")
+    views: dict[str, dict[str, Any]] = (
+        {k: dict(v) for k, v in raw_views.items() if isinstance(v, dict)}
+        if isinstance(raw_views, dict)
+        else {}
+    )
+    clean_url = (body.url or "").strip() if body.url is not None else ""
+    if not clean_url:
+        views.pop(view_key, None)
+    else:
+        if not clean_url.startswith(("http://", "https://")):
+            raise AppError(400, "invalid_view_url", "视角图片地址必须为有效的 HTTP/HTTPS 链接")
+        entry: dict[str, Any] = {"url": clean_url}
+        if body.key and body.key.strip():
+            entry["key"] = body.key.strip()
+        if body.width is not None:
+            entry["width"] = body.width
+        if body.height is not None:
+            entry["height"] = body.height
+        views[view_key] = entry
+        if not current.get("sourceImageUrl") and asset.image_url:
+            current["sourceImageUrl"] = asset.image_url.strip()
+
+    if not views and not current.get("sheetImageUrl"):
+        asset.scene_views = None
+    else:
+        current["views"] = views
+        current["status"] = "ready" if views else current.get("status", "ready")
+        current["warning"] = "" if views else current.get("warning", "")
+        current["updatedAt"] = _now_iso_utc()
+        asset.scene_views = current
     await session.flush()
     return asset
 
@@ -1530,15 +1769,33 @@ async def apply_regenerated_clip(
                 if matched and matched.variant_label
                 else (matched.name if matched else str(ref.get("name") or code))
             )
+            view_key = str(ref.get("viewKey") or "").strip() or None
+            view_label = str(ref.get("viewLabel") or "").strip() or None
+            ref_media_url = str(ref.get("mediaUrl") or "").strip()
             ref_entry: dict[str, Any] = {
                 "index": int(ref.get("index") or len(refs) + 1),
                 "assetId": str(matched.id) if matched else code,
                 "assetCode": code,
-                "name": matched_name,
+                "name": str(ref.get("name") or matched_name) if view_key else matched_name,
                 "kind": str(ref.get("kind") or "character"),
             }
+            if view_key:
+                ref_entry["viewKey"] = view_key
+            if view_label:
+                ref_entry["viewLabel"] = view_label
+            if ref_media_url:
+                ref_entry["mediaKind"] = "image"
+                ref_entry["mediaUrl"] = ref_media_url
             if matched is not None:
-                ref_entry["syncedImageUrl"] = (matched.image_url or "").strip()
+                if view_key and view_key != "front":
+                    view_urls = extract_scene_view_urls(matched)
+                    resolved_url = view_urls.get(view_key) or ref_media_url
+                    if resolved_url:
+                        ref_entry["mediaKind"] = "image"
+                        ref_entry["mediaUrl"] = resolved_url
+                        ref_entry["syncedImageUrl"] = resolved_url
+                else:
+                    ref_entry["syncedImageUrl"] = (matched.image_url or "").strip()
             refs.append(ref_entry)
         clip.references = refs
     elif clip.references:
@@ -1549,9 +1806,17 @@ async def apply_regenerated_clip(
             item = dict(ref)
             code = str(item.get("assetCode") or "").strip()
             raw_asset_id = str(item.get("assetId") or "").strip()
+            view_key = str(item.get("viewKey") or "").strip() or None
             matched = assets_by_code.get(code) or assets_by_uuid.get(raw_asset_id)
             if matched is not None:
-                item["syncedImageUrl"] = (matched.image_url or "").strip()
+                if view_key and view_key != "front":
+                    view_urls = extract_scene_view_urls(matched)
+                    resolved_url = view_urls.get(view_key) or str(item.get("mediaUrl") or "").strip()
+                    if resolved_url:
+                        item["mediaUrl"] = resolved_url
+                        item["syncedImageUrl"] = resolved_url
+                else:
+                    item["syncedImageUrl"] = (matched.image_url or "").strip()
             elif item.get("mediaUrl"):
                 item["syncedImageUrl"] = str(item.get("mediaUrl") or "").strip()
             updated_refs.append(item)
@@ -1593,15 +1858,33 @@ async def persist_generated_new_clip(
             if matched and matched.variant_label
             else (matched.name if matched else str(ref.get("name") or code))
         )
+        view_key = str(ref.get("viewKey") or "").strip() or None
+        view_label = str(ref.get("viewLabel") or "").strip() or None
+        ref_media_url = str(ref.get("mediaUrl") or "").strip()
         ref_entry: dict[str, Any] = {
             "index": int(ref.get("index") or len(refs) + 1),
             "assetId": str(matched.id) if matched else code,
             "assetCode": code,
-            "name": matched_name,
+            "name": str(ref.get("name") or matched_name) if view_key else matched_name,
             "kind": str(ref.get("kind") or "character"),
         }
+        if view_key:
+            ref_entry["viewKey"] = view_key
+        if view_label:
+            ref_entry["viewLabel"] = view_label
+        if ref_media_url:
+            ref_entry["mediaKind"] = "image"
+            ref_entry["mediaUrl"] = ref_media_url
         if matched is not None:
-            ref_entry["syncedImageUrl"] = (matched.image_url or "").strip()
+            if view_key and view_key != "front":
+                view_urls = extract_scene_view_urls(matched)
+                resolved_url = view_urls.get(view_key) or ref_media_url
+                if resolved_url:
+                    ref_entry["mediaKind"] = "image"
+                    ref_entry["mediaUrl"] = resolved_url
+                    ref_entry["syncedImageUrl"] = resolved_url
+            else:
+                ref_entry["syncedImageUrl"] = (matched.image_url or "").strip()
         refs.append(ref_entry)
     return await _insert_clip_at_position(
         session,

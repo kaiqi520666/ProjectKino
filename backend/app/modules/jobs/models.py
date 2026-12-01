@@ -104,6 +104,7 @@ class Job(TimestampMixin, Base):
             return None
         safe_keys = (
             "action",
+            "assetId",
             "episodeNumber",
             "episodeId",
             "clipId",

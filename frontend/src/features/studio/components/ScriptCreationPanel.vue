@@ -183,7 +183,7 @@ function estimatedClipsForSegment(segmentCap: number): number | null {
   if (typeof draft.value.secondsPerEpisode !== 'number' || draft.value.secondsPerEpisode < minEpisodeDuration) {
     return null
   }
-  return Math.max(1, Math.ceil(draft.value.secondsPerEpisode / (segmentCap * 0.8)))
+  return Math.max(1, Math.round(draft.value.secondsPerEpisode / segmentCap))
 }
 const hasValidContent = computed(() =>
   mode.value === 'story' ? validateStory(story.value) === null : !!file.value,

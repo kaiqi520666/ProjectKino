@@ -44,11 +44,13 @@ from app.modules.studio.schemas import (
     BatchGenerateAssetImagesRequest,
     BatchSkippedAssetOut,
     GenerateAssetImageRequest,
+    GenerateSceneViewsRequest,
     ProjectAssetOut,
     ProjectJobAcceptedOut,
     SelectMediaHistoryRequest,
     SuggestVariantPromptOut,
     SuggestVariantPromptRequest,
+    UpdateSceneViewRequest,
 )
 from app.modules.studio.service import (
     create_project_asset,
@@ -56,6 +58,7 @@ from app.modules.studio.service import (
     delete_project_asset,
     get_owned_project,
     select_asset_image_history,
+    update_asset_scene_view,
     update_project_asset,
 )
 
@@ -163,6 +166,8 @@ async def suggest_asset_variant_prompt_endpoint(
     )
     if target is None:
         raise AppError(404, "asset_not_found", "资产不存在")
+    if target.kind == "scene":
+        raise AppError(400, "scene_variant_not_supported", "场景资产不支持变体，请新建独立场景资产")
     parent = target
     if target.parent_asset_id is not None:
         root = await session.scalar(
@@ -488,3 +493,121 @@ async def generate_asset_image(
     await session.commit()
     await enqueue_asset_image_job(job.id)
     return ApiResponse(data=ProjectJobAcceptedOut(project_id=project.id, job=JobOut.model_validate(job)))
+
+
+@router.post(
+    "/{project_id}/assets/{asset_id}/scene-views/generate",
+    response_model=ApiResponse[ProjectJobAcceptedOut],
+    status_code=202,
+)
+async def generate_asset_scene_views(
+    project_id: UUID,
+    asset_id: UUID,
+    body: GenerateSceneViewsRequest,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ApiResponse[ProjectJobAcceptedOut]:
+    project = await get_owned_project(session, project_id=project_id, user_id=user.id)
+    asset = await session.scalar(
+        select(ProjectAsset).where(ProjectAsset.id == asset_id, ProjectAsset.project_id == project.id)
+    )
+    if asset is None:
+        raise AppError(404, "asset_not_found", "资产不存在")
+    if asset.kind != "scene":
+        raise AppError(400, "scene_asset_required", "仅场景资产支持生成多视角")
+    main_image_url = (asset.image_url or "").strip()
+    if not main_image_url.startswith(("http://", "https://")):
+        raise AppError(400, "scene_main_image_required", "请先生成或上传场景主图后再生成多视角")
+
+    full_idem_key = f"scene_views:{user.id}:{idempotency_key}" if idempotency_key else None
+    if full_idem_key:
+        existing_job = await find_job_by_idempotency_key(
+            session, user_id=user.id, idempotency_key=full_idem_key
+        )
+        if existing_job is not None and existing_job.project_id == project.id:
+            return ApiResponse(
+                data=ProjectJobAcceptedOut(
+                    project_id=project.id, job=JobOut.model_validate(existing_job)
+                )
+            )
+
+    existing_active = await session.scalar(
+        select(Job.id).where(
+            Job.project_id == project.id,
+            Job.job_type == "asset_image",
+            Job.target_id == str(asset.id),
+            Job.status.in_(ACTIVE_JOB_STATUSES),
+        )
+    )
+    if existing_active is not None:
+        raise AppError(409, "asset_image_in_progress", f"场景「{asset.name}」正在生图中，请等待当前任务完成")
+
+    await assert_llm_balance_positive(session, user.id)
+    model = await validate_image_model_and_infra(
+        session, model_id=body.model_id, tier=body.tier, ratio=None
+    )
+    amount, rate_snapshot = await quote_image_price(
+        session,
+        model_id=model.id,
+        tier=body.tier,
+        usage_multiplier=user.usage_multiplier,
+    )
+    fallback_ratio = str(project.settings.get("ratio") or "16:9")
+    job, created = await create_job_with_status(
+        session,
+        user_id=user.id,
+        project_id=project.id,
+        job_type="asset_image",
+        target_id=str(asset.id),
+        input_payload={
+            "action": "scene_views_2x2",
+            "assetId": str(asset.id),
+            "modelId": model.id,
+            "tier": body.tier,
+            "ratio": fallback_ratio,
+            "sourceImageUrl": main_image_url,
+            "referenceUrls": [main_image_url],
+        },
+        step_total=4,
+        step_label=f"场景「{asset.name}」多视角任务已排队",
+        idempotency_key=full_idem_key,
+    )
+    if not created:
+        return ApiResponse(
+            data=ProjectJobAcceptedOut(project_id=project.id, job=JobOut.model_validate(job))
+        )
+    await freeze_media_credits(
+        session,
+        user_id=user.id,
+        business_type="image",
+        business_id=job.id,
+        model_id=model.id,
+        amount=amount,
+        rate_snapshot=rate_snapshot,
+        reason=f"场景「{asset.name}」2×2 多视角生图（{body.tier.upper()}）",
+    )
+    await session.commit()
+    await enqueue_asset_image_job(job.id)
+    return ApiResponse(data=ProjectJobAcceptedOut(project_id=project.id, job=JobOut.model_validate(job)))
+
+
+@router.patch(
+    "/{project_id}/assets/{asset_id}/scene-views/{view_key}",
+    response_model=ApiResponse[ProjectAssetOut],
+)
+async def patch_asset_scene_view(
+    project_id: UUID,
+    asset_id: UUID,
+    view_key: str,
+    body: UpdateSceneViewRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ApiResponse[ProjectAssetOut]:
+    project = await get_owned_project(session, project_id=project_id, user_id=user.id)
+    asset = await update_asset_scene_view(
+        session, project=project, asset_id=asset_id, view_key=view_key, body=body
+    )
+    await session.commit()
+    await session.refresh(asset)
+    return ApiResponse(data=await _serialize_single_asset(session, asset))

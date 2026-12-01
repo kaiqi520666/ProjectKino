@@ -134,7 +134,8 @@ const emit = defineEmits<{
             </button>
           </div>
           <span class="episode-asset-name" :title="asset.displayName">{{ asset.name }}</span>
-          <DropdownMenuRoot v-if="persisted && clipBackendId && asset.siblings.length >= 2">
+          <span v-if="asset.viewLabel" class="episode-asset-view-label" :title="asset.displayName">{{ asset.viewLabel }}</span>
+          <DropdownMenuRoot v-if="persisted && clipBackendId && asset.kind !== 'scene' && asset.siblings.length >= 2">
             <DropdownMenuTrigger
               type="button"
               class="episode-variant-trigger"
@@ -345,6 +346,18 @@ button.episode-asset-thumb {
   display: block;
   margin-top: 4px;
   font-size: 12px;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.episode-asset-view-label {
+  display: block;
+  margin-top: 1px;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--color-muted);
   overflow: hidden;
   text-align: center;
   text-overflow: ellipsis;

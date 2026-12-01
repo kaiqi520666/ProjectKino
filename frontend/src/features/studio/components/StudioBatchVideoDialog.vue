@@ -7,7 +7,7 @@ import { fallbackImgToOriginal, ossImageUrl, ossVideoSnapshotUrl } from '@/lib/o
 import type { ModelCatalogItemOut } from '../api-types'
 import VideoModelPicker from './VideoModelPicker.vue'
 import VideoParamsPopover from './VideoParamsPopover.vue'
-import type { StudioAsset } from '../studio-assets'
+import { resolveAssetSceneViewUrl, type StudioAsset } from '../studio-assets'
 import type { StoryboardClip } from '../studio-storyboard'
 import { resolveDefaultVideoModel } from '../model-defaults'
 
@@ -83,9 +83,12 @@ const maxReferenceAudios = computed(() => {
 function missingReferenceName(clip: StoryboardClip): string {
   for (const refItem of clip.references ?? []) {
     const asset = assetsByCode.value.get(refItem.assetId) ?? assetsByBackendId.value.get(refItem.assetId)
-    const url = (asset?.imageUrl ?? refItem.mediaUrl ?? '').trim()
+    const resolved = resolveAssetSceneViewUrl(asset, refItem.viewKey)
+    const url = (resolved ?? refItem.mediaUrl ?? '').trim()
     if (!url.startsWith('http://') && !url.startsWith('https://')) {
-      return asset?.name || refItem.name || '参考素材'
+      return refItem.viewLabel
+        ? `${asset?.name || refItem.name || '参考素材'} · ${refItem.viewLabel}`
+        : (asset?.name || refItem.name || '参考素材')
     }
   }
   return ''

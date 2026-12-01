@@ -1,4 +1,13 @@
-import type { JobOut, MediaHistoryItemOut } from './api-types.ts'
+import type { JobOut, MediaHistoryItemOut, SceneViewKey, SceneViewsDataOut } from './api-types.ts'
+
+export const SCENE_VIEW_KEYS: readonly SceneViewKey[] = ['reverse', 'left', 'high'] as const
+
+export const SCENE_VIEW_LABELS: Record<'front' | SceneViewKey, string> = {
+  front: '主视角',
+  reverse: '反打视角',
+  left: '侧面视角',
+  high: '俯拍全景',
+}
 
 export const assetKindOptions = [
   { value: 'character', label: '角色' },
@@ -24,9 +33,38 @@ export interface StudioAsset {
   imageTier?: string
   imageStatus?: string
   imageHistory?: MediaHistoryItemOut[]
+  sceneViews?: SceneViewsDataOut | null
+  sceneViewsStale?: boolean
+  sceneViewRecommended?: boolean
   lastJobId?: string
   lastJobStatus?: JobOut['status']
   lastJobError?: string
+}
+
+export function resolveAssetSceneViewUrl(
+  asset: Pick<StudioAsset, 'imageUrl' | 'sceneViews'> | undefined,
+  viewKey?: string,
+): string | undefined {
+  if (!asset) return undefined
+  if (!viewKey || viewKey === 'front') return asset.imageUrl
+  const tile = asset.sceneViews?.views?.[viewKey as SceneViewKey]
+  return tile?.url || undefined
+}
+
+export function countAssetSceneViews(
+  asset: Pick<StudioAsset, 'kind' | 'imageUrl' | 'sceneViews'> | undefined,
+): number {
+  if (!asset || asset.kind !== 'scene') return 0
+  const views = asset.sceneViews?.views
+  let extra = 0
+  if (views) {
+    for (const key of SCENE_VIEW_KEYS) {
+      const url = views[key]?.url?.trim()
+      if (url && /^https?:\/\//i.test(url)) extra += 1
+    }
+  }
+  if (extra === 0) return 0
+  return asset.imageUrl ? extra + 1 : extra
 }
 
 export type StudioAssetDraft = Pick<
@@ -41,7 +79,7 @@ export interface StudioAssetGroup {
 
 export const variantLabelSuggestions: Record<StudioAssetKind, readonly string[]> = {
   character: ['晚宴礼服', '便装', '受伤战损', '雨中湿身', '回忆/年轻'],
-  scene: ['深夜', '黄昏', '雨夜', '灯火通明', '损毁/凌乱'],
+  scene: [],
   prop: ['碎裂', '拆封', '沾血', '启动/发光', '陈旧破损'],
 }
 

@@ -33,6 +33,7 @@ from app.modules.llm_engine.schema import (
 from app.modules.llm_engine.script_gen import ProgressCallback, _notify, prompt, skill_instructions
 from app.modules.llm_engine.text_quality import detect_world_taboos, normalize_zh_punctuation
 from app.modules.llm_engine.timing import beat_seconds
+from app.modules.media.scene_view_cropper import SCENE_VIEW_KEYS, SCENE_VIEW_LABELS
 
 logger = structlog.get_logger(__name__)
 
@@ -40,6 +41,10 @@ MIN_CUT_SECONDS = 2.0
 MAX_CUT_SECONDS = 5.0
 CUT_LENGTH_LIMIT = MAX_CUT_SECONDS + 1.0
 MIN_SEGMENT_SECONDS = 5
+MIN_SUBSCENE_SECONDS = 4.5
+MAX_SCENES_PER_SEGMENT = 2
+MAX_REFS_15S = 8
+MAX_REFS_30S = 20
 DESIGN_BATCH_SEGMENTS = 4
 MAX_VISUAL_REF_IMAGES = 16
 BatchReadyCallback = Callable[[int, int, list[StoryboardClip], dict], Awaitable[None]]
@@ -263,6 +268,8 @@ class Cut:
     seconds: float
     beat_range: tuple[int, int]
     visual_beat: str = ""
+    scene_id: str = ""
+    scene_entry_index: int = 0
 
 
 @dataclass(frozen=True)
@@ -272,6 +279,24 @@ class Segment:
     cuts: tuple[Cut, ...]
     seconds: float
     beat_range: tuple[int, int]
+    scenes: tuple[Scene, ...] = ()
+
+    @property
+    def all_scenes(self) -> tuple[Scene, ...]:
+        return self.scenes if self.scenes else (self.scene,)
+
+    @property
+    def distinct_scene_ids(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(s.sceneId for s in self.all_scenes))
+
+
+@dataclass(frozen=True)
+class _ExpandedSlot:
+    asset_id: str
+    kind: Literal["character", "scene", "prop"]
+    view_key: str | None = None
+    view_label: str | None = None
+    media_url: str | None = None
 
 
 @dataclass(frozen=True)
@@ -283,6 +308,7 @@ class DesignContext:
     kind_by_id: dict[str, Literal["character", "scene", "prop"]]
     episode: int = 0
     required_speakers: dict[int, tuple[str, ...]] = field(default_factory=dict)
+    required_scenes: dict[int, tuple[str, ...]] = field(default_factory=dict)
     variants_by_parent: dict[str, tuple[str, ...]] = field(default_factory=dict)
     world: World | None = None
     visual_cut_indices: dict[int, frozenset[int]] = field(default_factory=dict)
@@ -312,11 +338,12 @@ class CutDesign(Record):
     shot: Text
     sfx: str = ""
     framePrompt: Text
+    sceneViewKey: Literal["front", "reverse", "left", "high"] | None = None
 
 
 class SegmentDesign(Record):
     id: int
-    references: Annotated[list[str], Field(min_length=1, max_length=6)]
+    references: Annotated[list[str], Field(min_length=1, max_length=10)]
     sceneLayout: Text
     soundscape: str = ""
     music: str = ""
@@ -427,6 +454,145 @@ def _reference_order(ids: list[str], catalog: dict[str, Asset] | None = None) ->
     )
 
 
+def _expand_and_cap_references(
+    design_refs: Sequence[str],
+    segment: Segment,
+    catalog: dict[str, Asset],
+    *,
+    cap: int,
+) -> list[_ExpandedSlot]:
+    """Expand enabled scene multi-views and enforce fixed slot caps (15s<=8, 30s<=20)."""
+    deduped = list(dict.fromkeys(design_refs))
+    chars = [aid for aid in deduped if _asset_kind(aid, catalog) == "character"]
+    raw_scenes = [aid for aid in deduped if _asset_kind(aid, catalog) == "scene"]
+    props = [aid for aid in deduped if _asset_kind(aid, catalog) == "prop"]
+
+    # Order scenes by appearance in segment
+    seg_scene_order = list(segment.distinct_scene_ids)
+    scenes = sorted(
+        raw_scenes,
+        key=lambda sid: (
+            seg_scene_order.index(_root_id(sid, catalog))
+            if _root_id(sid, catalog) in seg_scene_order
+            else 99,
+            raw_scenes.index(sid),
+        ),
+    )
+
+    max_slots = MAX_REFS_15S if cap <= 15 else MAX_REFS_30S
+
+    def _valid_views(scene_aid: str) -> dict[str, str]:
+        asset = catalog.get(scene_aid)
+        if asset is None or not asset.sceneViews:
+            return {}
+        return {
+            vk: url.strip()
+            for vk in SCENE_VIEW_KEYS
+            for url in [asset.sceneViews.get(vk, "")]
+            if isinstance(url, str) and _is_http_image_url(url)
+        }
+
+    scene_views_map = {sid: _valid_views(sid) for sid in scenes}
+
+    # Priority selection pool:
+    # 1. Characters -> 2. Scene front views -> 3. Primary scene reverse -> 4. Props -> 5. Other scene views
+    selected_chars: list[str] = []
+    selected_scene_views: dict[str, list[str]] = {sid: [] for sid in scenes}
+    selected_props: list[str] = []
+    used_count = 0
+
+    for cid in chars:
+        if used_count >= max_slots:
+            break
+        selected_chars.append(cid)
+        used_count += 1
+
+    for sid in scenes:
+        if used_count >= max_slots:
+            break
+        selected_scene_views[sid].append("front")
+        used_count += 1
+
+    if scenes and used_count < max_slots:
+        primary_sid = scenes[0]
+        if "reverse" in scene_views_map.get(primary_sid, {}):
+            selected_scene_views[primary_sid].append("reverse")
+            used_count += 1
+
+    for pid in props:
+        if used_count >= max_slots:
+            break
+        selected_props.append(pid)
+        used_count += 1
+
+    for sid_idx, sid in enumerate(scenes):
+        avail = scene_views_map.get(sid, {})
+        for vk in SCENE_VIEW_KEYS:
+            if sid_idx == 0 and vk == "reverse":
+                continue
+            if vk in avail and used_count < max_slots:
+                selected_scene_views[sid].append(vk)
+                used_count += 1
+
+    slots: list[_ExpandedSlot] = []
+    for cid in selected_chars:
+        slots.append(_ExpandedSlot(asset_id=cid, kind="character"))
+    for sid in scenes:
+        chosen_views = selected_scene_views.get(sid, [])
+        avail = scene_views_map.get(sid, {})
+        has_multi = len(chosen_views) >= 2
+        if "front" in chosen_views:
+            slots.append(
+                _ExpandedSlot(
+                    asset_id=sid,
+                    kind="scene",
+                    view_key="front" if has_multi else None,
+                    view_label=SCENE_VIEW_LABELS["front"] if has_multi else None,
+                )
+            )
+        for vk in SCENE_VIEW_KEYS:
+            if vk in chosen_views and vk in avail:
+                slots.append(
+                    _ExpandedSlot(
+                        asset_id=sid,
+                        kind="scene",
+                        view_key=vk,
+                        view_label=SCENE_VIEW_LABELS.get(vk, vk),
+                        media_url=avail[vk],
+                    )
+                )
+    for pid in selected_props:
+        slots.append(_ExpandedSlot(asset_id=pid, kind="prop"))
+    return slots
+
+
+def _build_storyboard_references(
+    slots: Sequence[_ExpandedSlot],
+    catalog: dict[str, Asset],
+    outline_names: dict[str, str],
+) -> list[StoryboardReference]:
+    refs: list[StoryboardReference] = []
+    for position, slot in enumerate(slots, 1):
+        base_name = _display_asset_name(slot.asset_id, catalog, outline_names)
+        display_name = (
+            f"{base_name} · {slot.view_label}"
+            if slot.view_key and slot.view_key != "front" and slot.view_label
+            else base_name
+        )
+        refs.append(
+            StoryboardReference(
+                index=position,
+                assetId=slot.asset_id,
+                name=display_name,
+                kind=slot.kind,
+                viewKey=slot.view_key if slot.view_key and slot.view_key != "front" else None,
+                viewLabel=slot.view_label if slot.view_key and slot.view_key != "front" else None,
+                mediaUrl=slot.media_url,
+            )
+        )
+    return refs
+
+
 def _format_grouped_slot_headers(entries: Sequence[tuple[str, str]]) -> list[str]:
     grouped: dict[str, list[str]] = {}
     for slot_token, category in entries:
@@ -527,6 +693,8 @@ def _format_cut_line(
     bound_shot: str,
     dialogue_segment: str,
     sfx: str,
+    *,
+    prefix: str = "",
 ) -> str:
     lens_clean = (lens or "").strip().rstrip("，,。；; ")
     head = f"{shot_size}，{lens_clean}，{camera}" if lens_clean else f"{shot_size}，{camera}"
@@ -534,7 +702,8 @@ def _format_cut_line(
     body_text = f"{body}。" if body else ""
     sfx_clean = (sfx or "").strip().strip("<>《》").rstrip("。；; ")
     sfx_part = f"<{sfx_clean}>" if sfx_clean else ""
-    return f"[{start_s}-{end_s}s] {head}。{body_text}{dialogue_segment}{sfx_part}"
+    lead = f"{prefix}{head}" if prefix else head
+    return f"[{start_s}-{end_s}s] {lead}。{body_text}{dialogue_segment}{sfx_part}"
 
 
 def compose_seedance(
@@ -546,21 +715,106 @@ def compose_seedance(
     names = {**scene_names, **character_names, **prop_names}
     catalog = {asset.id: asset for asset in assets.assets}
 
-    ordered = _reference_order(design.references, catalog)
-    blocks: list[str] = _format_grouped_slot_headers(
-        [(f"@[图片{number}]", _asset_kind(asset_id, catalog)) for number, asset_id in enumerate(ordered, 1)]
-    )
+    cap = script.settings.maxSegmentDuration
+    expanded = _expand_and_cap_references(design.references, segment, catalog, cap=cap)
 
-    name_to_slot = _build_slot_name_map(ordered, catalog, names)
+    char_tokens: list[str] = []
+    prop_tokens: list[str] = []
+    scene_slots_by_root: dict[str, list[tuple[int, _ExpandedSlot]]] = {}
+    slot_num_by_scene_view: dict[tuple[str, str], int] = {}
+    ordered_slot_by_root: dict[str, tuple[int, str]] = {}
+
+    for number, slot in enumerate(expanded, 1):
+        root_id = _root_id(slot.asset_id, catalog)
+        ordered_slot_by_root.setdefault(root_id, (number, slot.asset_id))
+        if slot.kind == "character":
+            char_tokens.append(f"@[图片{number}]")
+        elif slot.kind == "prop":
+            prop_tokens.append(f"@[图片{number}]")
+        elif slot.kind == "scene":
+            scene_slots_by_root.setdefault(root_id, []).append((number, slot))
+            vk = slot.view_key or "front"
+            slot_num_by_scene_view[(root_id, vk)] = number
+
+    blocks: list[str] = []
+    if char_tokens:
+        blocks.append(f"角色外观参考：{'、'.join(char_tokens)}")
+    is_cross_scene = len(segment.distinct_scene_ids) >= 2
+    for scene_root_id, entries in scene_slots_by_root.items():
+        s_name = names.get(scene_root_id, scene_root_id)
+        if len(entries) >= 2:
+            view_parts = [
+                f"@[图片{num}]（{s.view_label or SCENE_VIEW_LABELS.get(s.view_key or 'front', '主视角')}）"
+                for num, s in entries
+            ]
+            blocks.append(
+                f"场景环境参考（{s_name}）：{'、'.join(view_parts)}"
+                f"——以上几张图共同定义「{s_name}」同一空间的不同机位，绝非不同房间"
+            )
+        else:
+            num, _ = entries[0]
+            if is_cross_scene:
+                blocks.append(f"场景环境参考（{s_name}）：@[图片{num}]")
+            else:
+                blocks.append(f"场景环境参考：@[图片{num}]")
+    if prop_tokens:
+        blocks.append(f"关键道具参考：{'、'.join(prop_tokens)}")
+
+    # 跨场人物归属隔离声明，杜绝不同场景角色串台同框
+    if is_cross_scene:
+        scene_char_groups: list[str] = []
+        chars_by_scene: dict[str, list[str]] = {}
+        for sc in segment.all_scenes:
+            bucket = chars_by_scene.setdefault(sc.sceneId, [])
+            for cid in sc.characters:
+                if cid not in bucket:
+                    bucket.append(cid)
+        for sid in segment.distinct_scene_ids:
+            s_name = names.get(sid, sid)
+            s_slots = [f"@[图片{num}]" for num, _ in scene_slots_by_root.get(sid, [])]
+            s_ref = "/".join(s_slots) if s_slots else sid
+            c_tokens = [
+                f"@[图片{ordered_slot_by_root[cid][0]}]"
+                for cid in chars_by_scene.get(sid, [])
+                if cid in ordered_slot_by_root
+            ]
+            if c_tokens:
+                scene_char_groups.append(f"场景「{s_name}」（{s_ref}）仅出现 {'、'.join(c_tokens)}")
+            else:
+                scene_char_groups.append(f"场景「{s_name}」（{s_ref}）为空镜")
+        if scene_char_groups:
+            blocks.append(
+                f"场景与人物归属隔离：{'；'.join(scene_char_groups)}，严禁跨场景人物同框串台。"
+            )
+
+    # 构建基础名称 -> 槽位映射（按首个出现槽位，即角色/道具/场景主视角）
+    primary_ordered_ids: list[str] = []
+    primary_slot_map: dict[str, str] = {}
+    for number, slot in enumerate(expanded, 1):
+        if slot.kind == "scene" and slot.view_key and slot.view_key != "front":
+            continue
+        token = f"@[图片{number}]"
+        asset_id = slot.asset_id
+        primary_ordered_ids.append(asset_id)
+        asset = catalog.get(asset_id)
+        root_id = _root_id(asset_id, catalog)
+        display = _display_asset_name(asset_id, catalog, names)
+        base_name = names.get(root_id) or (asset.name if asset else "")
+        raw_name = asset.name if asset else ""
+        candidates = [display, base_name, raw_name]
+        if raw_name and "（" in raw_name:
+            candidates.append(raw_name.split("（", 1)[0])
+        for cand in candidates:
+            cleaned = (cand or "").strip()
+            if len(cleaned) >= 2:
+                primary_slot_map.setdefault(cleaned, token)
+    name_to_slot = sorted(primary_slot_map.items(), key=lambda pair: len(pair[0]), reverse=True)
+
     style = script.settings.visualStyleLabel or script.settings.visualStyle
     scene_anchor = _bind_slot_tokens(design.blocking, name_to_slot)
     blocks.extend(["", _format_style_and_scene_line(style, scene_anchor)])
 
     voices = {asset.id: asset.voice for asset in assets.assets if asset.voice}
-    ordered_slot_by_root: dict[str, tuple[int, str]] = {}
-    for number, asset_id in enumerate(ordered, 1):
-        ordered_slot_by_root.setdefault(_root_id(asset_id, catalog), (number, asset_id))
-
     speaker_ids: list[str] = []
     for cut in segment.cuts:
         for beat in cut.beats:
@@ -573,13 +827,13 @@ def compose_seedance(
                 speaker_ids.append(beat.speaker)
     voiced: list[str] = []
     for speaker_id in speaker_ids:
-        slot = ordered_slot_by_root.get(speaker_id)
-        matched_asset_id = slot[1] if slot else speaker_id
+        slot_entry = ordered_slot_by_root.get(speaker_id)
+        matched_asset_id = slot_entry[1] if slot_entry else speaker_id
         voice_text = voices.get(matched_asset_id) or voices.get(speaker_id)
         if not voice_text:
             continue
-        if slot is not None:
-            voiced.append(f"@[图片{slot[0]}]：{voice_text}")
+        if slot_entry is not None:
+            voiced.append(f"@[图片{slot_entry[0]}]：{voice_text}")
         else:
             voiced.append(f"{names.get(speaker_id, speaker_id)}：{voice_text}")
     if voiced:
@@ -591,11 +845,51 @@ def compose_seedance(
         [cut.seconds for cut in segment.cuts],
         total_seconds=int(round(segment.seconds)),
     )
+    prev_scene_id = ""
     for (cut, shot), (start_s, end_s) in zip(
         zip(segment.cuts, sorted(design.cuts, key=lambda item: item.index), strict=False),
         time_ranges,
         strict=False,
     ):
+        cut_scene_id = cut.scene_id or segment.scene.sceneId
+        desired_vk = shot.sceneViewKey or "front"
+        chosen_slot_num = slot_num_by_scene_view.get(
+            (cut_scene_id, desired_vk)
+        ) or slot_num_by_scene_view.get((cut_scene_id, "front"))
+        effective_vk = (
+            desired_vk
+            if (cut_scene_id, desired_vk) in slot_num_by_scene_view
+            else "front"
+        )
+
+        # 若该镜使用场景非主视角，优先将本镜中的场景名绑定到对应视角槽位
+        cut_name_to_slot = name_to_slot
+        if chosen_slot_num is not None and effective_vk != "front":
+            override_map = dict(primary_slot_map)
+            scene_label = (names.get(cut_scene_id) or "").strip()
+            if len(scene_label) >= 2:
+                override_map[scene_label] = f"@[图片{chosen_slot_num}]"
+            cut_name_to_slot = sorted(
+                override_map.items(), key=lambda pair: len(pair[0]), reverse=True
+            )
+
+        bound_shot = _bind_slot_tokens(shot.shot, cut_name_to_slot)
+        cut_prefix = ""
+        if prev_scene_id and cut_scene_id != prev_scene_id:
+            target_name = names.get(cut_scene_id, cut_scene_id)
+            if chosen_slot_num is not None:
+                cut_prefix = f"硬切至{target_name}（@[图片{chosen_slot_num}]），"
+            else:
+                cut_prefix = f"硬切至{target_name}，"
+        elif (
+            chosen_slot_num is not None
+            and effective_vk != "front"
+            and f"@[图片{chosen_slot_num}]" not in bound_shot
+        ):
+            v_label = SCENE_VIEW_LABELS.get(effective_vk, effective_vk)
+            cut_prefix = f"（{v_label} @[图片{chosen_slot_num}]）"
+
+        prev_scene_id = cut_scene_id
         blocks.append(
             _format_cut_line(
                 start_s,
@@ -603,9 +897,10 @@ def compose_seedance(
                 shot.shotSize,
                 shot.camera,
                 shot.lens,
-                _bind_slot_tokens(shot.shot, name_to_slot),
+                bound_shot,
                 _dialogue(cut, character_names, slot_by_speaker_id=slot_by_root_num),
                 shot.sfx,
+                prefix=cut_prefix,
             )
         )
 
@@ -659,7 +954,21 @@ def verify_designs(ctx: RunContext[DesignContext], design: StoryboardDesign) -> 
                 "同一角色/场景/道具在单段内只能选 1 个最匹配当前状态的版本。",
                 meta,
             )
-        if not any(
+        required_scenes = ctx.deps.required_scenes.get(segment.id, ())
+        covered_roots = {ctx.deps.root_by_id.get(aid, aid) for aid in segment.references}
+        if required_scenes:
+            missing_scenes = [sid for sid in required_scenes if sid not in covered_roots]
+            for sid in list(missing_scenes):
+                if sid in available and len(segment.references) < 10:
+                    segment.references.append(sid)
+                    covered_roots.add(sid)
+                    missing_scenes.remove(sid)
+            if missing_scenes:
+                _retry(
+                    f"第 {segment.id} 段的 references 必须包含本段全部场景：{list(required_scenes)}。",
+                    meta,
+                )
+        elif not any(
             ctx.deps.kind_by_id.get(asset_id, _asset_kind(asset_id)) == "scene"
             for asset_id in segment.references
         ):
@@ -673,12 +982,12 @@ def verify_designs(ctx: RunContext[DesignContext], design: StoryboardDesign) -> 
             if speaker_id not in available or speaker_id in covered_roots:
                 continue
             has_variants = bool(ctx.deps.variants_by_parent.get(speaker_id))
-            if not has_variants and len(segment.references) < 6:
+            if not has_variants and len(segment.references) < 10:
                 segment.references.append(speaker_id)
                 covered_roots.add(speaker_id)
             else:
                 missing_speakers.append(speaker_id)
-        if missing_speakers and len(required) <= 5:
+        if missing_speakers and len(required) <= 8:
             _retry(
                 f"第 {segment.id} 段有台词说话人 {missing_speakers} 未选入 references，"
                 "请补充对应角色或最贴合当前状态的变体（否则角色音色无法绑定 @[图片N]）。",
@@ -805,24 +1114,13 @@ def split_cuts(numbered: list[tuple[Beat, int]], *, cap: int = 15) -> tuple[Cut,
     )
 
 
-def _resolve_segment_target_seconds(real_total: float, cap: int) -> int:
-    """分档智能吸附：主戏吃满 30s/15s 一口价，11–15s 中短戏吸附整 15s，短切场保留自然秒数。"""
-    if cap <= 15:
-        if real_total >= 10.0:
-            return cap
-        return max(MIN_SEGMENT_SECONDS, min(cap, round(real_total)))
-
-    if real_total >= 20.0:
-        return cap
-    if 11.0 <= real_total <= 15.0:
-        return 15
-    if 15.0 < real_total < 20.0:
-        return min(cap, round(real_total))
-    return max(MIN_SEGMENT_SECONDS, round(real_total))
+def _resolve_segment_target_seconds(_real_total: float, cap: int) -> int:
+    """全集强制满时长：每条片段严格等于 15s（15s 模式）或 30s（30s 模式），不再产生 8s/10s 碎片。"""
+    return max(MIN_SEGMENT_SECONDS, int(cap))
 
 
 def _pad_cuts_to_cap(cuts: tuple[Cut, ...], cap: int) -> tuple[Cut, ...]:
-    """当单段节拍不足目标秒数时，按电影叙事节奏插入无台词视觉补镜配齐完整生成时长。"""
+    """当单段节拍不足目标满时长时，按所属场景插入无台词视觉补镜配齐完整生成时长。"""
     items = list(cuts)
     if not items or cap <= 0:
         return cuts
@@ -840,46 +1138,54 @@ def _pad_cuts_to_cap(cuts: tuple[Cut, ...], cap: int) -> tuple[Cut, ...]:
     while deficit > 2.5 and len(items) < max_cuts:
         pad_sec = round(min(max_pad, max(min_pad, deficit)), 1)
         if pad_count == 0:
+            anchor = items[-1]
             items.append(
                 Cut(
                     index=0,
                     beats=(),
                     seconds=pad_sec,
-                    beat_range=items[-1].beat_range,
+                    beat_range=anchor.beat_range,
                     visual_beat=(
                         "无台词视觉补镜（情绪反应与悬念余韵）：承接前一镜动作或对白，"
                         "给主体反应特写、关键道具细节或环境余韵定格，严禁原地发呆。"
                     ),
+                    scene_id=anchor.scene_id,
+                    scene_entry_index=anchor.scene_entry_index,
                 )
             )
         elif pad_count == 1:
+            anchor = items[0]
             items.insert(
                 0,
                 Cut(
                     index=0,
                     beats=(),
                     seconds=pad_sec,
-                    beat_range=items[0].beat_range,
+                    beat_range=anchor.beat_range,
                     visual_beat=(
                         "无台词视觉补镜（开场环境建立）：先交代场景空间格局、主光方向"
                         "或主体入镜前的环境/道具细节，再自然切入后续动作。"
                     ),
-                ),
+                    scene_id=anchor.scene_id,
+                    scene_entry_index=anchor.scene_entry_index,
+                )
             )
         else:
             mid = len(items) // 2
-            anchor = items[max(0, mid - 1)].beat_range
+            anchor = items[max(0, mid - 1)]
             items.insert(
                 mid,
                 Cut(
                     index=0,
                     beats=(),
                     seconds=pad_sec,
-                    beat_range=anchor,
+                    beat_range=anchor.beat_range,
                     visual_beat=(
                         "无台词视觉补镜（反应与细节切镜）：插入在场人物反应特写"
                         "或关键道具细节以延展戏剧张力，严禁重复相邻镜头画面。"
                     ),
+                    scene_id=anchor.scene_id,
+                    scene_entry_index=anchor.scene_entry_index,
                 ),
             )
         deficit -= pad_sec
@@ -892,99 +1198,218 @@ def _pad_cuts_to_cap(cuts: tuple[Cut, ...], cap: int) -> tuple[Cut, ...]:
             seconds=c.seconds,
             beat_range=c.beat_range,
             visual_beat=c.visual_beat,
+            scene_id=c.scene_id,
+            scene_entry_index=c.scene_entry_index,
         )
         for idx, c in enumerate(items, 1)
     )
 
 
-def _partition_scene_beats(
-    numbered: list[tuple[Beat, int]], cap: int
-) -> list[list[tuple[Beat, int]]]:
-    """用动态规划把一场戏的节拍均衡切分为尽量接近 cap 的段，避免产生 6–8 秒碎尾段。"""
-    n = len(numbered)
-    if n == 0:
-        return []
-    durations = [beat_seconds(beat) for beat, _ in numbered]
-    total = sum(durations)
-    max_chunk = cap * 1.15
-    if n == 1 or total <= max_chunk:
-        return [numbered]
-
-    k = max(2, round(total / (cap * 0.92)))
-    if total / k > max_chunk:
-        k += 1
-    k = min(k, n)
-    if k <= 1:
-        return [numbered]
-
-    prefix = [0.0]
-    for dur in durations:
-        prefix.append(prefix[-1] + dur)
-
-    target_avg = total / k
-    inf = float("inf")
-    dp: list[list[tuple[float, int]]] = [[(inf, -1)] * (n + 1) for _ in range(k + 1)]
-
-    for i in range(1, n + 1):
-        seg_dur = prefix[i]
-        penalty = ((seg_dur - max_chunk) ** 2) * 50.0 if seg_dur > max_chunk else 0.0
-        dp[1][i] = ((seg_dur - target_avg) ** 2 + penalty, 0)
-
-    for parts in range(2, k + 1):
-        for i in range(parts, n - (k - parts) + 1):
-            best_cost = inf
-            best_j = -1
-            for j in range(parts - 1, i):
-                prev_cost = dp[parts - 1][j][0]
-                if prev_cost == inf:
-                    continue
-                seg_dur = prefix[i] - prefix[j]
-                penalty = ((seg_dur - max_chunk) ** 2) * 50.0 if seg_dur > max_chunk else 0.0
-                cost = prev_cost + (seg_dur - target_avg) ** 2 + penalty
-                if cost < best_cost:
-                    best_cost = cost
-                    best_j = j
-            dp[parts][i] = (best_cost, best_j)
-
-    bounds: list[tuple[int, int]] = []
-    cur = n
-    for parts in range(k, 0, -1):
-        prev_idx = dp[parts][cur][1]
-        bounds.append((prev_idx, cur))
-        cur = prev_idx
-    bounds.reverse()
-    return [numbered[start:end] for start, end in bounds]
+@dataclass(frozen=True)
+class _EpisodeBeatItem:
+    beat: Beat
+    number: int
+    scene: Scene
+    scene_entry_index: int
+    seconds: float
 
 
-def _segment(scene: Scene, numbered: list[tuple[Beat, int]], index: int, cap: int) -> Segment:
-    real_total = sum(beat_seconds(beat) for beat, _ in numbered)
-    target_sec = _resolve_segment_target_seconds(real_total, cap)
-    raw_cuts = split_cuts(numbered, cap=target_sec)
-    cuts = _pad_cuts_to_cap(raw_cuts, target_sec)
+def _bucket_scene_runs(bucket: list[_EpisodeBeatItem]) -> list[list[_EpisodeBeatItem]]:
+    runs: list[list[_EpisodeBeatItem]] = []
+    for item in bucket:
+        if not runs or runs[-1][-1].scene_entry_index != item.scene_entry_index:
+            runs.append([item])
+        else:
+            runs[-1].append(item)
+    return runs
+
+
+def _build_segment_from_bucket(bucket: list[_EpisodeBeatItem], index: int, cap: int) -> Segment:
+    target_sec = _resolve_segment_target_seconds(sum(x.seconds for x in bucket), cap)
+    runs = _bucket_scene_runs(bucket)
+    max_total_cuts = 5 if target_sec <= 15 else 7
+
+    raw_cuts: list[Cut] = []
+    for run in runs:
+        run_numbered = [(x.beat, x.number) for x in run]
+        run_cuts = split_cuts(run_numbered, cap=target_sec)
+        sid = run[0].scene.sceneId
+        entry_idx = run[0].scene_entry_index
+        for c in run_cuts:
+            raw_cuts.append(
+                Cut(
+                    index=0,
+                    beats=c.beats,
+                    seconds=c.seconds,
+                    beat_range=c.beat_range,
+                    visual_beat=c.visual_beat,
+                    scene_id=sid,
+                    scene_entry_index=entry_idx,
+                )
+            )
+
+    # 若跨场合并后镜头数超出上限，仅在同场相邻镜头之间合并最短对，绝不跨场混镜
+    while len(raw_cuts) > max_total_cuts:
+        same_scene_pairs = [
+            i
+            for i in range(len(raw_cuts) - 1)
+            if raw_cuts[i].scene_entry_index == raw_cuts[i + 1].scene_entry_index
+        ]
+        if not same_scene_pairs:
+            break
+        best_i = min(same_scene_pairs, key=lambda i: raw_cuts[i].seconds + raw_cuts[i + 1].seconds)
+        a, b = raw_cuts[best_i], raw_cuts[best_i + 1]
+        raw_cuts[best_i : best_i + 2] = [
+            Cut(
+                index=0,
+                beats=(*a.beats, *b.beats),
+                seconds=round(a.seconds + b.seconds, 1),
+                beat_range=(a.beat_range[0], b.beat_range[1]),
+                scene_id=a.scene_id,
+                scene_entry_index=a.scene_entry_index,
+            )
+        ]
+
+    reindexed = tuple(
+        Cut(
+            index=idx,
+            beats=c.beats,
+            seconds=c.seconds,
+            beat_range=c.beat_range,
+            visual_beat=c.visual_beat,
+            scene_id=c.scene_id,
+            scene_entry_index=c.scene_entry_index,
+        )
+        for idx, c in enumerate(raw_cuts, 1)
+    )
+    cuts = _pad_cuts_to_cap(reindexed, target_sec)
+    ordered_scenes = tuple(run[0].scene for run in runs)
     return Segment(
         index=index,
-        scene=scene,
+        scene=ordered_scenes[0],
+        scenes=ordered_scenes,
         cuts=cuts,
         seconds=target_sec,
-        beat_range=(numbered[0][1], numbered[-1][1]),
+        beat_range=(bucket[0].number, bucket[-1].number),
     )
 
 
 def split_episode(episode: Episode, cap: int) -> list[Segment]:
-    segments: list[Segment] = []
+    """全集确定性跨场均衡满桶装箱：
+    - 每条片段严格等于 cap（15s 或 30s），消灭 8s/10s 碎片；
+    - 单段最多合并 2 个不同场景（支持 A、A→B、A→B→A）；
+    - 段内每连续场景子段尽量 >= 4.5s，不足则推入下段或微调切点并由本场视觉留白补齐。
+    """
+    items: list[_EpisodeBeatItem] = []
     number = 0
-    for scene in episode.scenes:
-        numbered: list[tuple[Beat, int]] = []
+    for entry_idx, scene in enumerate(episode.scenes):
         for beat in scene.flow:
             number += 1
-            numbered.append((beat, number))
-        for chunk in _partition_scene_beats(numbered, cap):
-            segments.append(_segment(scene, chunk, len(segments) + 1, cap))
-    return segments
+            items.append(
+                _EpisodeBeatItem(
+                    beat=beat,
+                    number=number,
+                    scene=scene,
+                    scene_entry_index=entry_idx,
+                    seconds=beat_seconds(beat),
+                )
+            )
+    if not items:
+        return []
+
+    total = sum(x.seconds for x in items)
+    n_buckets = max(1, round(total / cap))
+    while total / n_buckets > cap * 1.18:
+        n_buckets += 1
+    ideal = total / n_buckets
+    hard_max = cap * 1.15
+
+    # 1) 顺序均衡装箱（受限于每桶最多 2 个不同 sceneId 与时长上限）
+    buckets: list[list[_EpisodeBeatItem]] = []
+    cur: list[_EpisodeBeatItem] = []
+    cur_dur = 0.0
+    cur_scene_ids: set[str] = set()
+
+    for idx, item in enumerate(items):
+        sid = item.scene.sceneId
+        remaining_after = len(items) - idx - 1
+        would_exceed_scenes = len(cur_scene_ids | {sid}) > MAX_SCENES_PER_SEGMENT
+        need_more_buckets = len(buckets) + 1 < n_buckets
+        would_exceed_hard = cur_dur + item.seconds > hard_max
+        reached_ideal = (
+            need_more_buckets
+            and cur_dur >= ideal * 0.90
+            and cur_dur + item.seconds > ideal * 1.06
+            and remaining_after >= 0
+        )
+        if cur and (would_exceed_scenes or would_exceed_hard or reached_ideal):
+            buckets.append(cur)
+            cur = []
+            cur_dur = 0.0
+            cur_scene_ids = set()
+        cur.append(item)
+        cur_dur += item.seconds
+        cur_scene_ids.add(sid)
+    if cur:
+        buckets.append(cur)
+
+    # 2) 防碎切局部微调：避免桶尾或桶头出现 < 4.5s 的碎场片
+    i = 0
+    while i < len(buckets) - 1:
+        left = buckets[i]
+        right = buckets[i + 1]
+        if not left or not right:
+            i += 1
+            continue
+        left_runs = _bucket_scene_runs(left)
+        right_runs = _bucket_scene_runs(right)
+
+        # Case A: 左桶尾场不足 4.5s（且左桶不止一场）→ 整块推入右桶
+        tail_run = left_runs[-1]
+        tail_dur = sum(x.seconds for x in tail_run)
+        if len(left_runs) >= 2 and tail_dur < MIN_SUBSCENE_SECONDS:
+            right_sids = {x.scene.sceneId for x in right} | {tail_run[0].scene.sceneId}
+            right_dur = sum(x.seconds for x in right)
+            if len(right_sids) <= MAX_SCENES_PER_SEGMENT and right_dur + tail_dur <= cap * 1.25:
+                del left[-len(tail_run) :]
+                right[:0] = tail_run
+                continue
+
+        # Case B: 同场跨桶切分且右桶头残余不足 4.5s → 吸收回左桶或从左桶匀出节拍
+        head_run = right_runs[0]
+        head_dur = sum(x.seconds for x in head_run)
+        if (
+            left[-1].scene_entry_index == head_run[0].scene_entry_index
+            and head_dur < MIN_SUBSCENE_SECONDS
+        ):
+            left_dur = sum(x.seconds for x in left)
+            if len(right_runs) >= 2 and left_dur + head_dur <= cap * 1.22:
+                left.extend(head_run)
+                del right[: len(head_run)]
+                continue
+            moved = False
+            while (
+                sum(x.seconds for x in _bucket_scene_runs(right)[0]) < MIN_SUBSCENE_SECONDS
+                and len(_bucket_scene_runs(left)[-1]) > 1
+            ):
+                remaining_tail_dur = sum(x.seconds for x in _bucket_scene_runs(left)[-1][:-1])
+                if remaining_tail_dur < MIN_SUBSCENE_SECONDS:
+                    break
+                right.insert(0, left.pop())
+                moved = True
+            if moved:
+                continue
+        i += 1
+
+    buckets = [b for b in buckets if b]
+    return [_build_segment_from_bucket(bucket, idx, cap) for idx, bucket in enumerate(buckets, 1)]
 
 
 def segment_asset_ids(segment: Segment) -> list[str]:
-    return list(dict.fromkeys([segment.scene.sceneId, *segment.scene.characters, *segment.scene.props]))
+    ids: list[str] = []
+    for scene in segment.all_scenes:
+        ids.extend([scene.sceneId, *scene.characters, *scene.props])
+    return list(dict.fromkeys(ids))
 
 
 def episode_asset_ids(episode: Episode) -> list[str]:
@@ -1014,25 +1439,19 @@ def _build_storyboard_clips(
     names: dict[str, str],
 ) -> list[StoryboardClip]:
     clips: list[StoryboardClip] = []
+    cap = script.settings.maxSegmentDuration
     for segment in segments:
         design = designs[segment.index]
         by_index = {cut.index: cut for cut in design.cuts}
-        ordered = _reference_order(design.references, catalog)
+        expanded = _expand_and_cap_references(design.references, segment, catalog, cap=cap)
+        unique_asset_ids = list(dict.fromkeys(slot.asset_id for slot in expanded))
         clips.append(
             StoryboardClip(
                 id=segment.index,
                 durationSeconds=segment.seconds,
                 prompt=compose_seedance(segment, design, script, assets),
-                assetIds=ordered,
-                references=[
-                    StoryboardReference(
-                        index=position + 1,
-                        assetId=asset_id,
-                        name=_display_asset_name(asset_id, catalog, names),
-                        kind=_asset_kind(asset_id, catalog),
-                    )
-                    for position, asset_id in enumerate(ordered)
-                ],
+                assetIds=unique_asset_ids,
+                references=_build_storyboard_references(expanded, catalog, names),
                 beats=segment.beat_range,
                 blocking=design.blocking,
                 cuts=[
@@ -1166,12 +1585,14 @@ async def write_designs(
         batch_segments_payload: list[dict] = []
         batch_available: dict[int, frozenset[str]] = {}
         batch_required_speakers: dict[int, tuple[str, ...]] = {}
+        batch_required_scenes: dict[int, tuple[str, ...]] = {}
         batch_visual_cut_indices: dict[int, frozenset[int]] = {}
         batch_allowed_union: set[str] = set()
         batch_allowed_order: list[str] = []
         for segment in batch:
             seg_assets, seg_allowed = build_segment_asset_options(segment)
             batch_available[segment.index] = seg_allowed
+            batch_required_scenes[segment.index] = segment.distinct_scene_ids
             for entry in seg_assets:
                 aid = str(entry.get("id") or "")
                 if aid and aid not in batch_allowed_union:
@@ -1180,6 +1601,7 @@ async def write_designs(
             speakers: list[str] = []
             visual_indices: list[int] = []
             cuts_payload: list[dict] = []
+            is_cross = len(segment.distinct_scene_ids) >= 2
             for cut in segment.cuts:
                 if cut.visual_beat:
                     visual_indices.append(cut.index)
@@ -1191,25 +1613,62 @@ async def write_designs(
                         and beat.speaker not in speakers
                     ):
                         speakers.append(beat.speaker)
+                cut_sid = cut.scene_id or segment.scene.sceneId
                 cut_dict: dict = {
                     "index": cut.index,
                     "seconds": cut.seconds,
                     "beats": [_beat_payload(beat, names) for beat in cut.beats],
                 }
+                if is_cross:
+                    cut_dict["sceneId"] = cut_sid
+                    cut_dict["scene"] = scene_names.get(cut_sid, cut_sid)
                 if cut.visual_beat:
                     cut_dict["visualBeat"] = cut.visual_beat
                 cuts_payload.append(cut_dict)
             batch_required_speakers[segment.index] = tuple(speakers)
             if visual_indices:
                 batch_visual_cut_indices[segment.index] = frozenset(visual_indices)
+
+            scenes_meta: list[dict] = []
+            seen_sids: set[str] = set()
+            all_seg_chars: list[str] = []
+            all_seg_props: list[str] = []
+            for sc in segment.all_scenes:
+                for c in sc.characters:
+                    if c not in all_seg_chars:
+                        all_seg_chars.append(c)
+                for p in sc.props:
+                    if p not in all_seg_props:
+                        all_seg_props.append(p)
+                if sc.sceneId in seen_sids:
+                    continue
+                seen_sids.add(sc.sceneId)
+                sc_asset = catalog.get(sc.sceneId)
+                avail_views = ["front"]
+                if sc_asset and sc_asset.sceneViews:
+                    for vk in SCENE_VIEW_KEYS:
+                        if _is_http_image_url(sc_asset.sceneViews.get(vk, "")):
+                            avail_views.append(vk)
+                scenes_meta.append(
+                    {
+                        "sceneId": sc.sceneId,
+                        "name": scene_names.get(sc.sceneId, sc.sceneId),
+                        "lighting": sc.lighting.strip() if sc.lighting else "",
+                        "characters": [names.get(c, c) for c in sc.characters],
+                        "hasMultiView": len(avail_views) >= 2,
+                        "availableViews": avail_views,
+                    }
+                )
+
             seg_payload: dict = {
                 "id": segment.index,
                 "sceneId": segment.scene.sceneId,
                 "durationSeconds": segment.seconds,
                 "scene": scene_names.get(segment.scene.sceneId, segment.scene.sceneId),
-                "characters": [names.get(c, c) for c in segment.scene.characters],
+                "scenes": scenes_meta,
+                "characters": [names.get(c, c) for c in all_seg_chars],
                 "activeSpeakers": [names.get(s, s) for s in speakers],
-                "props": [prop_names.get(p, p) for p in segment.scene.props],
+                "props": [prop_names.get(p, p) for p in all_seg_props],
                 "assets": seg_assets,
                 "cuts": cuts_payload,
             }
@@ -1276,6 +1735,14 @@ async def write_designs(
                 visual_candidates.append(
                     (aid, asset_obj.kind, f"{aid}（{disp} · {kind_zh}）", asset_obj.imageUrl)
                 )
+                if asset_obj.kind == "scene" and asset_obj.sceneViews:
+                    for vk in SCENE_VIEW_KEYS:
+                        v_url = (asset_obj.sceneViews.get(vk) or "").strip()
+                        if _is_http_image_url(v_url):
+                            v_label = SCENE_VIEW_LABELS.get(vk, vk)
+                            visual_candidates.append(
+                                (f"{aid}:{vk}", "scene", f"{aid}（{disp} · {v_label}）", v_url)
+                            )
             selected_visuals = _select_visual_entries(
                 visual_candidates,
                 already_sent=sent_image_keys,
@@ -1294,6 +1761,7 @@ async def write_designs(
                 kind_by_id=kind_by_id,
                 episode=episode.number,
                 required_speakers=batch_required_speakers,
+                required_scenes=batch_required_scenes,
                 variants_by_parent=variants_ids_by_parent,
                 world=script.outline.world,
                 visual_cut_indices=batch_visual_cut_indices,
@@ -2060,19 +2528,11 @@ async def regenerate_clip_storyboard(
         )
         design = designs[matched_segment.index]
         by_index = {cut.index: cut for cut in design.cuts}
-        ordered = _reference_order(design.references, catalog)
+        expanded = _expand_and_cap_references(design.references, matched_segment, catalog, cap=cap)
         await _notify(on_progress, 2, 2, f"片段 {clip_index} 分镜重生成完成", 95)
         return GeneratedClipSpec(
             prompt=compose_seedance(matched_segment, design, script, assets),
-            references=[
-                StoryboardReference(
-                    index=pos + 1,
-                    assetId=aid,
-                    name=_display_asset_name(aid, catalog, names),
-                    kind=_asset_kind(aid, catalog),
-                )
-                for pos, aid in enumerate(ordered)
-            ],
+            references=_build_storyboard_references(expanded, catalog, names),
             blocking=design.blocking,
             cuts=[
                 StoryboardCut(
@@ -2085,7 +2545,7 @@ async def regenerate_clip_storyboard(
                 )
                 for cut in matched_segment.cuts
             ],
-            duration_seconds=duration_seconds,
+            duration_seconds=int(round(matched_segment.seconds)),
         )
 
     spec = await _run_freeform_clip_agent(

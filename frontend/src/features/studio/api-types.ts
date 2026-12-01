@@ -291,6 +291,28 @@ export interface MediaHistoryItemOut {
   createdAt: string
 }
 
+export type SceneViewKey = 'reverse' | 'left' | 'high'
+
+export interface SceneViewTileOut {
+  url: string
+  key?: string | null
+  width?: number | null
+  height?: number | null
+}
+
+export interface SceneViewsDataOut {
+  sourceImageUrl?: string | null
+  sheetImageUrl?: string | null
+  sheetImageKey?: string | null
+  modelId?: string | null
+  tier?: string | null
+  ratio?: string | null
+  status?: 'ready' | 'failed_crop' | string
+  warning?: string | null
+  updatedAt?: string | null
+  views?: Partial<Record<SceneViewKey, SceneViewTileOut>>
+}
+
 export interface PersistedAssetOut {
   id: string
   assetCode: string
@@ -307,6 +329,9 @@ export interface PersistedAssetOut {
   imageTier?: string | null
   imageStatus: string
   imageHistory: MediaHistoryItemOut[]
+  sceneViews?: SceneViewsDataOut | null
+  sceneViewsStale?: boolean
+  sceneViewRecommended?: boolean
   lastJobId?: string | null
   lastJobStatus?: JobOut['status'] | null
   lastJobError?: string | null
@@ -327,6 +352,8 @@ export interface StoryboardGridPlanOut {
   ratio?: string
   modelId?: string
   tier?: 'web' | '1k' | '2k' | '4k'
+  usedReferenceCount?: number | null
+  totalReferenceCount?: number | null
 }
 
 export interface PersistedClipReference {
@@ -335,6 +362,8 @@ export interface PersistedClipReference {
   assetCode?: string
   name: string
   kind: ClipReferenceKind
+  viewKey?: string
+  viewLabel?: string
   mediaKind?: ClipReferenceMediaKind
   mediaUrl?: string
   syncedImageUrl?: string

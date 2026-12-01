@@ -14,6 +14,7 @@ from app.modules.studio.schemas import (
     StoryboardClipOut,
 )
 from app.modules.studio.service import (
+    extract_scene_view_urls,
     load_jobs_by_id,
     serialize_asset_out,
     serialize_clip_out,
@@ -108,10 +109,15 @@ def _resolve_clip_references(
             continue
         ref_id = str(ref.get("assetId") or "").strip()
         ref_code = str(ref.get("assetCode") or "").strip()
+        view_key = str(ref.get("viewKey") or "").strip()
         matched = by_uuid.get(ref_id) or by_code.get(ref_code) or by_code.get(ref_id)
         if matched is not None:
-            ref_name = (matched.name or ref_id or "参考素材").strip()
-            img_url = (matched.image_url or "").strip()
+            ref_name = str(ref.get("name") or matched.name or ref_id or "参考素材").strip()
+            if view_key and view_key != "front":
+                view_urls = extract_scene_view_urls(matched)
+                img_url = (view_urls.get(view_key) or str(ref.get("mediaUrl") or "")).strip()
+            else:
+                img_url = (matched.image_url or "").strip()
             if not img_url.startswith(("http://", "https://")):
                 return [], [], [], ref_name
             image_urls.append(img_url)

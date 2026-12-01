@@ -50,12 +50,13 @@ def test_alembic_has_single_head():
     script = ScriptDirectory.from_config(cfg)
     heads = script.get_heads()
     assert len(heads) == 1
-    assert heads[0] == "0014_clip_grid_plan"
+    assert heads[0] == "0015_asset_scene_views"
 
 
 def test_studio_media_history_and_variant_columns_registered():
     assets_cols = Base.metadata.tables["project_assets"].c
     assert "image_history" in assets_cols
+    assert "scene_views" in assets_cols
     assert "parent_asset_id" in assets_cols
     assert "variant_label" in assets_cols
     clips_cols = Base.metadata.tables["storyboard_clips"].c

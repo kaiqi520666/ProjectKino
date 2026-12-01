@@ -2,7 +2,6 @@
 import type { Component } from 'vue'
 import {
   AlertCircle,
-  Bookmark,
   Check,
   Clock,
   History,
@@ -15,11 +14,16 @@ import {
   X,
 } from 'lucide-vue-next'
 import ImagePreview from '@/components/ui/ImagePreview.vue'
+import UiBadge from '@/components/ui/UiBadge.vue'
 import UiButton from '@/components/ui/UiButton.vue'
-import { isCollectableMediaUrl } from '@/features/assets/user-assets-helpers'
 import { fallbackImgToOriginal, ossImageUrl } from '@/lib/oss-media'
 import type { AssetJobAlertInfo } from '../composables/useAssetImageBatch'
-import { assetDisplayName, assetStateLabel, type StudioAsset } from '../studio-assets'
+import {
+  assetDisplayName,
+  assetStateLabel,
+  countAssetSceneViews,
+  type StudioAsset,
+} from '../studio-assets'
 
 defineProps<{
   root: StudioAsset
@@ -32,9 +36,8 @@ defineProps<{
   selectMode: boolean
   checked: boolean
   generating: boolean
+  generatingSceneViews?: boolean
   alert: AssetJobAlertInfo | null
-  inLibrary: boolean
-  togglingLibrary: boolean
   isVariantGenerating: (asset: StudioAsset) => boolean
   hasVariantAlert: (asset: StudioAsset) => boolean
 }>()
@@ -46,7 +49,6 @@ defineEmits<{
   'dismiss-alert': [jobId: string]
   'open-history': [asset: StudioAsset]
   edit: [asset: StudioAsset, event: MouseEvent]
-  'toggle-library': [asset: StudioAsset]
   delete: [asset: StudioAsset]
 }>()
 </script>
@@ -78,6 +80,8 @@ defineEmits<{
           :src="active.imageUrl"
           :title="assetDisplayName(active)"
           :items="groupImages"
+          :collectable="persisted"
+          :library-source-id="active.backendId ?? null"
         >
           <template #trigger>
             <button type="button" class="studio-asset-thumb" :aria-label="'预览 ' + assetDisplayName(active)">
@@ -98,12 +102,38 @@ defineEmits<{
       <div class="studio-asset-details">
         <div class="studio-asset-title-row">
           <h2 :title="active.name">{{ active.name }}</h2>
+          <UiBadge
+            v-if="active.kind === 'scene' && active.sceneViewsStale"
+            tone="danger"
+            title="主图已更新，当前多视角已过期"
+          >
+            视角过期
+          </UiBadge>
+          <UiBadge
+            v-else-if="active.kind === 'scene' && active.sceneViews?.status === 'failed_crop' && countAssetSceneViews(active) === 0"
+            tone="gold"
+            title="上次未生成 2×2 分屏，请重新生成"
+          >
+            未分屏
+          </UiBadge>
+          <UiBadge
+            v-else-if="active.kind === 'scene' && countAssetSceneViews(active) > 0"
+            tone="success"
+          >
+            {{ countAssetSceneViews(active) }} 视角
+          </UiBadge>
+          <UiBadge
+            v-else-if="active.kind === 'scene' && active.sceneViewRecommended"
+            tone="gold"
+          >
+            推荐多视角
+          </UiBadge>
           <button
-            v-if="items.length === 1 && persisted && root.backendId && !selectMode"
+            v-else-if="root.kind !== 'scene' && items.length === 1 && persisted && root.backendId && !selectMode"
             type="button"
             class="studio-variant-add-inline"
             :disabled="extractBusy"
-            :title="`为「${root.name}」新增换装/时段/状态变体`"
+            :title="`为「${root.name}」新增换装/状态变体`"
             @click="$emit('add-variant', root, $event)"
           >
             <Plus :size="11" aria-hidden="true" />变体
@@ -112,7 +142,7 @@ defineEmits<{
         <p v-if="active.description">{{ active.description }}</p>
       </div>
     </div>
-    <div v-if="items.length > 1" class="studio-asset-variants" role="tablist" :aria-label="`${root.name}状态变体`">
+    <div v-if="root.kind !== 'scene' && items.length > 1" class="studio-asset-variants" role="tablist" :aria-label="`${root.name}状态变体`">
       <button
         v-for="variant in items"
         :key="variant.backendId || variant.id"
@@ -167,14 +197,14 @@ defineEmits<{
       <span
         class="studio-asset-status"
         :class="{
-          'is-generating': generating,
-          'is-review': !generating && alert?.status === 'review',
-          'is-failed': !generating && (active.imageStatus === 'failed' || alert?.status === 'failed'),
-          'has-image': !generating && !alert && !!active.imageUrl,
+          'is-generating': generating || generatingSceneViews,
+          'is-review': !generating && !generatingSceneViews && alert?.status === 'review',
+          'is-failed': !generating && !generatingSceneViews && (active.imageStatus === 'failed' || alert?.status === 'failed'),
+          'has-image': !generating && !generatingSceneViews && !alert && !!active.imageUrl,
         }"
         :title="alert?.message"
       >
-        <Loader2 v-if="generating" class="is-spin" :size="14" aria-hidden="true" />
+        <Loader2 v-if="generating || generatingSceneViews" class="is-spin" :size="14" aria-hidden="true" />
         <Clock v-else-if="alert?.status === 'review'" :size="14" aria-hidden="true" />
         <AlertCircle
           v-else-if="active.imageStatus === 'failed' || alert?.status === 'failed'"
@@ -183,6 +213,7 @@ defineEmits<{
         />
         <component :is="active.imageUrl ? ImageIcon : ImageOff" v-else :size="14" aria-hidden="true" />
         <template v-if="generating">生图中…</template>
+        <template v-else-if="generatingSceneViews">多视角生成中…</template>
         <template v-else-if="alert?.status === 'review'">待核对</template>
         <template v-else-if="alert?.status === 'failed'">{{ active.imageUrl ? '重绘失败' : '生成失败' }}</template>
         <template v-else-if="active.imageStatus === 'failed'">生成失败</template>
@@ -208,23 +239,6 @@ defineEmits<{
           @click="$emit('edit', active, $event)"
         >
           <template #leading><Pencil :size="14" aria-hidden="true" /></template>编辑
-        </UiButton>
-        <UiButton
-          v-if="persisted && isCollectableMediaUrl(active.imageUrl)"
-          class="studio-asset-bookmark"
-          :class="{ 'is-saved': inLibrary }"
-          variant="secondary"
-          size="sm"
-          :loading="togglingLibrary"
-          :disabled="extractBusy || generating"
-          :aria-pressed="inLibrary"
-          :aria-label="inLibrary ? `从素材库移除${assetDisplayName(active)}` : `将${assetDisplayName(active)}加入素材库`"
-          :title="inLibrary ? '已在素材库（点击取消收藏）' : '加入素材库'"
-          @click="$emit('toggle-library', active)"
-        >
-          <template v-if="!togglingLibrary" #leading>
-            <Bookmark :size="14" :fill="inLibrary ? 'currentColor' : 'none'" aria-hidden="true" />
-          </template>
         </UiButton>
         <UiButton
           class="studio-asset-delete"
@@ -344,9 +358,6 @@ button.studio-asset-thumb { cursor: zoom-in; }
 .studio-asset-details p { display: -webkit-box; overflow: hidden; margin: 0; color: var(--color-muted); font-size: var(--font-size-caption); overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .studio-asset-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border-subtle); }
 .studio-asset-buttons { display: flex; gap: 6px; margin-left: auto; }
-.studio-asset-bookmark.ui-button { width: 32px; padding: 0; color: var(--color-muted); }
-.studio-asset-bookmark.ui-button:is(:hover, :focus-visible) { border-color: rgb(240 184 75 / 40%); color: var(--color-gold-soft); }
-.studio-asset-bookmark.ui-button.is-saved { border-color: rgb(240 184 75 / 42%); background: var(--gold-tint); color: var(--color-gold-soft); }
 .studio-asset-delete.ui-button { width: 32px; padding: 0; color: var(--color-muted); }
 .studio-asset-delete.ui-button:is(:hover, :focus-visible) { color: var(--color-error); }
 .studio-asset-status { display: inline-flex; align-items: center; gap: 6px; color: var(--color-muted); font-size: var(--font-size-caption); }
