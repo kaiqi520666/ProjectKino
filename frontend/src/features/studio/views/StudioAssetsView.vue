@@ -108,7 +108,6 @@ const {
   extractBusy,
   onAfterBatchSubmitted: () => exitSelectModeFn(),
   closeEditor: () => editor.value?.close(),
-  onAssetSynced: (updated) => editor.value?.syncAsset(updated),
 })
 
 const {
@@ -369,7 +368,7 @@ async function saveAsset(assetId: string, draft: StudioAssetDraft) {
 }
 
 function confirmAssetDeletion(asset: StudioAsset) {
-  if (extractBusy.value || isAssetGenerating(asset)) return
+  if (extractBusy.value || isAssetGenerating(asset) || isSceneViewsGenerating(asset)) return
   assetToDelete.value = asset
   deleteOpen.value = true
 }
