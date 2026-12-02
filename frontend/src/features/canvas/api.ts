@@ -1,5 +1,5 @@
 import type { Viewport } from '@xyflow/vue'
-import { http, idempotencyConfig, unwrap } from '@/lib/http'
+import { encodePathSegment, http, idempotencyConfig, unwrap } from '@/lib/http'
 import type { JobOut } from '@/lib/jobs'
 import type { CanvasAsset, CanvasImageTier, PersistedCanvasGraph } from './canvas-model'
 
@@ -59,15 +59,15 @@ export function createCanvasApi(body: { name: string; description?: string }) {
 }
 
 export function getCanvasDetailApi(canvasId: string) {
-  return unwrap<CanvasDetailOut>(http.get(`/canvases/${canvasId}`))
+  return unwrap<CanvasDetailOut>(http.get(`/canvases/${encodePathSegment(canvasId)}`))
 }
 
 export function updateCanvasApi(canvasId: string, body: CanvasUpdateBody) {
-  return unwrap<CanvasDetailOut>(http.patch(`/canvases/${canvasId}`, body))
+  return unwrap<CanvasDetailOut>(http.patch(`/canvases/${encodePathSegment(canvasId)}`, body))
 }
 
 export function archiveCanvasApi(canvasId: string) {
-  return unwrap<{ id: string; archived: boolean }>(http.delete(`/canvases/${canvasId}`))
+  return unwrap<{ id: string; archived: boolean }>(http.delete(`/canvases/${encodePathSegment(canvasId)}`))
 }
 
 export function listUserAssetsApi(kind?: CanvasAsset['kind']) {
@@ -122,12 +122,16 @@ export function generateCanvasNodeApi(
   idempotencyKey?: string,
 ) {
   return unwrap<CanvasJobAcceptedOut>(
-    http.post(`/canvases/${canvasId}/nodes/${nodeId}/generate`, body, idempotencyConfig(idempotencyKey)),
+    http.post(
+      `/canvases/${encodePathSegment(canvasId)}/nodes/${encodePathSegment(nodeId)}/generate`,
+      body,
+      idempotencyConfig(idempotencyKey),
+    ),
   )
 }
 
 export function deleteUserAssetApi(assetId: string) {
-  return unwrap<{ id: string; deleted: boolean }>(http.delete(`/assets/${assetId}`))
+  return unwrap<{ id: string; deleted: boolean }>(http.delete(`/assets/${encodePathSegment(assetId)}`))
 }
 
 export interface StudioImportTargetCanvasOut {

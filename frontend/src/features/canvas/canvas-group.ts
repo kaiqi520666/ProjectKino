@@ -1,4 +1,5 @@
 import type { Edge, XYPosition } from '@xyflow/vue'
+import { createClientId } from '../../lib/http.ts'
 import {
   createCanvasNode,
   isGroupNode,
@@ -61,7 +62,7 @@ export function createEmptyGroupNode(
   y: number,
   existingNodes: readonly CanvasNode[],
   color: CanvasGroupColor = 'gold',
-  createId: () => string = () => crypto.randomUUID(),
+  createId: () => string = () => createClientId(),
 ): CanvasNode {
   return {
     ...createCanvasNode(createId(), 'group', x, y, {
@@ -77,7 +78,7 @@ export function groupSelectedNodes(
   nodes: readonly CanvasNode[],
   selectedIds: ReadonlySet<string>,
   rectLookup: CanvasRectLookup,
-  createId: () => string = () => crypto.randomUUID(),
+  createId: () => string = () => createClientId(),
 ): { nodes: CanvasNode[]; groupId: string } | null {
   const selectedNodes = nodes.filter((node) => selectedIds.has(node.id))
   if (!selectedNodes.length) return null
@@ -457,7 +458,7 @@ export function duplicateCanvasNodes(
   edges: readonly Edge[],
   targetIds: ReadonlySet<string>,
   absPosLookup: CanvasAbsPosLookup,
-  createId: () => string = () => crypto.randomUUID(),
+  createId: () => string = () => createClientId(),
 ): { nodes: CanvasNode[]; edges: Edge[]; newSelectedIds: string[] } {
   const selectedGroups = new Set(
     nodes.filter((node) => isGroupNode(node.type) && targetIds.has(node.id)).map((node) => node.id),

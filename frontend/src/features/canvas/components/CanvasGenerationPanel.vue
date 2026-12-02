@@ -477,7 +477,7 @@ function applyPrompt() {
 .canvas-generation-trigger:is(:hover, [data-state='open']), .canvas-expand:hover { color: var(--color-gold-soft); background: var(--gold-tint); }
 .canvas-generation-trigger[data-state='open'] { border-color: var(--color-gold); }
 .canvas-generation-trigger[data-state='open'] .canvas-generation-chevron { rotate: 180deg; }
-:global(.ui-popover.canvas-model-popover) { z-index: 100; width: 240px; max-width: var(--reka-select-content-available-width); max-height: var(--reka-select-content-available-height); overflow: auto; cursor: default; }
+:global(.ui-popover.canvas-model-popover) { z-index: var(--z-popover); width: 240px; max-width: var(--reka-select-content-available-width); max-height: var(--reka-select-content-available-height); overflow: auto; cursor: default; }
 .canvas-model-option { min-height: var(--control-height-sm); padding-right: 10px; }
 .canvas-generation-controls :is(.canvas-expand, .canvas-submit) { display: grid; place-items: center; width: var(--control-height-sm); height: var(--control-height-sm); border-radius: var(--radius-control-sm); }
 .canvas-generation-controls .canvas-expand { margin-left: auto; }

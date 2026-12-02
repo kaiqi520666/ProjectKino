@@ -1,8 +1,10 @@
+import type { Edge } from '@xyflow/vue'
 import axios from 'axios'
 import { defineStore } from 'pinia'
 import { reactive } from 'vue'
 import { useUserAssetsStore } from '@/features/assets/user-assets-store'
 import { apiErrorMessage } from '@/lib/api-error'
+import { createClientId, createIdempotencyKey } from '@/lib/http'
 import { isJobWatchAbortedError, JobFailureError, watchJob, type JobOut } from '@/lib/jobs'
 import { uploadFileToOss } from '@/lib/oss'
 import { useModelCatalogStore } from '@/stores/modelCatalog'
@@ -17,8 +19,8 @@ import {
   type CanvasGenerateBody,
   type CanvasGenerateReference,
   type CanvasSummaryOut,
-  type UserAssetOut,
 } from './api'
+import { mergeCanvasOnConflict, type CanvasSyncedGraphIds } from './canvas-merge'
 import {
   canvasNodeLabels,
   createCanvasNode,
@@ -30,7 +32,6 @@ import {
   outputKind,
   serializeCanvasGraph,
   sortCanvasNodesTopologically,
-  type CanvasAsset,
   type CanvasDocument,
   type CanvasMedia,
   type CanvasNode,
@@ -51,6 +52,7 @@ export interface CanvasNodeGenerationState {
 
 export interface CanvasJobWatchHooks {
   onSuccess?: (job: JobOut) => void
+  onReview?: (message: string) => void
   onError?: (message: string) => void
   onSettled?: () => void
 }
@@ -58,6 +60,16 @@ export interface CanvasJobWatchHooks {
 const saveTimers = new Map<string, ReturnType<typeof setTimeout>>()
 const pendingSaves = new Map<string, Promise<void>>()
 const watchedJobControllers = new Map<string, AbortController>()
+const pendingGenerateKeys = new Map<string, string>()
+const dirtyCanvasIds = new Set<string>()
+const lastSyncedGraphIds = new Map<string, CanvasSyncedGraphIds>()
+
+function snapshotGraphIds(nodes: readonly CanvasNode[], edges: readonly Edge[]): CanvasSyncedGraphIds {
+  return {
+    nodes: new Set(nodes.map((node) => node.id)),
+    edges: new Set(edges.map((edge) => edge.id)),
+  }
+}
 
 function buildGenerateReferences(nodes: readonly CanvasNode[]): CanvasGenerateReference[] {
   return nodes.map((refNode) => {
@@ -78,25 +90,6 @@ function defaultStepLabel(status: JobOut['status'], stepLabel?: string | null): 
   if (status === 'queued') return '排队中...'
   if (status === 'polling') return '等待生成结果...'
   return '正在生成...'
-}
-
-function mapUserAsset(item: UserAssetOut): CanvasAsset {
-  return {
-    id: item.id,
-    kind: item.kind,
-    title: item.title,
-    text: item.textContent ?? undefined,
-    media: item.mediaUrl
-      ? {
-          url: item.mediaUrl,
-          key: item.mediaKey ?? undefined,
-          name: item.mediaName || item.title,
-        }
-      : undefined,
-    sourceType: item.sourceType,
-    sourceId: item.sourceId ?? null,
-    createdAt: item.createdAt,
-  }
 }
 
 function mapSummaryToDocument(summary: CanvasSummaryOut, existing?: CanvasDocument): CanvasDocument {
@@ -167,8 +160,6 @@ export const useCanvasStore = defineStore('canvases', {
     canvases: [] as CanvasDocument[],
     canvasesLoading: false,
     canvasesLoaded: false,
-    assets: [] as CanvasAsset[],
-    assetsLoaded: false,
     saveStatus: {} as Record<string, CanvasSaveStatus>,
     uploadingNodes: {} as Record<string, boolean>,
     generatingNodes: {} as Record<string, CanvasNodeGenerationState>,
@@ -203,7 +194,20 @@ export const useCanvasStore = defineStore('canvases', {
       }
     },
 
+    isCanvasDirty(id: string): boolean {
+      return (
+        dirtyCanvasIds.has(id)
+        || saveTimers.has(id)
+        || pendingSaves.has(id)
+        || this.saveStatus[id] === 'error'
+      )
+    },
+
     async fetchCanvasDetail(id: string): Promise<CanvasDocument> {
+      const inflightSave = pendingSaves.get(id)
+      if (inflightSave) {
+        await inflightSave.catch(() => {})
+      }
       const detail = await getCanvasDetailApi(id)
       const doc = mapDetailToDocument(detail)
       const idx = this.canvases.findIndex((c) => c.id === id)
@@ -212,6 +216,8 @@ export const useCanvasStore = defineStore('canvases', {
       } else {
         this.canvases.unshift(doc)
       }
+      dirtyCanvasIds.delete(id)
+      lastSyncedGraphIds.set(id, snapshotGraphIds(doc.nodes, doc.edges))
       this.saveStatus[id] = 'saved'
       return this.canvases.find((c) => c.id === id) ?? doc
     },
@@ -220,6 +226,8 @@ export const useCanvasStore = defineStore('canvases', {
       const detail = await createCanvasApi({ name: name.trim(), description: description.trim() })
       const doc = mapDetailToDocument(detail)
       this.canvases.unshift(doc)
+      dirtyCanvasIds.delete(doc.id)
+      lastSyncedGraphIds.set(doc.id, snapshotGraphIds(doc.nodes, doc.edges))
       this.saveStatus[doc.id] = 'saved'
       return this.canvases[0] ?? doc
     },
@@ -275,6 +283,8 @@ export const useCanvasStore = defineStore('canvases', {
     async deleteCanvas(id: string) {
       this.cancelScheduledSave(id)
       await archiveCanvasApi(id)
+      dirtyCanvasIds.delete(id)
+      lastSyncedGraphIds.delete(id)
       this.canvases = this.canvases.filter((item) => item.id !== id)
       delete this.saveStatus[id]
     },
@@ -288,6 +298,7 @@ export const useCanvasStore = defineStore('canvases', {
     },
 
     scheduleSave(canvas: CanvasDocument, delayMs = 800) {
+      dirtyCanvasIds.add(canvas.id)
       this.cancelScheduledSave(canvas.id)
       const timer = setTimeout(() => {
         saveTimers.delete(canvas.id)
@@ -320,31 +331,42 @@ export const useCanvasStore = defineStore('canvases', {
           canvas.version = updated.version
           canvas.nodeCount = updated.nodeCount
           canvas.updatedAt = updated.updatedAt
+          const live = this.getCanvas(canvas.id)
+          if (live && live !== canvas) {
+            live.version = Math.max(live.version, updated.version)
+            live.nodeCount = updated.nodeCount
+            live.updatedAt = updated.updatedAt
+          }
+          dirtyCanvasIds.delete(canvas.id)
+          lastSyncedGraphIds.set(canvas.id, snapshotGraphIds(canvas.nodes, canvas.edges))
           this.saveStatus[canvas.id] = 'saved'
         } catch (error) {
           if (isVersionConflict(error) && attempt === 0) {
             const latest = await getCanvasDetailApi(canvas.id)
-            // Merge worker-produced media/history/text updates from server into local nodes before retrying once.
-            const serverNodes = new Map(latest.graphData.nodes.map((n) => [n.id, n]))
-            for (const localNode of canvas.nodes) {
-              const srv = serverNodes.get(localNode.id)
-              if (!srv) continue
-              const localData = reactive(localNode.data)
-              const srvHistory = srv.data.history ?? []
-              if (srvHistory.length > (localData.history?.length ?? 0)) {
-                localData.history = srvHistory.map((item) => ({ ...item }))
-                if (srv.data.media) localData.media = { ...srv.data.media }
-              }
-              if (srv.data.draft && !localData.draft) {
-                localData.draft = srv.data.draft
-              }
-              if (srv.data.text && !localData.text) {
-                localData.text = srv.data.text
-              }
-              if (srv.data.lastJobId && !localData.lastJobId) {
-                localData.lastJobId = srv.data.lastJobId
+            // Three-way merge: preserve local edits/deletions while keeping worker updates and server-added nodes/edges.
+            const merged = mergeCanvasOnConflict({
+              localNodes: canvas.nodes,
+              localEdges: canvas.edges,
+              serverGraph: latest.graphData,
+              baseIds: lastSyncedGraphIds.get(canvas.id) ?? null,
+            })
+            for (const [nodeId, patch] of merged.changedNodeFields) {
+              const localNode = canvas.nodes.find((item) => item.id === nodeId)
+              if (localNode) {
+                Object.assign(reactive(localNode.data), patch)
               }
             }
+            if (merged.nodes.length !== canvas.nodes.length) {
+              canvas.nodes = merged.nodes
+              canvas.nodeCount = merged.nodes.length
+            }
+            if (merged.edges.length !== canvas.edges.length) {
+              canvas.edges = merged.edges
+            }
+            lastSyncedGraphIds.set(canvas.id, {
+              nodes: new Set(latest.graphData.nodes.map((node) => node.id)),
+              edges: new Set(latest.graphData.edges.map((edge) => edge.id)),
+            })
             canvas.version = latest.version
             await run(1)
             return
@@ -364,7 +386,7 @@ export const useCanvasStore = defineStore('canvases', {
     },
 
     addNode(canvas: CanvasDocument, type: CanvasNodeKind, x: number, y: number, data?: CanvasNodeData) {
-      const node = { ...createCanvasNode(crypto.randomUUID(), type, x, y, data), selected: true }
+      const node = { ...createCanvasNode(createClientId(), type, x, y, data), selected: true }
       const nextNodes = sortCanvasNodesTopologically([
         ...canvas.nodes.map((item) => (item.selected ? { ...item, selected: false } : item)),
         node,
@@ -451,34 +473,35 @@ export const useCanvasStore = defineStore('canvases', {
       this.scheduleSave(canvas)
     },
 
-    async fetchAssets() {
-      const userAssets = useUserAssetsStore()
-      const items = await userAssets.ensureLoaded(true)
-      this.assets = items.map(mapUserAsset)
-      this.assetsLoaded = true
-    },
-
     async collectAsset(canvasId: string, node: CanvasNode, title: string) {
       if (isGroupNode(node.type)) return
       const userAssets = useUserAssetsStore()
+      if (!userAssets.loaded) {
+        await userAssets.ensureLoaded().catch(() => {})
+      }
       const { media, text } = node.data
       const kind = outputKind(node.type)
       if (kind === 'text') {
-        if (!text?.trim()) return
-        if (this.assets.some((a) => a.kind === 'text' && a.title === title && a.text === text.trim())) return
-        const created = await userAssets.createAsset({
+        const trimmed = text?.trim()
+        if (!trimmed) return
+        if (userAssets.items.some((a) => a.kind === 'text' && a.title === title && a.textContent === trimmed)) return
+        await userAssets.createAsset({
           kind: 'text',
           title,
-          textContent: text.trim(),
+          textContent: trimmed,
           sourceType: 'canvas',
           sourceId: canvasId,
         })
-        this.assets.unshift(mapUserAsset(created))
         return
       }
       if (!media || !isPersistedMediaUrl(media.url)) return
-      if (this.assets.some((a) => a.title === title && a.media?.url === media.url)) return
-      const created = await userAssets.createAsset({
+      if (
+        userAssets.isSaved(kind, media.url, media.key ?? null)
+        || userAssets.items.some((a) => a.title === title && a.mediaUrl === media.url)
+      ) {
+        return
+      }
+      await userAssets.createAsset({
         kind,
         title,
         mediaKey: media.key ?? null,
@@ -487,13 +510,6 @@ export const useCanvasStore = defineStore('canvases', {
         sourceType: 'canvas',
         sourceId: canvasId,
       })
-      this.assets.unshift(mapUserAsset(created))
-    },
-
-    async removeAsset(id: string) {
-      const userAssets = useUserAssetsStore()
-      await userAssets.removeAsset(id)
-      this.assets = this.assets.filter((item) => item.id !== id)
     },
 
     async generateNode(
@@ -513,41 +529,71 @@ export const useCanvasStore = defineStore('canvases', {
 
       if (this.generatingNodes[nodeId]) return null
 
-      // Persist latest node / prompt / settings before dispatching worker writeback.
-      await this.flushSave(canvas)
-
-      const current = (this.getCanvas(canvas.id) ?? canvas).nodes.find((item) => item.id === nodeId)
-      if (!current) return null
-
-      const settings = current.data.settings
-      const baseText = current.data.text ?? ''
-      const body: CanvasGenerateBody = {
-        kind,
-        prompt: current.data.prompt ?? '',
-        currentText: kind === 'text' ? baseText : null,
-        modelId: settings?.modelId ?? null,
-        ratio: kind !== 'text' ? (settings?.ratio ?? '16:9') : null,
-        tier: kind === 'image' ? (settings?.tier ?? '1k') : null,
-        resolution: kind === 'video' ? (settings?.resolution ?? '720p') : null,
-        durationSeconds: kind === 'video' ? (settings?.durationSeconds ?? null) : null,
-        references: buildGenerateReferences(references),
+      const submittingJobId = `__submitting__:${createIdempotencyKey()}`
+      const expectedJobType =
+        kind === 'text' ? 'canvas_text' : kind === 'image' ? 'canvas_image' : 'canvas_video'
+      this.generatingNodes[nodeId] = {
+        jobId: submittingJobId,
+        jobType: expectedJobType,
+        status: 'queued',
+        progress: 0,
+        stepLabel: '正在提交...',
       }
 
-      const accepted = await generateCanvasNodeApi(canvas.id, nodeId, body)
-      const currentData = reactive(current.data)
-      currentData.lastJobId = accepted.job.id
-      currentData.lastError = undefined
-      if (canvas.activeJobs) {
-        canvas.activeJobs = [
-          ...canvas.activeJobs.filter((item) => item.id !== accepted.job.id),
-          accepted.job,
-        ]
-      } else {
-        canvas.activeJobs = [accepted.job]
+      const actionKey = `${canvas.id}:${nodeId}`
+      const idempotencyKey = pendingGenerateKeys.get(actionKey) ?? createIdempotencyKey()
+      pendingGenerateKeys.set(actionKey, idempotencyKey)
+
+      try {
+        // Persist latest node / prompt / settings before dispatching worker writeback.
+        await this.flushSave(canvas)
+
+        const current = (this.getCanvas(canvas.id) ?? canvas).nodes.find((item) => item.id === nodeId)
+        if (!current) {
+          pendingGenerateKeys.delete(actionKey)
+          return null
+        }
+
+        const settings = current.data.settings
+        const baseText = current.data.text ?? ''
+        const body: CanvasGenerateBody = {
+          kind,
+          prompt: current.data.prompt ?? '',
+          currentText: kind === 'text' ? baseText : null,
+          modelId: settings?.modelId ?? null,
+          ratio: kind !== 'text' ? (settings?.ratio ?? '16:9') : null,
+          tier: kind === 'image' ? (settings?.tier ?? '1k') : null,
+          resolution: kind === 'video' ? (settings?.resolution ?? '720p') : null,
+          durationSeconds: kind === 'video' ? (settings?.durationSeconds ?? null) : null,
+          references: buildGenerateReferences(references),
+        }
+
+        const accepted = await generateCanvasNodeApi(canvas.id, nodeId, body, idempotencyKey)
+        pendingGenerateKeys.delete(actionKey)
+        const currentData = reactive(current.data)
+        currentData.lastJobId = accepted.job.id
+        currentData.lastError = undefined
+        if (canvas.activeJobs) {
+          canvas.activeJobs = [
+            ...canvas.activeJobs.filter((item) => item.id !== accepted.job.id),
+            accepted.job,
+          ]
+        } else {
+          canvas.activeJobs = [accepted.job]
+        }
+        hooks?.onSettled?.()
+        void this.watchCanvasJob(canvas, nodeId, accepted.job, { ...hooks, baseText })
+        return accepted.job
+      } catch (error) {
+        if (axios.isAxiosError(error) && error.response && error.response.status < 500) {
+          pendingGenerateKeys.delete(actionKey)
+        }
+        throw error
+      } finally {
+        if (this.generatingNodes[nodeId]?.jobId === submittingJobId) {
+          delete this.generatingNodes[nodeId]
+        }
       }
-      hooks?.onSettled?.()
-      void this.watchCanvasJob(canvas, nodeId, accepted.job, { ...hooks, baseText })
-      return accepted.job
     },
 
     resumeActiveJobs(canvas: CanvasDocument, hooks?: CanvasJobWatchHooks) {
@@ -684,7 +730,11 @@ export const useCanvasStore = defineStore('canvases', {
         if (error instanceof JobFailureError) {
           doc.version += 1
         }
-        options?.onError?.(message)
+        if (error instanceof JobFailureError && error.status === 'review') {
+          ;(options?.onReview ?? options?.onError)?.(message)
+        } else {
+          options?.onError?.(message)
+        }
       } finally {
         if (watchedJobControllers.get(initialJob.id) === controller) {
           watchedJobControllers.delete(initialJob.id)
@@ -702,13 +752,14 @@ export const useCanvasStore = defineStore('canvases', {
       for (const timer of saveTimers.values()) clearTimeout(timer)
       saveTimers.clear()
       pendingSaves.clear()
+      dirtyCanvasIds.clear()
+      lastSyncedGraphIds.clear()
       for (const controller of watchedJobControllers.values()) controller.abort()
       watchedJobControllers.clear()
+      pendingGenerateKeys.clear()
       this.canvases = []
       this.canvasesLoading = false
       this.canvasesLoaded = false
-      this.assets = []
-      this.assetsLoaded = false
       this.saveStatus = {}
       this.uploadingNodes = {}
       this.generatingNodes = {}

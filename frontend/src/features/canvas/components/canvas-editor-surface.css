@@ -1,0 +1,358 @@
+.canvas-editor {
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--color-canvas);
+  color: var(--color-text);
+  isolation: isolate;
+}
+
+.canvas-editor-bar {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: max-content;
+  max-width: min(360px, calc(100% - 28px));
+  padding: 3px 12px 3px 3px;
+  border: 1px solid var(--border-control);
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+
+.canvas-editor-bar h1 {
+  min-width: 0;
+  overflow: hidden;
+  margin: 0;
+  font-size: var(--font-size-body);
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.canvas-editor-back {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+}
+
+.canvas-save-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 99px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-subtle);
+  color: var(--color-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.canvas-save-badge.is-saving {
+  color: var(--color-gold-soft);
+  border-color: var(--gold-border-subtle);
+}
+
+.canvas-save-badge.is-error {
+  color: var(--color-error);
+  border-color: var(--error-border);
+  background: var(--error-tint);
+  cursor: pointer;
+}
+
+.canvas-editor-stage {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+
+.canvas-editor-stage .vue-flow {
+  --xy-background-color: #0c0d10;
+  --xy-edge-stroke: #84858a;
+  --xy-edge-stroke-width: 1.15px;
+  --xy-edge-stroke-selected: var(--color-gold);
+  --xy-connectionline-stroke: var(--color-gold);
+  background: #0c0d10;
+}
+
+.canvas-editor-stage:focus {
+  outline: none;
+}
+
+.canvas-editor-stage .vue-flow__edge-path {
+  opacity: 0.58;
+  transition: opacity 0.16s ease, stroke 0.16s ease;
+}
+
+.canvas-editor-stage .has-edge-focus .vue-flow__edge-path {
+  opacity: 0.14;
+}
+
+.canvas-editor-stage .canvas-edge-active .vue-flow__edge-path,
+.canvas-editor-stage .vue-flow__edge.selected .vue-flow__edge-path,
+.canvas-editor-stage .vue-flow__connection-path {
+  opacity: 1;
+  stroke: var(--color-gold);
+  stroke-dasharray: 5 5;
+}
+
+.canvas-editor-stage .canvas-hide-edges .vue-flow__edge {
+  visibility: hidden;
+}
+
+.canvas-editor-stage .canvas-hide-edges .vue-flow__edge:has(.canvas-edge-active),
+.canvas-editor-stage .canvas-hide-edges .vue-flow__edge.selected {
+  visibility: visible;
+}
+
+.canvas-editor-stage .vue-flow__pane {
+  cursor: default;
+}
+
+.canvas-editor-stage .vue-flow.is-pan-mode .vue-flow__pane {
+  cursor: grab;
+}
+
+.canvas-editor-stage .vue-flow.is-pan-mode .vue-flow__pane:active {
+  cursor: grabbing;
+}
+
+.canvas-editor-stage .vue-flow__node-group,
+.canvas-editor-stage .vue-flow__node-group.selectable:hover,
+.canvas-editor-stage .vue-flow__node-group.selectable.selected,
+.canvas-editor-stage .vue-flow__node-group.selectable:focus,
+.canvas-editor-stage .vue-flow__node-group.selectable:focus-visible {
+  z-index: -1;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  text-align: left;
+}
+
+.canvas-selection-bar {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 25;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 28px);
+  padding: 4px 8px;
+  border: 1px solid var(--border-control);
+  border-radius: 9px;
+  background: var(--color-elevated);
+  box-shadow: 0 8px 26px rgb(0 0 0 / 38%);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.canvas-selection-count {
+  padding-inline: 4px;
+  color: var(--color-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.canvas-bar-sep {
+  width: 1px;
+  height: 16px;
+  margin-inline: 2px;
+  flex: none;
+  background: var(--border-control);
+}
+
+.canvas-group-colors {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-inline: 4px;
+}
+
+.canvas-menu-colors {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 9px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.canvas-color-swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background: var(--swatch);
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.canvas-color-swatch:hover {
+  transform: scale(1.12);
+}
+
+.canvas-color-swatch.is-active {
+  border-color: var(--color-white);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 50%);
+}
+
+.canvas-selection-bar .is-danger-action:hover,
+.canvas-node-option.is-danger:hover {
+  color: var(--color-error);
+}
+
+.canvas-menu-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border-subtle);
+}
+
+.canvas-tool-divider {
+  width: 1px;
+  height: 18px;
+  margin-inline: 2px;
+  background: var(--border-control);
+}
+
+.canvas-node-menu {
+  position: absolute;
+  z-index: calc(var(--z-flyout) + 5);
+  width: 184px;
+  max-height: calc(100% - 12px);
+  overflow: auto;
+  padding: 5px;
+  border: 1px solid var(--border-control);
+  border-radius: 8px;
+  background: var(--color-elevated);
+  color: var(--color-text);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 35%);
+}
+
+.canvas-node-menu-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 9px 7px;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--color-muted);
+  font-size: var(--font-size-caption);
+}
+
+.canvas-node-menu-label button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.canvas-node-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 9px;
+  min-height: 34px;
+  width: 100%;
+  border-radius: 5px;
+  font-size: var(--font-size-body);
+  cursor: pointer;
+}
+
+.canvas-node-option svg {
+  color: var(--color-muted);
+}
+
+.canvas-node-option:is(:hover, :focus-visible),
+.canvas-node-menu-label button:hover {
+  background: var(--gold-tint);
+  color: var(--color-gold-soft);
+}
+
+.canvas-tools {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  width: max-content;
+  max-width: calc(100% - 28px);
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--border-control);
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+
+.canvas-tool-group {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.canvas-zoom-controls {
+  margin-left: 3px;
+  padding-left: 6px;
+  border-left: 1px solid var(--border-control);
+}
+
+.canvas-tools .ui-icon-button {
+  width: 32px;
+  height: 32px;
+  border-radius: 5px;
+}
+
+.canvas-tools .ui-icon-button[aria-pressed='true'] {
+  background: var(--gold-tint);
+  color: var(--color-gold-soft);
+}
+
+.canvas-reset-zoom {
+  width: 48px;
+  height: 32px;
+  border-radius: 5px;
+  text-align: center;
+  color: var(--color-muted);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.canvas-reset-zoom:hover {
+  background: var(--gold-tint);
+  color: var(--color-gold-soft);
+}
+
+@media (max-width: 375px) {
+  .canvas-editor-stage {
+    --canvas-minimap-bottom: 90px;
+  }
+
+  .canvas-tools {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .canvas-zoom-controls {
+    margin-left: 0;
+    padding-top: 3px;
+    padding-left: 0;
+    border-top: 1px solid var(--border-control);
+    border-left: 0;
+  }
+}

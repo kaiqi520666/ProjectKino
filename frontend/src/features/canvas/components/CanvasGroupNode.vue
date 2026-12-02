@@ -158,7 +158,7 @@ watch(
   gap: 6px;
   max-width: calc(100% - 4px);
   padding: 3px 9px 3px 7px;
-  border: 1px solid rgb(255 255 255 / 8%);
+  border: 1px solid var(--border-subtle);
   border-radius: 7px;
   background: rgb(16 17 22 / 82%);
   backdrop-filter: blur(6px);
@@ -200,7 +200,7 @@ watch(
   padding: 0 6px;
   border: 1px solid var(--group-dot);
   border-radius: 5px;
-  background: #121318;
+  background: var(--color-surface-raised);
   color: var(--color-text);
   font: 500 12px/20px var(--font-sans, inherit);
   outline: none;
@@ -228,7 +228,7 @@ watch(
   height: 9px;
   border-radius: 999px;
   border: 1.5px solid var(--group-dot);
-  background: #121318;
+  background: var(--color-surface-raised);
   box-shadow: 0 0 0 2px rgb(12 13 16 / 85%);
   transition: transform 0.12s ease, background-color 0.12s ease;
 }

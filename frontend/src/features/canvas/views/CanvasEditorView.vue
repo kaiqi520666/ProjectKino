@@ -19,20 +19,32 @@ const canvas = computed(() => {
   return found?.loaded ? found : undefined
 })
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 async function loadCanvas(id: string) {
+  if (!UUID_RE.test(id) && !store.getCanvas(id)) {
+    loadError.value = '画布不存在或链接无效'
+    return
+  }
   loading.value = true
   loadError.value = ''
   try {
-    await Promise.all([
-      store.fetchCanvasDetail(id),
-      store.assetsLoaded ? Promise.resolve() : store.fetchAssets().catch(() => {}),
-    ])
+    await store.fetchCanvasDetail(id)
   } catch (error) {
     loadError.value = apiErrorMessage(error)
   } finally {
     loading.value = false
   }
 }
+
+watch(
+  () => canvas.value?.name,
+  (name) => {
+    if (typeof document === 'undefined') return
+    document.title = name ? `${name} · 画布编辑 | 帧剧 FrameDrama` : '画布编辑 | 帧剧 FrameDrama'
+  },
+  { immediate: true },
+)
 
 watch(
   () => props.canvasId,

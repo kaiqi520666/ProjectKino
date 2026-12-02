@@ -362,9 +362,9 @@ async function deleteCanvas() {
 .canvas-card-actions { position: absolute; top: 8px; right: 8px; z-index: 2; display: inline-flex; gap: 5px; opacity: 0; transition: opacity .15s; }
 .canvas-card-item:hover .canvas-card-actions,
 .canvas-card-item:focus-within .canvas-card-actions { opacity: 1; }
-.canvas-card-action { display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid rgb(255 255 255 / 14%); border-radius: 6px; background: rgb(9 10 13 / 80%); color: #e5e2dc; cursor: pointer; backdrop-filter: blur(6px); transition: color .15s, border-color .15s; }
-.canvas-card-action:hover { color: var(--color-gold-soft); border-color: rgb(240 184 75 / 45%); }
-.canvas-card-action--danger:hover { color: var(--color-error); border-color: rgb(239 146 146 / 45%); }
+.canvas-card-action { display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--border-control); border-radius: 6px; background: rgb(9 10 13 / 80%); color: #e5e2dc; cursor: pointer; backdrop-filter: blur(6px); transition: color .15s, border-color .15s; }
+.canvas-card-action:hover { color: var(--color-gold-soft); border-color: var(--gold-border); }
+.canvas-card-action--danger:hover { color: var(--color-error); border-color: var(--error-border); }
 .canvas-card-cover { position: relative; display: grid; place-items: center; overflow: hidden; aspect-ratio: 16 / 8; background: var(--color-elevated); color: var(--color-muted); }
 .canvas-card-cover::after { position: absolute; inset: 0; background: linear-gradient(180deg, transparent 42%, rgb(5 6 8 / 45%)); content: ''; pointer-events: none; }
 .canvas-card-cover img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; }
@@ -380,7 +380,7 @@ async function deleteCanvas() {
 .canvas-cover-preview { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 8; overflow: hidden; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--color-canvas); }
 .canvas-cover-preview img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .canvas-cover-empty { display: grid; justify-items: center; gap: 6px; color: var(--color-muted); font-size: 12px; }
-.canvas-cover-clear { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid rgb(255 255 255 / 16%); border-radius: 6px; background: rgb(10 11 14 / 80%); color: #f3f1ec; cursor: pointer; }
+.canvas-cover-clear { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--border-strong); border-radius: 6px; background: rgb(10 11 14 / 80%); color: #f3f1ec; cursor: pointer; }
 .canvas-cover-clear:hover { color: var(--color-error); border-color: rgb(239 146 146 / 50%); }
 .canvas-cover-actions { display: flex; gap: 8px; }
 @media (max-width: 640px) {
