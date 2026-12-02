@@ -128,4 +128,26 @@ test('formatJobSpec supports canvas_image, canvas_video, and canvas_text jobs', 
     title: 'DeepSeek',
     meta: ['入 820 / 出 1.5k'],
   })
+
+  const apiImg = formatJobSpec(
+    {
+      jobType: 'api_image',
+      inputPayload: { modelId: 'gpt-image-2', tier: '2k', ratio: '16:9' },
+      resultPayload: null,
+      usageSummary: null,
+    },
+    { 'gpt-image-2': 'GPT Image 2' },
+  )
+  assert.deepEqual(apiImg, { title: 'GPT Image 2', meta: ['2K', '16:9'] })
+
+  const apiVid = formatJobSpec(
+    {
+      jobType: 'api_video',
+      inputPayload: { modelId: 'cc-sd2-fast-720', resolution: '720p', ratio: '16:9', durationSeconds: 5 },
+      resultPayload: null,
+      usageSummary: null,
+    },
+    { 'cc-sd2-fast-720': 'Seedance 2.0 极速 720p' },
+  )
+  assert.deepEqual(apiVid, { title: 'Seedance 2.0 极速 720p', meta: ['720p', '16:9', '5s'] })
 })

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { type Component, ref, useTemplateRef } from 'vue'
+import { type Component, computed, ref, useTemplateRef } from 'vue'
 import {
   Activity,
   AlertTriangle,
@@ -15,12 +15,12 @@ import {
   Search,
   Video,
   Wrench,
-  X,
 } from 'lucide-vue-next'
 import ImagePreview from '@/components/ui/ImagePreview.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiDataTable, { type DataTableColumn } from '@/components/ui/UiDataTable.vue'
 import UiDateRangePicker from '@/components/ui/UiDateRangePicker.vue'
+import UiInput from '@/components/ui/UiInput.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
 import VideoPreview from '@/components/ui/VideoPreview.vue'
 import WorkspacePageHeader from '@/components/workspace/WorkspacePageHeader.vue'
@@ -77,14 +77,14 @@ const detailJob = ref<AdminJobItem | null>(null)
 const actionDialogs = useTemplateRef<InstanceType<typeof AdminJobActionDialogs>>('actionDialogs')
 
 const jobColumns: DataTableColumn[] = [
-  { key: 'createdAt', label: '创建时间', width: '164px' },
-  { key: 'jobType', label: '任务类型', width: '172px' },
-  { key: 'status', label: '状态', width: '104px' },
-  { key: 'duration', label: '耗时', width: '78px', align: 'right' },
+  { key: 'createdAt', label: '创建时间', width: '138px' },
+  { key: 'jobType', label: '任务类型', width: '132px' },
+  { key: 'status', label: '状态', width: '88px' },
+  { key: 'duration', label: '耗时', width: '62px', align: 'right' },
   { key: 'owner', label: '用户 / 项目' },
   { key: 'spec', label: '模型 / 规格' },
-  { key: 'reservation', label: '积分', width: '146px' },
-  { key: 'actions', label: '操作', width: '196px' },
+  { key: 'reservation', label: '积分', width: '124px' },
+  { key: 'actions', label: '操作', align: 'right', width: '138px', stickyRight: true },
 ]
 
 type JobTypeTone = 'script' | 'asset' | 'storyboard' | 'video' | 'default'
@@ -102,11 +102,35 @@ const JOB_TYPE_META: Record<string, { icon: Component; tone: JobTypeTone }> = {
   canvas_text: { icon: FileText, tone: 'script' },
   canvas_image: { icon: ImageIcon, tone: 'asset' },
   canvas_video: { icon: Film, tone: 'video' },
+  api_image: { icon: ImageIcon, tone: 'asset' },
+  api_video: { icon: Film, tone: 'video' },
 }
 
 function getJobTypeMeta(jobType: string): { icon: Component; tone: JobTypeTone } {
   return JOB_TYPE_META[jobType] ?? { icon: Activity, tone: 'default' }
 }
+
+const jobRowMetaMap = computed(() => {
+  const map = new Map<
+    string,
+    {
+      typeMeta: { icon: Component; tone: JobTypeTone }
+      spec: ReturnType<typeof formatJobSpec>
+      llmCost: ReturnType<typeof readLlmCreditCost>
+      previewMedia: ReturnType<typeof getJobPreviewMedia>
+    }
+  >()
+  const names = modelNameMap.value
+  for (const job of jobs.value) {
+    map.set(job.id, {
+      typeMeta: getJobTypeMeta(job.jobType),
+      spec: formatJobSpec(job, names),
+      llmCost: readLlmCreditCost(job.usageSummary),
+      previewMedia: getJobPreviewMedia(job),
+    })
+  }
+  return map
+})
 
 function openDetail(job: AdminJobItem) {
   detailJob.value = job
@@ -141,23 +165,16 @@ function openDetail(job: AdminJobItem) {
 
     <form class="admin-jobs-toolbar" @submit.prevent="submitSearch">
       <div class="admin-jobs-search-wrap">
-        <Search :size="14" class="admin-jobs-search-icon" aria-hidden="true" />
-        <input
+        <UiInput
           v-model="filters.q"
-          class="ui-input ui-input--sm admin-jobs-search-input"
-          type="text"
+          size="sm"
+          clearable
           placeholder="搜索用户名或邮箱"
           aria-label="搜索用户名或邮箱"
-        />
-        <button
-          v-if="filters.q"
-          type="button"
-          class="admin-jobs-search-clear"
-          aria-label="清空搜索"
-          @click="clearSearch"
+          @clear="clearSearch"
         >
-          <X :size="13" aria-hidden="true" />
-        </button>
+          <template #leading><Search :size="14" aria-hidden="true" /></template>
+        </UiInput>
       </div>
 
       <div class="admin-jobs-select">
@@ -207,6 +224,7 @@ function openDetail(job: AdminJobItem) {
       :loading="loading"
       loading-text="正在加载任务列表..."
       empty-text="当前筛选条件下暂无任务"
+      compact
       paginated
       :total="total"
       @change="loadJobs()"
@@ -219,10 +237,10 @@ function openDetail(job: AdminJobItem) {
         <div class="admin-job-type">
           <span
             class="admin-job-type-icon"
-            :class="`admin-job-type-icon--${getJobTypeMeta(row.jobType).tone}`"
+            :class="`admin-job-type-icon--${(jobRowMetaMap.get(row.id)?.typeMeta ?? getJobTypeMeta(row.jobType)).tone}`"
             aria-hidden="true"
           >
-            <component :is="getJobTypeMeta(row.jobType).icon" :size="14" :stroke-width="1.8" />
+            <component :is="(jobRowMetaMap.get(row.id)?.typeMeta ?? getJobTypeMeta(row.jobType)).icon" :size="14" :stroke-width="1.8" />
           </span>
           <span class="admin-cell-primary">{{ JOB_TYPE_LABELS[row.jobType] || row.jobType }}</span>
         </div>
@@ -243,32 +261,33 @@ function openDetail(job: AdminJobItem) {
 
       <template #cell-owner="{ row }">
         <div
-          class="admin-jobs-inline-cell"
+          class="admin-cell-stack"
           :title="(row.projectName || row.canvasName) ? `${row.userEmail} · ${row.projectName || row.canvasName}` : row.userEmail"
         >
-          <span class="admin-cell-primary">{{ row.userEmail }}</span>
-          <template v-if="row.projectName || row.canvasName">
-            <span class="admin-jobs-sep" aria-hidden="true">·</span>
-            <span class="admin-jobs-project">{{ row.projectName || row.canvasName }}</span>
-          </template>
+          <span class="admin-cell-primary admin-jobs-ellipsis">{{ row.userEmail }}</span>
+          <span v-if="row.projectName || row.canvasName" class="admin-jobs-project">
+            {{ row.projectName || row.canvasName }}
+          </span>
         </div>
       </template>
 
       <template #cell-spec="{ row }">
-        <div v-if="formatJobSpec(row, modelNameMap)" class="admin-jobs-inline-cell">
+        <div v-if="jobRowMetaMap.get(row.id)?.spec" class="admin-cell-stack">
           <span
             class="admin-cell-primary admin-job-spec-title"
-            :title="formatJobSpec(row, modelNameMap)?.title"
+            :title="jobRowMetaMap.get(row.id)?.spec?.title"
           >
-            {{ formatJobSpec(row, modelNameMap)?.title }}
+            {{ jobRowMetaMap.get(row.id)?.spec?.title }}
           </span>
-          <span
-            v-for="tag in formatJobSpec(row, modelNameMap)?.meta"
-            :key="tag"
-            class="admin-spec-chip"
-          >
-            {{ tag }}
-          </span>
+          <div v-if="jobRowMetaMap.get(row.id)?.spec?.meta.length" class="admin-jobs-meta-row">
+            <span
+              v-for="tag in jobRowMetaMap.get(row.id)?.spec?.meta"
+              :key="tag"
+              class="admin-spec-chip"
+            >
+              {{ tag }}
+            </span>
+          </div>
         </div>
         <span v-else class="admin-cell-sub">-</span>
       </template>
@@ -282,9 +301,9 @@ function openDetail(job: AdminJobItem) {
             </span>
           </div>
         </template>
-        <template v-else-if="readLlmCreditCost(row.usageSummary)">
+        <template v-else-if="jobRowMetaMap.get(row.id)?.llmCost">
           <div class="admin-jobs-credit">
-            <span class="admin-num">{{ readLlmCreditCost(row.usageSummary) }} 积分</span>
+            <span class="admin-num">{{ jobRowMetaMap.get(row.id)?.llmCost }} 积分</span>
             <span class="admin-badge admin-badge--success">已扣费</span>
           </div>
         </template>
@@ -292,16 +311,16 @@ function openDetail(job: AdminJobItem) {
       </template>
 
       <template #cell-actions="{ row }">
-        <div class="admin-actions admin-jobs-actions">
+        <div class="admin-actions admin-actions--nowrap admin-jobs-actions">
           <UiButton
-            v-if="getJobPreviewMedia(row)"
+            v-if="jobRowMetaMap.get(row.id)?.previewMedia"
             variant="outline"
             size="xs"
-            :aria-label="getJobPreviewMedia(row)?.kind === 'video' ? '预览视频' : '预览图片'"
+            :aria-label="jobRowMetaMap.get(row.id)?.previewMedia?.kind === 'video' ? '预览视频' : '预览图片'"
             @click="openMediaPreview(row)"
           >
             <template #leading>
-              <Play v-if="getJobPreviewMedia(row)?.kind === 'video'" :size="12" aria-hidden="true" />
+              <Play v-if="jobRowMetaMap.get(row.id)?.previewMedia?.kind === 'video'" :size="12" aria-hidden="true" />
               <ImageIcon v-else :size="12" aria-hidden="true" />
             </template>
             预览
@@ -408,7 +427,7 @@ function openDetail(job: AdminJobItem) {
 }
 
 .admin-jobs-search-clear:hover {
-  background: rgb(255 255 255 / 10%);
+  background: var(--surface-active);
   color: var(--color-text);
 }
 
@@ -448,20 +467,20 @@ function openDetail(job: AdminJobItem) {
   flex-shrink: 0;
   border-radius: 6px;
   border: 1px solid var(--border-subtle);
-  background: rgb(255 255 255 / 4%);
+  background: var(--surface-soft);
   color: var(--color-muted);
 }
 
 .admin-job-type-icon--script {
-  border-color: rgb(143 185 233 / 28%);
-  background: rgb(143 185 233 / 11%);
-  color: #8fb9e9;
+  border-color: var(--info-border);
+  background: var(--info-tint);
+  color: var(--color-info);
 }
 
 .admin-job-type-icon--asset {
-  border-color: rgb(184 161 232 / 28%);
-  background: rgb(184 161 232 / 11%);
-  color: #b8a1e8;
+  border-color: var(--purple-border);
+  background: var(--purple-tint);
+  color: var(--color-accent-purple);
 }
 
 .admin-job-type-icon--storyboard {
@@ -471,61 +490,66 @@ function openDetail(job: AdminJobItem) {
 }
 
 .admin-job-type-icon--video {
-  border-color: rgb(240 184 75 / 32%);
-  background: rgb(240 184 75 / 12%);
+  border-color: var(--gold-border);
+  background: var(--gold-tint);
   color: var(--color-gold);
 }
 
-.admin-jobs-inline-cell {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-
-.admin-jobs-sep {
-  color: var(--color-muted);
-  opacity: 0.6;
-}
-
-.admin-jobs-project {
-  font-size: 12px;
-  color: var(--color-muted);
-  max-width: 140px;
+.admin-jobs-ellipsis {
+  display: block;
+  max-width: 168px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.admin-jobs-project {
+  font-size: 11px;
+  color: var(--color-muted);
+  max-width: 168px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-jobs-meta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 .admin-jobs-credit {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   white-space: nowrap;
 }
 
 .admin-jobs-actions {
+  justify-content: flex-end;
   flex-wrap: nowrap;
   white-space: nowrap;
 }
 
 .admin-job-spec-title {
+  display: block;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 200px;
+  max-width: 175px;
 }
 
 .admin-spec-chip {
   display: inline-flex;
   align-items: center;
-  height: var(--badge-height);
-  padding: 0 7px;
+  height: 18px;
+  padding: 0 5px;
   border-radius: var(--radius-badge);
   border: 1px solid var(--border-subtle);
-  background: rgb(255 255 255 / 4%);
+  background: var(--surface-soft);
   color: var(--color-muted);
-  font-size: 11px;
+  font-size: 10px;
   line-height: 1;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

@@ -4,6 +4,7 @@ import { FolderArchive, RefreshCw, RotateCcw, Search, Trash2 } from 'lucide-vue-
 import UiButton from '@/components/ui/UiButton.vue'
 import UiDataTable, { type DataTableColumn } from '@/components/ui/UiDataTable.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
+import UiInput from '@/components/ui/UiInput.vue'
 import WorkspacePageHeader from '@/components/workspace/WorkspacePageHeader.vue'
 import {
   listAdminProjects,
@@ -152,9 +153,10 @@ onMounted(() => loadProjects(true))
       </div>
 
       <div class="admin-actions">
-        <div class="ui-input-wrap has-leading admin-search-input">
-          <Search :size="14" class="ui-input-icon" />
-          <input v-model="filters.q" class="ui-input ui-input--sm" type="search" placeholder="搜索项目名或所属邮箱..." />
+        <div class="admin-search-input">
+          <UiInput v-model="filters.q" size="sm" type="search" placeholder="搜索项目名或所属邮箱...">
+            <template #leading><Search :size="14" /></template>
+          </UiInput>
         </div>
         <UiButton type="submit" variant="primary" size="sm">查询</UiButton>
       </div>

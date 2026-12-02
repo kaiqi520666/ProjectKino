@@ -1,4 +1,5 @@
 import { http, unwrap } from '@/lib/http'
+import type { JobStatus } from '@/lib/job-stream'
 import { uploadFileWithOssPolicy, type OssUploadPolicyOut } from '@/lib/oss-upload'
 
 export interface AdminProviderHealth {
@@ -95,7 +96,7 @@ export interface AdminJobItem {
   canvasName?: string | null
   jobType: string
   targetId?: string | null
-  status: 'queued' | 'running' | 'polling' | 'succeeded' | 'failed' | 'review'
+  status: JobStatus
   stepIndex: number
   stepTotal: number
   stepLabel: string

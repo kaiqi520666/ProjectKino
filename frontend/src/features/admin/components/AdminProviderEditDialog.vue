@@ -2,6 +2,7 @@
 import { reactive, ref, watch } from 'vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
+import UiInput from '@/components/ui/UiInput.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
 import { updateAdminProvider, type AdminProvider } from '@/features/admin/api'
 import { extractErrorMessage } from '@/lib/format'
@@ -75,24 +76,16 @@ async function submit() {
     :description="provider ? `${provider.key} · ${provider.adapter}` : ''"
   >
     <div class="admin-form-stack">
-      <div class="ui-field">
-        <label class="ui-label">名称 <span class="ui-required">*</span></label>
-        <input v-model="form.displayName" class="ui-input" type="text" />
-      </div>
-      <div class="ui-field">
-        <label class="ui-label">接口地址 <span class="ui-required">*</span></label>
-        <input v-model="form.baseUrl" class="ui-input admin-mono" type="url" />
-      </div>
-      <div class="ui-field">
-        <label class="ui-label">API Key</label>
-        <input
-          v-model="form.apiKey"
-          class="ui-input admin-mono"
-          type="password"
-          autocomplete="off"
-          :placeholder="provider?.hasApiKey ? '已配置，留空不修改' : '请输入 API Key'"
-        />
-      </div>
+      <UiInput v-model="form.displayName" label="名称" type="text" required />
+      <UiInput v-model="form.baseUrl" class="admin-mono" label="接口地址" type="url" required />
+      <UiInput
+        v-model="form.apiKey"
+        class="admin-mono"
+        label="API Key"
+        type="password"
+        autocomplete="off"
+        :placeholder="provider?.hasApiKey ? '已配置，留空不修改' : '请输入 API Key'"
+      />
       <UiSelect v-model="form.enabled" label="启用状态" :options="enabledOptions" />
     </div>
     <template #footer>

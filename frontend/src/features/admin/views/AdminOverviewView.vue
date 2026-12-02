@@ -4,6 +4,7 @@ import {
   Activity,
   AlertTriangle,
   ArrowDownCircle,
+  CheckCircle2,
   Coins,
   Flame,
   FolderKanban,

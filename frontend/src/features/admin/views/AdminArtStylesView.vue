@@ -1,35 +1,22 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, useTemplateRef } from 'vue'
-import {
-  Image as ImageIcon,
-  Palette,
-  Pencil,
-  Plus,
-  RefreshCw,
-  Search,
-  Star,
-  Trash2,
-  Upload,
-} from 'lucide-vue-next'
+import { computed, onMounted, ref } from 'vue'
+import { Palette, Pencil, Plus, RefreshCw, Search, Star, Trash2 } from 'lucide-vue-next'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiDataTable, { type DataTableColumn } from '@/components/ui/UiDataTable.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
 import UiInput from '@/components/ui/UiInput.vue'
 import UiSegmented, { type UiSegmentedOption } from '@/components/ui/UiSegmented.vue'
-import UiSwitch from '@/components/ui/UiSwitch.vue'
-import UiTextarea from '@/components/ui/UiTextarea.vue'
 import WorkspacePageHeader from '@/components/workspace/WorkspacePageHeader.vue'
+import AdminArtStyleFormDialog from '@/features/admin/components/AdminArtStyleFormDialog.vue'
+import { extractErrorMessage } from '@/features/admin/format'
 import {
-  createAdminArtStyle,
   deleteAdminArtStyle,
   listAdminArtStyles,
   updateAdminArtStyle,
-  uploadArtStyleImageToOss,
   type AdminArtStyleItem,
 } from '@/features/art-styles/api'
 import { useArtStylesStore } from '@/features/art-styles/art-styles-store'
-import { extractErrorMessage } from '@/features/admin/format'
 import { fallbackImgToOriginal, ossImageUrl } from '@/lib/oss-media'
 import { useUiStore } from '@/stores/ui'
 
@@ -47,29 +34,17 @@ const keyword = ref('')
 const statusFilter = ref<StatusFilter>('all')
 
 const editorOpen = ref(false)
-const editingId = ref<number | null>(null)
-const saving = ref(false)
-const uploading = ref(false)
+const editingItem = ref<AdminArtStyleItem | null>(null)
 const togglingId = ref<number | null>(null)
 const deletingId = ref<number | null>(null)
-const uploadMetaText = ref('')
-const fileInput = useTemplateRef<HTMLInputElement>('fileInput')
 
 const previewOpen = ref(false)
 const previewItem = ref<AdminArtStyleItem | null>(null)
 
-const form = ref({
-  code: '',
-  label: '',
-  prompt: '',
-  imageKey: '',
-  imageUrl: '',
-  sortOrder: '100',
-  isEnabled: true,
-  isDefault: false,
+const defaultSortOrder = computed(() => {
+  const maxSort = items.value.reduce((acc, item) => Math.max(acc, item.sortOrder), 0)
+  return maxSort > 0 ? maxSort + 10 : 10
 })
-
-const isEditing = computed(() => editingId.value !== null)
 
 const statusOptions: readonly UiSegmentedOption[] = [
   { value: 'all', label: '全部' },
@@ -88,21 +63,15 @@ const statusFilterModel = computed({
 })
 
 const columns: DataTableColumn[] = [
-  { key: 'preview', label: '封面', width: '92px' },
-  { key: 'label', label: '画风名称', width: '188px' },
-  { key: 'code', label: '标识', width: '168px' },
+  { key: 'preview', label: '封面', width: '76px' },
+  { key: 'label', label: '画风名称', width: '148px' },
+  { key: 'code', label: '标识', width: '132px' },
   { key: 'prompt', label: '提示词' },
-  { key: 'sortOrder', label: '排序', align: 'right', width: '76px' },
-  { key: 'projectCount', label: '项目数', align: 'right', width: '80px' },
-  { key: 'status', label: '状态', width: '88px' },
-  { key: 'actions', label: '操作', align: 'right', width: '230px' },
+  { key: 'sortOrder', label: '排序', align: 'right', width: '58px' },
+  { key: 'projectCount', label: '项目', align: 'right', width: '58px' },
+  { key: 'status', label: '状态', width: '76px' },
+  { key: 'actions', label: '操作', align: 'right', width: '234px', stickyRight: true },
 ]
-
-function formatBytes(size: number): string {
-  if (size < 1024) return `${size} B`
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
-  return `${(size / (1024 * 1024)).toFixed(2)} MB`
-}
 
 async function loadStyles(resetPage = false) {
   if (resetPage) page.value = 1
@@ -124,35 +93,12 @@ async function loadStyles(resetPage = false) {
 }
 
 function openCreateDialog() {
-  editingId.value = null
-  uploadMetaText.value = ''
-  const maxSort = items.value.reduce((acc, item) => Math.max(acc, item.sortOrder), 0)
-  form.value = {
-    code: '',
-    label: '',
-    prompt: '',
-    imageKey: '',
-    imageUrl: '',
-    sortOrder: String(maxSort > 0 ? maxSort + 10 : 10),
-    isEnabled: true,
-    isDefault: items.value.length === 0,
-  }
+  editingItem.value = null
   editorOpen.value = true
 }
 
 function openEditDialog(row: AdminArtStyleItem) {
-  editingId.value = row.id
-  uploadMetaText.value = ''
-  form.value = {
-    code: row.code,
-    label: row.label,
-    prompt: row.prompt,
-    imageKey: row.imageKey,
-    imageUrl: row.imageUrl,
-    sortOrder: String(row.sortOrder),
-    isEnabled: row.isEnabled,
-    isDefault: row.isDefault,
-  }
+  editingItem.value = row
   editorOpen.value = true
 }
 
@@ -161,94 +107,8 @@ function openPreview(row: AdminArtStyleItem) {
   previewOpen.value = true
 }
 
-function triggerFilePick() {
-  fileInput.value?.click()
-}
-
-async function handleFileChange(event: Event) {
-  const input = event.target as HTMLInputElement
-  const raw = input.files?.[0]
-  input.value = ''
-  if (!raw) return
-  if (!raw.type.startsWith('image/')) {
-    ui.notify('请选择图片文件', 'error')
-    return
-  }
-  if (raw.size > 20 * 1024 * 1024) {
-    ui.notify('原图体积不能超过 20 MB', 'error')
-    return
-  }
-
-  uploading.value = true
-  try {
-    const uploaded = await uploadArtStyleImageToOss(raw, form.value.code)
-    form.value.imageKey = uploaded.key
-    form.value.imageUrl = uploaded.url
-    uploadMetaText.value = `WebP · ${formatBytes(uploaded.size)}`
-    ui.notify('封面已压缩并上传至 OSS', 'success')
-  } catch (err) {
-    ui.notify(extractErrorMessage(err, '上传封面失败'), 'error')
-  } finally {
-    uploading.value = false
-  }
-}
-
-async function submitEditor() {
-  const code = form.value.code.trim().toLowerCase()
-  const label = form.value.label.trim()
-  const prompt = form.value.prompt.trim()
-  const sortOrder = Math.max(0, Math.round(Number(form.value.sortOrder) || 0))
-
-  if (!isEditing.value && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(code)) {
-    ui.notify('标识仅支持小写字母、数字和连字符（如 ink-painting）', 'error')
-    return
-  }
-  if (!label) {
-    ui.notify('请输入画风名称', 'error')
-    return
-  }
-  if (!prompt) {
-    ui.notify('请输入画风提示词', 'error')
-    return
-  }
-  if (!form.value.imageKey || !form.value.imageUrl) {
-    ui.notify('请先上传画风封面图', 'error')
-    return
-  }
-
-  saving.value = true
-  try {
-    if (editingId.value === null) {
-      await createAdminArtStyle({
-        code,
-        label,
-        prompt,
-        imageKey: form.value.imageKey,
-        imageUrl: form.value.imageUrl,
-        sortOrder,
-        isEnabled: form.value.isDefault ? true : form.value.isEnabled,
-        isDefault: form.value.isDefault,
-      })
-      ui.notify('画风已新增', 'success')
-    } else {
-      await updateAdminArtStyle(editingId.value, {
-        label,
-        prompt,
-        imageKey: form.value.imageKey,
-        imageUrl: form.value.imageUrl,
-        sortOrder,
-        isEnabled: form.value.isDefault ? true : form.value.isEnabled,
-        isDefault: form.value.isDefault ? true : undefined,
-      })
-      ui.notify('画风已更新', 'success')
-    }
-    editorOpen.value = false
-    await Promise.all([loadStyles(false), artStylesStore.refresh()])
-  } catch (err) {
-    ui.notify(extractErrorMessage(err, '保存画风失败'), 'error')
-  } finally {
-    saving.value = false
-  }
+async function handleEditorSaved() {
+  await Promise.all([loadStyles(false), artStylesStore.refresh()])
 }
 
 async function setAsDefault(row: AdminArtStyleItem) {
@@ -279,14 +139,26 @@ async function toggleEnabled(row: AdminArtStyleItem) {
   }
 }
 
-async function handleDelete(row: AdminArtStyleItem) {
+const deleteTarget = ref<AdminArtStyleItem | null>(null)
+const deleteDialogOpen = computed({
+  get: () => deleteTarget.value !== null,
+  set: (open: boolean) => {
+    if (!open && deletingId.value === null) deleteTarget.value = null
+  },
+})
+
+function handleDelete(row: AdminArtStyleItem) {
   if (deletingId.value !== null) return
-  if (!window.confirm(`确认删除画风「${row.label}」？此操作不可撤销，并会同步删除 OSS 封面文件。`)) {
-    return
-  }
+  deleteTarget.value = row
+}
+
+async function confirmDelete() {
+  const row = deleteTarget.value
+  if (!row || deletingId.value !== null) return
   deletingId.value = row.id
   try {
     await deleteAdminArtStyle(row.id)
+    deleteTarget.value = null
     ui.notify('画风已删除', 'success')
     await Promise.all([loadStyles(false), artStylesStore.refresh()])
   } catch (err) {
@@ -341,6 +213,7 @@ onMounted(() => {
       row-key="id"
       :loading="loading"
       empty-text="暂无画风配置"
+      compact
       paginated
       :total="total"
       :page-size-options="[20, 50, 100]"
@@ -371,7 +244,7 @@ onMounted(() => {
       </template>
 
       <template #cell-code="{ row }">
-        <code class="admin-mono admin-muted">{{ row.code }}</code>
+        <code class="admin-mono admin-muted art-admin-code" :title="row.code">{{ row.code }}</code>
       </template>
 
       <template #cell-prompt="{ row }">
@@ -432,260 +305,51 @@ onMounted(() => {
       </template>
     </UiDataTable>
 
-    <!-- 新增 / 编辑画风弹窗 -->
-    <UiDialog v-model:open="editorOpen" :title="isEditing ? '编辑画风' : '新增画风'" size="wide">
-      <form class="art-admin-form" @submit.prevent="submitEditor">
-        <div class="art-admin-cover-row">
-          <div class="art-admin-cover-box">
-            <img
-              v-if="form.imageUrl"
-              :src="ossImageUrl(form.imageUrl, 'card')"
-              :alt="form.label || '画风封面'"
-              decoding="async"
-              @error="fallbackImgToOriginal($event, form.imageUrl)"
-            />
-            <div v-else class="art-admin-cover-empty">
-              <ImageIcon :size="20" aria-hidden="true" />
-              <span>16:9 封面预览</span>
-            </div>
-          </div>
-          <div class="art-admin-cover-ctrl">
-            <input
-              ref="fileInput"
-              type="file"
-              accept="image/*"
-              class="sr-only"
-              @change="handleFileChange"
-            />
-            <UiButton
-              type="button"
-              variant="outline"
-              size="sm"
-              :loading="uploading"
-              @click="triggerFilePick"
-            >
-              <template v-if="!uploading" #leading><Upload :size="13" aria-hidden="true" /></template>
-              {{ form.imageUrl ? '替换封面' : '上传封面' }}
-            </UiButton>
-            <UiBadge v-if="uploadMetaText" tone="gold">{{ uploadMetaText }}</UiBadge>
-          </div>
-        </div>
+    <AdminArtStyleFormDialog
+      v-model:open="editorOpen"
+      :target="editingItem"
+      :default-sort-order="defaultSortOrder"
+      :default-is-default="items.length === 0"
+      @saved="handleEditorSaved"
+    />
 
-        <div class="art-admin-grid">
-          <UiInput
-            v-model="form.label"
-            label="画风名称"
-            placeholder="例如 国风水墨画"
-            required
-          />
-          <UiInput
-            v-model="form.code"
-            label="唯一标识（code）"
-            placeholder="例如 ink-painting"
-            :disabled="isEditing"
-            required
-          />
-          <UiInput
-            v-model="form.sortOrder"
-            type="number"
-            label="排序权重（越小越靠前）"
-            placeholder="100"
-          />
-        </div>
-
-        <UiTextarea
-          v-model="form.prompt"
-          label="画风提示词"
-          placeholder="描述纯视觉媒介、笔法、光影与色彩质感"
-          :rows="4"
-          required
-        />
-
-        <div class="art-admin-switches">
-          <UiSwitch
-            v-model="form.isEnabled"
-            label="启用画风"
-            :disabled="form.isDefault"
-          />
-          <UiSwitch
-            v-model="form.isDefault"
-            label="设为默认画风"
-          />
-        </div>
-
-        <div class="art-admin-foot">
-          <UiButton type="button" variant="outline" size="sm" :disabled="saving" @click="editorOpen = false">
-            取消
-          </UiButton>
-          <UiButton type="submit" variant="primary" size="sm" :loading="saving" :disabled="uploading">
-            {{ isEditing ? '保存修改' : '确认新增' }}
-          </UiButton>
-        </div>
-      </form>
-    </UiDialog>
-
-    <!-- 封面大图预览弹窗 -->
     <UiDialog v-model:open="previewOpen" :title="previewItem ? `${previewItem.label} (${previewItem.code})` : '画风预览'" size="wide">
       <div v-if="previewItem" class="art-admin-preview">
         <img :src="previewItem.imageUrl" :alt="previewItem.label" />
         <p class="art-admin-preview-prompt">{{ previewItem.prompt }}</p>
       </div>
     </UiDialog>
+
+    <UiDialog
+      v-model:open="deleteDialogOpen"
+      title="删除画风"
+      :description="deleteTarget ? `确认删除画风「${deleteTarget.label}」？此操作不可撤销，并会同步删除 OSS 封面文件。` : ''"
+    >
+      <div class="art-admin-foot">
+        <UiButton type="button" variant="outline" size="sm" :disabled="deletingId !== null" @click="deleteDialogOpen = false">
+          取消
+        </UiButton>
+        <UiButton type="button" variant="danger" size="sm" :loading="deletingId !== null" @click="confirmDelete">
+          确认删除
+        </UiButton>
+      </div>
+    </UiDialog>
   </section>
 </template>
 
 <style scoped>
-.art-admin-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 12px;
-}
-
-.art-admin-search {
-  width: 224px;
-}
-
-.art-admin-thumb {
-  display: block;
-  width: 64px;
-  aspect-ratio: 16 / 9;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--border-control);
-  border-radius: var(--radius-control-xs);
-  background: var(--color-canvas);
-  cursor: pointer;
-}
-
-.art-admin-thumb img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.art-admin-thumb:hover {
-  border-color: var(--color-gold);
-}
-
-.art-admin-prompt {
-  display: block;
-  max-width: 360px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--color-muted);
-}
-
-.art-admin-actions {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-}
-
-.art-admin-form {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.art-admin-cover-row {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.art-admin-cover-box {
-  width: 220px;
-  aspect-ratio: 16 / 9;
-  overflow: hidden;
-  border: 1px solid var(--border-control);
-  border-radius: var(--radius-control-sm);
-  background: var(--color-canvas);
-  flex-shrink: 0;
-}
-
-.art-admin-cover-box img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.art-admin-cover-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  width: 100%;
-  height: 100%;
-  color: var(--color-muted);
-  font-size: 12px;
-}
-
-.art-admin-cover-ctrl {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.art-admin-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.art-admin-switches {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  padding: 10px 14px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-control-sm);
-  background: var(--color-canvas);
-}
-
-.art-admin-foot {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.art-admin-preview {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.art-admin-preview img {
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  object-fit: cover;
-  border-radius: var(--radius-control-sm);
-  border: 1px solid var(--border-subtle);
-}
-
-.art-admin-preview-prompt {
-  margin: 0;
-  color: var(--color-muted);
-  font-size: 13px;
-  line-height: 1.7;
-}
-
-.admin-muted {
-  color: var(--color-muted);
-}
-
-@media (max-width: 720px) {
-  .art-admin-grid,
-  .art-admin-switches {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
+.art-admin-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 12px; }
+.art-admin-search { width: 224px; }
+.art-admin-thumb { display: block; width: 56px; aspect-ratio: 16 / 9; padding: 0; overflow: hidden; border: 1px solid var(--border-control); border-radius: var(--radius-control-xs); background: var(--color-canvas); cursor: pointer; }
+.art-admin-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.art-admin-thumb:hover { border-color: var(--color-gold); }
+.art-admin-code { display: block; max-width: 112px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.art-admin-prompt { display: block; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-muted); }
+.art-admin-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; flex-wrap: nowrap; white-space: nowrap; }
+@media (min-width: 1500px) { .art-admin-prompt { max-width: 340px; } }
+.art-admin-foot { display: flex; justify-content: flex-end; gap: 8px; }
+.art-admin-preview { display: flex; flex-direction: column; gap: 12px; }
+.art-admin-preview img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radius-control-sm); border: 1px solid var(--border-subtle); }
+.art-admin-preview-prompt { margin: 0; color: var(--color-muted); font-size: 13px; line-height: 1.7; }
+.admin-muted { color: var(--color-muted); }
 </style>

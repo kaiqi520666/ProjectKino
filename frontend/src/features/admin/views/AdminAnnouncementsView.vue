@@ -154,24 +154,50 @@ async function save() {
   } catch (err) {
     ui.notify(extractErrorMessage(err, '保存公告失败'), 'error')
     if (isConflictError(err)) {
+      const editingId = editing.value?.id
       await load(false)
+      if (editingId !== undefined) {
+        const latest = items.value.find((item) => item.id === editingId)
+        if (latest) {
+          editing.value = latest
+        } else {
+          editing.value = null
+          dialogOpen.value = false
+          ui.notify('该公告可能已被其他管理员删除，已刷新列表', 'info')
+        }
+      }
     }
   } finally {
     saving.value = false
   }
 }
 
-async function remove(item: AdminAnnouncementItem) {
+const deleteTarget = ref<AdminAnnouncementItem | null>(null)
+const deleteDialogOpen = computed({
+  get: () => deleteTarget.value !== null,
+  set: (open: boolean) => {
+    if (!open && deletingId.value === null) deleteTarget.value = null
+  },
+})
+
+function remove(item: AdminAnnouncementItem) {
   if (deletingId.value !== null || saving.value) return
-  if (!window.confirm(`确定删除公告「${item.title}」？`)) return
+  deleteTarget.value = item
+}
+
+async function confirmRemove() {
+  const item = deleteTarget.value
+  if (!item || deletingId.value !== null || saving.value) return
   deletingId.value = item.id
   try {
     await deleteAdminAnnouncement(item.id, item.version)
+    deleteTarget.value = null
     ui.notify('已删除', 'success')
     await load(false)
   } catch (err) {
     ui.notify(extractErrorMessage(err, '删除公告失败'), 'error')
     if (isConflictError(err)) {
+      deleteTarget.value = null
       await load(false)
     }
   } finally {
@@ -327,6 +353,21 @@ onMounted(() => {
         </div>
       </form>
     </UiDialog>
+
+    <UiDialog
+      v-model:open="deleteDialogOpen"
+      title="删除公告"
+      :description="deleteTarget ? `确认删除公告「${deleteTarget.title}」？删除后不可恢复。` : ''"
+    >
+      <div class="ann-editor-foot">
+        <UiButton type="button" variant="outline" size="sm" :disabled="deletingId !== null" @click="deleteDialogOpen = false">
+          取消
+        </UiButton>
+        <UiButton type="button" variant="danger" size="sm" :loading="deletingId !== null" @click="confirmRemove">
+          确认删除
+        </UiButton>
+      </div>
+    </UiDialog>
   </section>
 </template>
 
@@ -417,7 +458,7 @@ onMounted(() => {
 }
 
 .ann-md-textarea:focus {
-  border-color: rgb(240 184 75 / 55%);
+  border-color: var(--gold-border-strong);
 }
 
 .ann-md-empty {

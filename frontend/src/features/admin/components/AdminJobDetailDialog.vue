@@ -229,7 +229,7 @@ onBeforeUnmount(() => {
   padding: 3px 9px;
   border: 1px solid var(--border-control);
   border-radius: 6px;
-  background: rgb(255 255 255 / 3%);
+  background: var(--surface-subtle);
   color: var(--color-muted);
   font-size: 12px;
   cursor: pointer;
@@ -238,19 +238,19 @@ onBeforeUnmount(() => {
 
 .admin-copy-btn:hover {
   background: var(--surface-hover);
-  border-color: rgb(255 255 255 / 22%);
+  border-color: var(--border-strong);
   color: var(--color-text);
 }
 
 .admin-copy-btn--gold {
-  border-color: rgb(240 184 75 / 36%);
-  background: rgb(240 184 75 / 10%);
+  border-color: var(--gold-border);
+  background: var(--gold-tint);
   color: var(--color-gold-soft);
 }
 
 .admin-copy-btn--gold:hover {
-  border-color: rgb(240 184 75 / 55%);
-  background: rgb(240 184 75 / 18%);
+  border-color: var(--gold-border-strong);
+  background: var(--gold-tint-strong);
   color: var(--color-gold-soft);
 }
 
@@ -259,7 +259,7 @@ onBeforeUnmount(() => {
   padding: 14px 16px;
   border-radius: 8px;
   border: 1px solid var(--border-subtle);
-  background: #0b0c10;
+  background: var(--color-surface-deep);
   color: #e2e4ec;
   font-family: inherit;
   font-size: 13px;

@@ -18,7 +18,14 @@ import {
 import { useUiStore } from '@/stores/ui'
 
 const VALID_STATUSES = new Set(['queued', 'running', 'polling', 'succeeded', 'failed', 'review'])
-const MEDIA_JOB_TYPES = new Set(['asset_image', 'clip_video', 'canvas_image', 'canvas_video'])
+const MEDIA_JOB_TYPES = new Set([
+  'asset_image',
+  'clip_video',
+  'canvas_image',
+  'canvas_video',
+  'api_image',
+  'api_video',
+])
 
 export interface JobPreviewMedia {
   kind: 'image' | 'video'

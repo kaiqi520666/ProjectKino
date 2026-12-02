@@ -14,6 +14,7 @@ import {
 } from 'lucide-vue-next'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiButton from '@/components/ui/UiButton.vue'
+import UiInput from '@/components/ui/UiInput.vue'
 import UiSwitch from '@/components/ui/UiSwitch.vue'
 import WorkspacePageHeader from '@/components/workspace/WorkspacePageHeader.vue'
 import {
@@ -319,63 +320,54 @@ onMounted(loadSettings)
           </UiBadge>
         </div>
 
-        <div class="ui-field">
-          <label class="ui-label">OSS Endpoint <span class="ui-required">*</span></label>
-          <input
-            v-model="ossForm.endpoint"
-            class="ui-input admin-mono"
-            type="text"
-            placeholder="例如：https://oss-cn-hangzhou.aliyuncs.com"
-          />
-        </div>
+        <UiInput
+          v-model="ossForm.endpoint"
+          class="admin-mono"
+          label="OSS Endpoint"
+          type="text"
+          placeholder="例如：https://oss-cn-hangzhou.aliyuncs.com"
+          required
+        />
 
-        <div class="ui-field">
-          <label class="ui-label">Bucket 名称 <span class="ui-required">*</span></label>
-          <input v-model="ossForm.bucket" class="ui-input admin-mono" type="text" placeholder="例如：my-bucket" />
-        </div>
+        <UiInput
+          v-model="ossForm.bucket"
+          class="admin-mono"
+          label="Bucket 名称"
+          type="text"
+          placeholder="例如：my-bucket"
+          required
+        />
 
-        <div class="ui-field">
-          <label class="ui-label">对外访问域名</label>
-          <input
-            v-model="ossForm.publicBaseUrl"
-            class="ui-input admin-mono"
-            type="text"
-            placeholder="选填，如 https://cdn.example.com"
-          />
-        </div>
+        <UiInput
+          v-model="ossForm.publicBaseUrl"
+          class="admin-mono"
+          label="对外访问域名"
+          type="text"
+          placeholder="选填，如 https://cdn.example.com"
+        />
 
         <div class="admin-settings-grid">
-          <div class="ui-field">
-            <label class="ui-label">路径前缀</label>
-            <input v-model="ossForm.prefix" class="ui-input admin-mono" type="text" placeholder="framedrama" />
-          </div>
-          <div class="ui-field">
-            <label class="ui-label">超时秒数</label>
-            <input v-model.number="ossForm.timeoutSeconds" class="ui-input admin-mono" type="number" min="5" max="120" />
-          </div>
+          <UiInput v-model="ossForm.prefix" class="admin-mono" label="路径前缀" type="text" placeholder="framedrama" />
+          <UiInput v-model.number="ossForm.timeoutSeconds" class="admin-mono" label="超时秒数" type="number" min="5" max="120" />
         </div>
 
-        <div class="ui-field">
-          <label class="ui-label">AccessKey ID</label>
-          <input
-            v-model="ossForm.accessKeyId"
-            class="ui-input admin-mono"
-            type="password"
-            autocomplete="off"
-            :placeholder="ossMeta.hasCredentials ? '已保存，留空不修改' : '请输入 AccessKey ID'"
-          />
-        </div>
+        <UiInput
+          v-model="ossForm.accessKeyId"
+          class="admin-mono"
+          label="AccessKey ID"
+          type="password"
+          autocomplete="off"
+          :placeholder="ossMeta.hasCredentials ? '已保存，留空不修改' : '请输入 AccessKey ID'"
+        />
 
-        <div class="ui-field">
-          <label class="ui-label">AccessKey Secret</label>
-          <input
-            v-model="ossForm.accessKeySecret"
-            class="ui-input admin-mono"
-            type="password"
-            autocomplete="off"
-            :placeholder="ossMeta.hasCredentials ? '已保存，留空不修改' : '请输入 AccessKey Secret'"
-          />
-        </div>
+        <UiInput
+          v-model="ossForm.accessKeySecret"
+          class="admin-mono"
+          label="AccessKey Secret"
+          type="password"
+          autocomplete="off"
+          :placeholder="ossMeta.hasCredentials ? '已保存，留空不修改' : '请输入 AccessKey Secret'"
+        />
 
         <div style="display: flex; justify-content: flex-end; margin-top: 6px;">
           <UiButton type="submit" variant="primary" size="sm" :loading="ossSaving">
@@ -400,29 +392,25 @@ onMounted(loadSettings)
 
           <UiSwitch v-model="turnstileForm.enabled" label="启用 Turnstile" />
 
-          <div class="ui-field">
-            <label class="ui-label">站点密钥（Site Key）</label>
-            <input
-              v-model.trim="turnstileForm.siteKey"
-              class="ui-input admin-mono"
-              type="text"
-              maxlength="256"
-              autocomplete="off"
-              placeholder="例如：0x4AAAAAAA..."
-            />
-          </div>
+          <UiInput
+            v-model.trim="turnstileForm.siteKey"
+            class="admin-mono"
+            label="站点密钥（Site Key）"
+            type="text"
+            maxlength="256"
+            autocomplete="off"
+            placeholder="例如：0x4AAAAAAA..."
+          />
 
-          <div class="ui-field">
-            <label class="ui-label">密钥（Secret Key）</label>
-            <input
-              v-model.trim="turnstileForm.secretKey"
-              class="ui-input admin-mono"
-              type="password"
-              maxlength="256"
-              autocomplete="new-password"
-              :placeholder="turnstileMeta.hasSecretKey ? '已配置，留空保留' : '请输入 Secret Key'"
-            />
-          </div>
+          <UiInput
+            v-model.trim="turnstileForm.secretKey"
+            class="admin-mono"
+            label="密钥（Secret Key）"
+            type="password"
+            maxlength="256"
+            autocomplete="new-password"
+            :placeholder="turnstileMeta.hasSecretKey ? '已配置，留空保留' : '请输入 Secret Key'"
+          />
 
           <p class="admin-muted" style="margin: 0; font-size: 12px;">
             启用后，登录及注册需完成人机验证。请在 Cloudflare 中允许本站域名。
@@ -472,29 +460,25 @@ onMounted(loadSettings)
             <UiBadge tone="gold">即时生效</UiBadge>
           </div>
 
-          <div class="ui-field">
-            <label class="ui-label">注册赠送积分</label>
-            <input
-              v-model="regForm.initialCredits"
-              class="ui-input admin-mono"
-              type="number"
-              step="0.01"
-              min="0"
-              max="1000000"
-            />
-          </div>
+          <UiInput
+            v-model="regForm.initialCredits"
+            class="admin-mono"
+            label="注册赠送积分"
+            type="number"
+            step="0.01"
+            min="0"
+            max="1000000"
+          />
 
-          <div class="ui-field">
-            <label class="ui-label">默认消费倍率</label>
-            <input
-              v-model="regForm.defaultUsageMultiplier"
-              class="ui-input admin-mono"
-              type="number"
-              step="0.0001"
-              min="0.01"
-              max="100"
-            />
-          </div>
+          <UiInput
+            v-model="regForm.defaultUsageMultiplier"
+            class="admin-mono"
+            label="默认消费倍率"
+            type="number"
+            step="0.0001"
+            min="0.01"
+            max="100"
+          />
 
           <div style="display: flex; justify-content: flex-end; margin-top: 6px;">
             <UiButton type="submit" variant="primary" size="sm" :loading="regSaving">
@@ -570,7 +554,7 @@ onMounted(loadSettings)
   padding: 14px;
   border-radius: 10px;
   border: 1px solid var(--border-subtle);
-  background: rgb(255 255 255 / 2.5%);
+  background: var(--surface-ghost);
 }
 
 .cs-admin-preview img {
@@ -579,7 +563,7 @@ onMounted(loadSettings)
   max-width: 100%;
   height: auto;
   border-radius: 8px;
-  background: #fff;
+  background: var(--color-white);
   object-fit: contain;
 }
 </style>

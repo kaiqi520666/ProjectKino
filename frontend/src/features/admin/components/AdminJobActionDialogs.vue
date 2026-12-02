@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { ref } from 'vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
+import UiInput from '@/components/ui/UiInput.vue'
 import {
   refundAdminJob,
   rescueAdminJobMedia,
@@ -28,7 +29,7 @@ const refundReason = ref('')
 const rescueDialogOpen = ref(false)
 const rescueSubmitting = ref(false)
 const rescueJob = ref<AdminJobItem | null>(null)
-const rescueForm = reactive({
+const rescueForm = ref({
   mediaUrl: '',
   note: '',
 })
@@ -64,14 +65,14 @@ function openRescue(job: AdminJobItem) {
     job.resultPayload && typeof job.resultPayload.upstreamUrl === 'string'
       ? job.resultPayload.upstreamUrl
       : ''
-  rescueForm.mediaUrl = savedUpstream
-  rescueForm.note = ''
+  rescueForm.value.mediaUrl = savedUpstream
+  rescueForm.value.note = ''
   rescueDialogOpen.value = true
 }
 
 async function submitRescue() {
   if (!rescueJob.value) return
-  const url = rescueForm.mediaUrl.trim()
+  const url = rescueForm.value.mediaUrl.trim()
   if (!url.startsWith('http://') && !url.startsWith('https://')) {
     ui.notify('请输入有效的 http(s) 上游媒体直链', 'error')
     return
@@ -80,7 +81,7 @@ async function submitRescue() {
   try {
     const res = await rescueAdminJobMedia(rescueJob.value.id, {
       mediaUrl: url,
-      note: rescueForm.note.trim() || undefined,
+      note: rescueForm.value.note.trim() || undefined,
     })
     ui.notify(
       res.settledReservation
@@ -107,10 +108,7 @@ defineExpose({ openRefund, openRescue })
     :description="refundJob ? `退还 ${formatCredits(refundJob.reservationAmount)} 积分给 ${refundJob.userNickname || refundJob.userEmail}` : ''"
   >
     <div class="admin-form-stack">
-      <div class="ui-field">
-        <label class="ui-label">退款说明 <span class="ui-required">*</span></label>
-        <input v-model="refundReason" class="ui-input" type="text" placeholder="记录核对结果" />
-      </div>
+      <UiInput v-model="refundReason" label="退款说明" type="text" placeholder="记录核对结果" required />
     </div>
     <template #footer>
       <UiButton variant="secondary" @click="refundDialogOpen = false">取消</UiButton>
@@ -127,24 +125,19 @@ defineExpose({ openRefund, openRescue })
     :description="rescueJob ? `${JOB_TYPE_LABELS[rescueJob.jobType] || rescueJob.jobType} · ${rescueJob.userNickname || rescueJob.userEmail}` : ''"
   >
     <div class="admin-form-stack">
-      <div class="ui-field">
-        <label class="ui-label">上游媒体链接 <span class="ui-required">*</span></label>
-        <input
-          v-model="rescueForm.mediaUrl"
-          class="ui-input"
-          type="url"
-          placeholder="https://..."
-        />
-      </div>
-      <div class="ui-field">
-        <label class="ui-label">备注</label>
-        <input
-          v-model="rescueForm.note"
-          class="ui-input"
-          type="text"
-          placeholder="可选"
-        />
-      </div>
+      <UiInput
+        v-model="rescueForm.mediaUrl"
+        label="上游媒体链接"
+        type="url"
+        placeholder="https://..."
+        required
+      />
+      <UiInput
+        v-model="rescueForm.note"
+        label="备注"
+        type="text"
+        placeholder="可选"
+      />
     </div>
     <template #footer>
       <UiButton variant="secondary" @click="rescueDialogOpen = false">取消</UiButton>

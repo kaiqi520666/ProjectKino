@@ -62,14 +62,14 @@ const providerColumns: DataTableColumn[] = [
 ]
 
 const modelColumns: DataTableColumn[] = [
-  { key: 'model', label: '模型名称 / 系列' },
-  { key: 'upstreamModelId', label: '上游模型名' },
-  { key: 'specs', label: '分辨率 / 时长 / 比例' },
-  { key: 'limits', label: '素材 / 提示词上限' },
+  { key: 'model', label: '模型 / 系列' },
+  { key: 'upstreamModelId', label: '上游 ID' },
+  { key: 'specs', label: '规格' },
+  { key: 'limits', label: '上限' },
   { key: 'price', label: '计费 / 售价' },
-  { key: 'enabled', label: '后台开关' },
-  { key: 'upstream', label: '上游状态' },
-  { key: 'actions', label: '操作' },
+  { key: 'enabled', label: '开关', width: '74px' },
+  { key: 'upstream', label: '上游', width: '74px' },
+  { key: 'actions', label: '操作', align: 'right', width: '118px', stickyRight: true },
 ]
 
 const logColumns: DataTableColumn[] = [
@@ -204,7 +204,7 @@ function openModelEdit(m: AdminModelItem) {
 }
 
 async function toggleModelEnabled(m: AdminModelItem) {
-  if (m.isDefault && m.enabled) {
+  if ((m.isDefault || m.isDefaultLong) && m.enabled) {
     ui.notify('默认模型不能直接停用，请先将其他模型设为默认', 'error')
     return
   }
@@ -445,20 +445,23 @@ onMounted(loadAll)
           :rows="filteredModels"
           row-key="id"
           :loading="loading"
+          compact
           draggable
           :drag-disabled="reordering"
           @reorder="handleModelReorder"
         >
           <template #cell-model="{ row }">
-            <div class="admin-inline-meta" :title="`${row.displayName} (${row.id} · 排序 ${row.sort})`">
+            <div class="admin-cell-stack" :title="`${row.displayName} (${row.id} · 排序 ${row.sort})`">
               <span class="admin-cell-primary">{{ row.displayName }}</span>
-              <span v-if="row.category" class="admin-badge admin-badge--info">{{ row.category }}</span>
-              <span v-if="row.isDefault" class="admin-badge admin-badge--gold">{{ row.mediaType === 'video' ? '15s 默认' : '默认' }}</span>
-              <span v-if="row.mediaType === 'video' && row.isDefaultLong" class="admin-badge admin-badge--gold">30s 默认</span>
+              <div v-if="row.category || row.isDefault || (row.mediaType === 'video' && row.isDefaultLong)" class="admin-cell-badges">
+                <span v-if="row.category" class="admin-badge admin-badge--info">{{ row.category }}</span>
+                <span v-if="row.isDefault" class="admin-badge admin-badge--gold">{{ row.mediaType === 'video' ? '15s 默认' : '默认' }}</span>
+                <span v-if="row.mediaType === 'video' && row.isDefaultLong" class="admin-badge admin-badge--gold">30s 默认</span>
+              </div>
             </div>
           </template>
           <template #cell-upstreamModelId="{ row }">
-            <span class="admin-mono">{{ row.upstreamModelId }}</span>
+            <span class="admin-mono admin-mono-ellipsis" :title="row.upstreamModelId">{{ row.upstreamModelId }}</span>
           </template>
           <template #cell-specs="{ row }">
             <span class="admin-mono">{{ formatSpecs(row) }}</span>
@@ -472,7 +475,7 @@ onMounted(loadAll)
                 <span class="admin-badge" :class="primaryVideoPrice(row)!.unit === 'call' ? 'admin-badge--gold' : 'admin-badge--info'">
                   {{ primaryVideoPrice(row)!.unit === 'call' ? '按条' : '按秒' }}
                 </span>
-                <span class="admin-mono" style="margin-left: 6px;">
+                <span class="admin-mono" style="margin-left: 4px; white-space: nowrap;">
                   {{ formatCredits(primaryVideoPrice(row)!.creditPrice) }} 积分
                 </span>
               </template>
@@ -508,7 +511,7 @@ onMounted(loadAll)
             </span>
           </template>
           <template #cell-actions="{ row }">
-            <div class="admin-actions">
+            <div class="admin-actions admin-actions--nowrap">
               <UiButton variant="outline" size="xs" @click="openModelEdit(row)">
                 <template #leading><Pencil :size="12" /></template>
                 配置

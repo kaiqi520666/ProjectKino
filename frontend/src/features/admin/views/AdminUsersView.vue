@@ -4,6 +4,7 @@ import { Coins, FileText, RefreshCw, Search, Shield, Users } from 'lucide-vue-ne
 import UiButton from '@/components/ui/UiButton.vue'
 import UiDataTable, { type DataTableColumn } from '@/components/ui/UiDataTable.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
+import UiInput from '@/components/ui/UiInput.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
 import WorkspacePageHeader from '@/components/workspace/WorkspacePageHeader.vue'
 import {
@@ -262,14 +263,15 @@ onMounted(() => loadUsers(true))
 
     <form class="admin-toolbar" @submit.prevent="loadUsers(true)">
       <div class="admin-filters">
-        <div class="ui-input-wrap has-leading admin-search-input">
-          <Search :size="14" class="ui-input-icon" />
-          <input
+        <div class="admin-search-input">
+          <UiInput
             v-model="filters.q"
-            class="ui-input ui-input--sm"
+            size="sm"
             type="search"
             placeholder="搜索邮箱或昵称..."
-          />
+          >
+            <template #leading><Search :size="14" /></template>
+          </UiInput>
         </div>
         <div class="admin-filter-select">
           <UiSelect v-model="filters.role" size="sm" :options="roleFilterOptions" placeholder="筛选角色" @update:model-value="loadUsers(true)" />
@@ -359,25 +361,21 @@ onMounted(() => loadUsers(true))
       :description="creditTarget ? `${creditTarget.email} · 余额 ${formatCredits(creditTarget.balance)} · 冻结 ${formatCredits(creditTarget.frozen)}` : ''"
     >
       <div class="admin-form-stack">
-        <div class="ui-field">
-          <label class="ui-label">变动积分 <span class="ui-required">*</span></label>
-          <input
-            v-model="creditForm.amount"
-            class="ui-input"
-            type="number"
-            step="0.01"
-            placeholder="正数充值，负数扣减"
-          />
-        </div>
-        <div class="ui-field">
-          <label class="ui-label">原因 <span class="ui-required">*</span></label>
-          <input
-            v-model="creditForm.reason"
-            class="ui-input"
-            type="text"
-            placeholder="如：充值入账 / 异常补偿"
-          />
-        </div>
+        <UiInput
+          v-model="creditForm.amount"
+          label="变动积分"
+          type="number"
+          step="0.01"
+          placeholder="正数充值，负数扣减"
+          required
+        />
+        <UiInput
+          v-model="creditForm.reason"
+          label="原因"
+          type="text"
+          placeholder="如：充值入账 / 异常补偿"
+          required
+        />
       </div>
       <template #footer>
         <UiButton variant="secondary" @click="creditDialogOpen = false">取消</UiButton>
@@ -394,16 +392,10 @@ onMounted(() => loadUsers(true))
       :description="editTarget ? `用户 #${editTarget.id} · ${editTarget.email}` : ''"
     >
       <div class="admin-form-stack">
-        <div class="ui-field">
-          <label class="ui-label">昵称</label>
-          <input v-model="editForm.nickname" class="ui-input" type="text" placeholder="用户显示昵称" />
-        </div>
+        <UiInput v-model="editForm.nickname" label="昵称" type="text" placeholder="用户显示昵称" />
         <UiSelect v-model="editForm.role" label="角色权限" :options="roleEditOptions" />
         <UiSelect v-model="editForm.status" label="账号状态" :options="statusEditOptions" />
-        <div class="ui-field">
-          <label class="ui-label">计费倍率</label>
-          <input v-model="editForm.usageMultiplier" class="ui-input" type="number" step="0.05" min="0.01" max="100" />
-        </div>
+        <UiInput v-model="editForm.usageMultiplier" label="计费倍率" type="number" step="0.05" min="0.01" max="100" />
       </div>
       <template #footer>
         <UiButton variant="secondary" @click="editDialogOpen = false">取消</UiButton>
