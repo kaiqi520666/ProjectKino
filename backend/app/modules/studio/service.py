@@ -472,6 +472,7 @@ def serialize_asset_out(
         parent_asset_id=asset.parent_asset_id,
         variant_label=asset.variant_label or "",
         image_url=asset.image_url,
+        image_key=asset.image_key,
         image_model_id=asset.image_model_id,
         image_tier=asset.image_tier,
         image_status=asset.image_status,
@@ -1535,15 +1536,22 @@ async def update_project_asset(
         asset.image_key = None
         asset.image_status = "none"
     elif body.image_url is not None:
-        asset.image_url = body.image_url
-        asset.image_key = body.image_key
+        new_url = body.image_url.strip()
+        prev_url = (asset.image_url or "").strip()
+        url_changed = new_url != prev_url
+        asset.image_url = new_url
+        if body.image_key is not None:
+            asset.image_key = body.image_key
+        elif url_changed:
+            asset.image_key = None
         asset.image_status = "ready"
-        append_asset_image_history(
-            asset,
-            url=body.image_url,
-            key=body.image_key,
-            source="upload",
-        )
+        if url_changed:
+            append_asset_image_history(
+                asset,
+                url=new_url,
+                key=asset.image_key,
+                source="upload",
+            )
     await session.flush()
     return asset
 

@@ -114,7 +114,7 @@ async def test_canvas_video_generation_passes_rule_key_to_quote_video_price(monk
         "maxReferenceAudios": 1,
     }
 
-    async def fake_get_user_canvas(_session, *, canvas_id, user_id):
+    async def fake_get_user_canvas(_session, *, canvas_id, user_id, for_update=False):
         return canvas
 
     async def fake_validate_video(_session, *, model_id, resolution, ratio):
@@ -237,7 +237,7 @@ async def test_media_endpoints_idempotency_hit_precedes_active_job_409(monkeypat
     async def fake_get_owned_project(_session, *, project_id, user_id):
         return project
 
-    async def fake_get_user_canvas(_session, *, canvas_id, user_id):
+    async def fake_get_user_canvas(_session, *, canvas_id, user_id, for_update=False):
         return canvas
 
     monkeypatch.setattr(projects_assets, "get_owned_project", fake_get_owned_project)

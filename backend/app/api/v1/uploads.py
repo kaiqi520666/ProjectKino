@@ -20,6 +20,41 @@ _MAX_BYTES = {
     "audio": 50 * 1024 * 1024,
 }
 
+_ALLOWED_MIME_TYPES: dict[str, set[str]] = {
+    "image": {
+        "image/jpeg",
+        "image/jpg",
+        "image/png",
+        "image/webp",
+        "image/gif",
+        "image/avif",
+        "image/bmp",
+    },
+    "video": {
+        "video/mp4",
+        "video/quicktime",
+        "video/webm",
+        "video/x-matroska",
+        "video/x-m4v",
+        "video/mpeg",
+    },
+    "audio": {
+        "audio/mpeg",
+        "audio/mp3",
+        "audio/wav",
+        "audio/x-wav",
+        "audio/wave",
+        "audio/mp4",
+        "audio/x-m4a",
+        "audio/m4a",
+        "audio/aac",
+        "audio/ogg",
+        "audio/flac",
+        "audio/x-flac",
+        "audio/webm",
+    },
+}
+
 
 class OssUploadPolicyRequest(CamelModel):
     kind: Literal["image", "video", "audio"] = "image"
@@ -34,9 +69,9 @@ async def create_oss_upload_policy(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> ApiResponse[OssUploadPolicyOut]:
-    expected_prefix = f"{body.kind}/"
-    if not body.mime_type.lower().startswith(expected_prefix):
-        raise AppError(400, "invalid_mime_type", f"文件类型 {body.mime_type} 与上传类别 {body.kind} 不匹配")
+    normalized_mime = body.mime_type.strip().lower().split(";", 1)[0].strip()
+    if normalized_mime not in _ALLOWED_MIME_TYPES[body.kind]:
+        raise AppError(400, "invalid_mime_type", f"不支持该文件类型 {body.mime_type}（类别：{body.kind}）")
     limit = _MAX_BYTES[body.kind]
     if body.size > limit:
         raise AppError(400, "file_too_large", f"文件体积超过限制（最大 {limit // (1024 * 1024)} MB）")
@@ -46,7 +81,7 @@ async def create_oss_upload_policy(
         user_id=user.id,
         kind=body.kind,
         file_name=body.file_name,
-        mime_type=body.mime_type,
+        mime_type=normalized_mime,
         size=body.size,
     )
     return ApiResponse(data=OssUploadPolicyOut.model_validate(policy))

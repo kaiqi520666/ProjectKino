@@ -430,6 +430,8 @@ _BILL_JOB_TITLES: dict[str, str] = {
     "canvas_text": "画布文本生成",
     "canvas_image": "画布生图",
     "canvas_video": "画布生视频",
+    "api_image": "API 生图",
+    "api_video": "API 生视频",
 }
 
 

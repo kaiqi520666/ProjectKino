@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any
 from uuid import UUID
@@ -140,15 +140,17 @@ async def _execute_asset_image_under_slot(
         downloader = partial(download_public_media, http_client=http_client)
     payload_in = dict(job.input_payload or {})
     is_canvas = job.job_type == "canvas_image"
-    is_clip_grid = (not is_canvas) and payload_in.get("action") == "clip_storyboard_grid"
-    is_scene_views = (not is_canvas) and payload_in.get("action") == "scene_views_2x2"
+    is_api = job.job_type == "api_image"
+    is_clip_grid = (not is_canvas) and (not is_api) and payload_in.get("action") == "clip_storyboard_grid"
+    is_scene_views = (not is_canvas) and (not is_api) and payload_in.get("action") == "scene_views_2x2"
     clip_id = UUID(str(job.target_id or payload_in["clipId"])) if is_clip_grid else None
     asset_id = (
         None
-        if (is_canvas or is_clip_grid)
+        if (is_canvas or is_api or is_clip_grid)
         else UUID(str(job.target_id or payload_in["assetId"]))
     )
     canvas_node_id = str(job.target_id or payload_in.get("nodeId") or "") if is_canvas else ""
+    api_key_name = str(payload_in.get("apiKeyName") or "").strip() if is_api else ""
     clip_index = int(payload_in.get("clipIndex") or 1)
     episode_number = int(payload_in.get("episodeNumber") or 1)
     grid_layout = str(payload_in.get("gridLayout") or "")
@@ -329,6 +331,11 @@ async def _execute_asset_image_under_slot(
                 tier = str(payload_in.get("tier") or "1k")
                 ratio = str(payload_in.get("ratio") or "16:9")
                 prompt = str(payload_in.get("prompt") or "").strip()
+            elif is_api:
+                model_id = str(payload_in.get("modelId") or "gpt-image-2")
+                tier = str(payload_in.get("tier") or "1k")
+                ratio = str(payload_in.get("ratio") or "16:9")
+                prompt = str(payload_in.get("prompt") or "").strip()
             elif is_clip_grid:
                 if clip_id is None:
                     raise MediaProviderError("clip_not_found", "关联片段不存在", rejected=True)
@@ -499,7 +506,11 @@ async def _execute_asset_image_under_slot(
         try:
             image_bytes = await downloader(result.url)
             ext, mime_type = detect_image_format(image_bytes)
-            key = storage.make_key(job.user_id, "images", f"{job.id}.{ext}")
+            key = (
+                storage.make_api_temp_key(job.user_id, "images", f"{job.id}.{ext}")
+                if is_api
+                else storage.make_key(job.user_id, "images", f"{job.id}.{ext}")
+            )
             await asyncio.to_thread(storage.put_bytes, key, image_bytes, mime_type)
             public_url = storage.public_url(key)
             if is_scene_views:
@@ -550,12 +561,20 @@ async def _execute_asset_image_under_slot(
                     f"画布生图完成结算（{tier.upper()}）"
                     if is_canvas
                     else (
-                        f"片段 {clip_index} 分镜宫格完成结算（{tier.upper()}）"
-                        if is_clip_grid
+                        f"API「{api_key_name}」生图完成结算（{tier.upper()}）"
+                        if is_api and api_key_name
                         else (
-                            f"场景 2×2 多视角生图完成结算（{tier.upper()}）"
-                            if is_scene_views
-                            else f"资产生图完成结算（{tier.upper()}）"
+                            f"API 生图完成结算（{tier.upper()}）"
+                            if is_api
+                            else (
+                                f"片段 {clip_index} 分镜宫格完成结算（{tier.upper()}）"
+                                if is_clip_grid
+                                else (
+                                    f"场景 2×2 多视角生图完成结算（{tier.upper()}）"
+                                    if is_scene_views
+                                    else f"资产生图完成结算（{tier.upper()}）"
+                                )
+                            )
                         )
                     )
                 )
@@ -751,6 +770,7 @@ async def _execute_asset_image_under_slot(
                         tier=tier,
                         ratio=ratio,
                     )
+            finished_now = datetime.now(UTC)
             db_job.status = "succeeded"
             db_job.progress = 100
             db_job.step_index = 4
@@ -759,16 +779,20 @@ async def _execute_asset_image_under_slot(
                 "画布图片生成完成"
                 if is_canvas
                 else (
-                    f"片段 {clip_index} 分镜宫格图生成完成"
-                    if is_clip_grid
+                    "API 图片生成完成"
+                    if is_api
                     else (
-                        (
-                            "场景多视角生成完成"
-                            if scene_crop_detected
-                            else "未检测到 2×2 分屏，请重新生成"
+                        f"片段 {clip_index} 分镜宫格图生成完成"
+                        if is_clip_grid
+                        else (
+                            (
+                                "场景多视角生成完成"
+                                if scene_crop_detected
+                                else "未检测到 2×2 分屏，请重新生成"
+                            )
+                            if is_scene_views
+                            else "资产形象生成完成"
                         )
-                        if is_scene_views
-                        else "资产形象生成完成"
                     )
                 )
             )
@@ -782,6 +806,18 @@ async def _execute_asset_image_under_slot(
                     "mediaName": f"{model_display_name}.{ext}",
                     "tier": tier,
                     "ratio": ratio,
+                }
+            elif is_api:
+                retention_hours = max(1, int(getattr(settings, "api_media_retention_hours", 24) or 24))
+                expires_at = finished_now + timedelta(hours=retention_hours)
+                db_job.media_expires_at = expires_at
+                db_job.result_payload = {
+                    "imageUrl": public_url,
+                    "imageKey": key,
+                    "modelId": model_id,
+                    "tier": tier,
+                    "ratio": ratio,
+                    "expiresAt": expires_at.isoformat(),
                 }
             elif is_clip_grid:
                 db_job.result_payload = {
@@ -821,7 +857,7 @@ async def _execute_asset_image_under_slot(
                     "tier": tier,
                     "ratio": ratio,
                 }
-            db_job.finished_at = datetime.now(UTC)
+            db_job.finished_at = finished_now
             db_job.lease_token = None
             await session.commit()
             await session.refresh(db_job)
@@ -833,7 +869,10 @@ async def _execute_asset_image_under_slot(
         message = (
             exc.message
             if isinstance(exc, (AppError, MediaProviderError))
-            else (str(exc)[:1000] or ("画布生图失败" if is_canvas else "资产生图失败"))
+            else (
+                str(exc)[:1000]
+                or ("画布生图失败" if is_canvas else ("API 生图失败" if is_api else "资产生图失败"))
+            )
         )
         logger.warning(
             "asset_image_job_failed",
@@ -862,9 +901,17 @@ async def _execute_asset_image_under_slot(
                     "画布生图失败，已退还冻结积分"
                     if is_canvas
                     else (
-                        "片段分镜宫格失败，已退还冻结积分"
-                        if is_clip_grid
-                        else "资产生图失败，已退还冻结积分"
+                        f"API「{api_key_name}」生图失败，已退还冻结积分"
+                        if is_api and api_key_name
+                        else (
+                            "API 生图失败，已退还冻结积分"
+                            if is_api
+                            else (
+                                "片段分镜宫格失败，已退还冻结积分"
+                                if is_clip_grid
+                                else "资产生图失败，已退还冻结积分"
+                            )
+                        )
                     )
                 )
                 await release_media_credits(

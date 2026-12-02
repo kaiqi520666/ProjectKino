@@ -6,9 +6,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from app.api.open_v1 import router as open_v1_router
 from app.api.v1.admin import router as admin_router
 from app.api.v1.announcements import admin_router as admin_announcements_router
 from app.api.v1.announcements import router as announcements_router
+from app.api.v1.api_keys import router as api_keys_router
 from app.api.v1.art_styles import admin_router as admin_art_styles_router
 from app.api.v1.art_styles import router as art_styles_router
 from app.api.v1.auth import router as auth_router
@@ -21,6 +23,7 @@ from app.api.v1.health import router as health_router
 from app.api.v1.jobs import router as jobs_router
 from app.api.v1.models import router as models_router
 from app.api.v1.projects import router as projects_router
+from app.api.v1.public_api_docs import router as public_api_docs_router
 from app.api.v1.site import router as site_router
 from app.api.v1.uploads import router as uploads_router
 from app.core.body_limit import RequestBodyLimitMiddleware
@@ -112,5 +115,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(banners_router, prefix="/api/v1")
     app.include_router(admin_banners_router, prefix="/api/v1")
     app.include_router(site_router, prefix="/api/v1")
+    app.include_router(api_keys_router, prefix="/api/v1")
+    app.include_router(public_api_docs_router, prefix="/api/v1")
     app.include_router(admin_router, prefix="/api/v1")
+    app.include_router(open_v1_router, prefix="/v1")
     return app

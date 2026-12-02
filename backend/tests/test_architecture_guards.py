@@ -84,6 +84,17 @@ def test_split_admin_and_projects_routes_registered_cleanly():
         "/api/v1/admin/settings",
         "/api/v1/admin/projects",
         "/api/v1/admin/redeem-codes",
+        "/api/v1/api-keys",
+        "/api/v1/api-keys/tasks",
+        "/api/v1/public/api-models",
+        "/v1/models",
+        "/v1/credits/balance",
+        "/v1/images/generations",
+        "/v1/images/generations/{task_id}",
+        "/v1/images/edits",
+        "/v1/images/edits/{task_id}",
+        "/v1/videos",
+        "/v1/videos/{task_id}",
     }
     missing = expected_paths - route_paths
     assert not missing, f"拆分后缺失路由：{sorted(missing)}"

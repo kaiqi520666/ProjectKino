@@ -69,6 +69,9 @@ from app.workers.llm_limiter import (
 from app.workers.task_utils import (
     _format_error,
     _format_llm_charge_reason,
+    _get_api_image_semaphore,
+    _get_api_video_download_semaphore,
+    _get_api_video_semaphore,
     _merge_usage_summary,
 )
 from app.workers.video_tasks import run_clip_video_job_core
@@ -1535,5 +1538,44 @@ async def execute_clip_video_job(
         redis=runtime.redis,
         settings=runtime.settings,
         job_id=UUID(job_id),
+        http_client=runtime.http,
+    )
+
+
+@ai_broker.task(task_name="framedrama.ai.execute_api_image_job")
+async def execute_api_image_job(
+    job_id: str,
+    context: Context = TaskiqDepends(),
+) -> None:
+    runtime: WorkerRuntime = context.state.runtime
+    await run_asset_image_job_core(
+        sessions=runtime.sessions,
+        redis=runtime.redis,
+        settings=runtime.settings,
+        job_id=UUID(job_id),
+        concurrency_semaphore=_get_api_image_semaphore(
+            getattr(runtime.settings, "api_image_concurrency", 4)
+        ),
+        http_client=runtime.http,
+    )
+
+
+@ai_broker.task(task_name="framedrama.ai.execute_api_video_job")
+async def execute_api_video_job(
+    job_id: str,
+    context: Context = TaskiqDepends(),
+) -> None:
+    runtime: WorkerRuntime = context.state.runtime
+    await run_clip_video_job_core(
+        sessions=runtime.sessions,
+        redis=runtime.redis,
+        settings=runtime.settings,
+        job_id=UUID(job_id),
+        concurrency_semaphore=_get_api_video_semaphore(
+            getattr(runtime.settings, "api_video_concurrency", 3)
+        ),
+        download_semaphore=_get_api_video_download_semaphore(
+            getattr(runtime.settings, "api_video_download_concurrency", 1)
+        ),
         http_client=runtime.http,
     )

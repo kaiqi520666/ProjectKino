@@ -31,6 +31,8 @@ JOB_TYPES = (
     "canvas_text",
     "canvas_image",
     "canvas_video",
+    "api_image",
+    "api_video",
 )
 
 JOB_STATUSES = ("queued", "running", "polling", "succeeded", "failed", "review")
@@ -42,7 +44,8 @@ class Job(TimestampMixin, Base):
         CheckConstraint(
             "job_type IN ('script_generate', 'script_regenerate', 'episode_rewrite', "
             "'episode_append', 'assets_extract', 'asset_image', 'storyboard_generate', "
-            "'clip_video', 'episode_compose', 'canvas_text', 'canvas_image', 'canvas_video')",
+            "'clip_video', 'episode_compose', 'canvas_text', 'canvas_image', 'canvas_video', "
+            "'api_image', 'api_video')",
             name="job_type_allowed",
         ),
         CheckConstraint(
@@ -58,6 +61,19 @@ class Job(TimestampMixin, Base):
         Index("ix_jobs_project_status", "project_id", "status"),
         Index("ix_jobs_canvas_status", "canvas_id", "status"),
         Index(
+            "ix_jobs_user_api_created",
+            "user_id",
+            "job_type",
+            "created_at",
+            "id",
+            postgresql_where=text("job_type IN ('api_image', 'api_video')"),
+        ),
+        Index(
+            "ix_jobs_api_media_expire_due",
+            "media_expires_at",
+            postgresql_where=text("media_expires_at IS NOT NULL AND media_cleaned_at IS NULL"),
+        ),
+        Index(
             "ix_jobs_dispatch_due",
             "dispatch_after",
             "next_attempt_at",
@@ -72,6 +88,9 @@ class Job(TimestampMixin, Base):
     )
     canvas_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("canvases.id", ondelete="SET NULL"), index=True
+    )
+    api_key_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("api_keys.id", ondelete="SET NULL"), index=True
     )
     job_type: Mapped[str] = mapped_column(String(32), nullable=False)
     target_id: Mapped[str | None] = mapped_column(String(64))
@@ -95,6 +114,8 @@ class Job(TimestampMixin, Base):
     usage_summary: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    media_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    media_cleaned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     @property
     def job_meta(self) -> dict[str, Any] | None:

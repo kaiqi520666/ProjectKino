@@ -1,7 +1,7 @@
 import asyncio
 import tempfile
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -48,6 +48,7 @@ from app.modules.studio.service import (
     append_clip_video_history,
 )
 from app.workers.task_utils import (
+    _get_api_video_download_semaphore,
     _get_video_download_semaphore,
     _get_video_semaphore,
 )
@@ -137,8 +138,10 @@ async def _execute_clip_video_under_slot(
     )
     payload_in = dict(job.input_payload or {})
     is_canvas = job.job_type == "canvas_video"
-    clip_id = None if is_canvas else UUID(str(job.target_id or payload_in["clipId"]))
+    is_api = job.job_type == "api_video"
+    clip_id = None if (is_canvas or is_api) else UUID(str(job.target_id or payload_in["clipId"]))
     canvas_node_id = str(job.target_id or payload_in.get("nodeId") or "") if is_canvas else ""
+    api_key_name = str(payload_in.get("apiKeyName") or "").strip() if is_api else ""
 
     async def set_progress(step_index: int, label: str, progress: int) -> None:
         await update_job_progress(
@@ -160,6 +163,12 @@ async def _execute_clip_video_under_slot(
                         "canvas_target_missing", "画布生视频缺少关联画布或节点 ID", rejected=True
                     )
                 model_id = str(payload_in.get("modelId") or "seedance-2.0")
+                resolution = str(payload_in.get("resolution") or "720p")
+                ratio = str(payload_in.get("ratio") or "16:9")
+                duration_seconds = int(payload_in.get("durationSeconds") or 5)
+                prompt = str(payload_in.get("prompt") or "").strip()
+            elif is_api:
+                model_id = str(payload_in.get("modelId") or "cc-sd2-fast-720")
                 resolution = str(payload_in.get("resolution") or "720p")
                 ratio = str(payload_in.get("ratio") or "16:9")
                 duration_seconds = int(payload_in.get("durationSeconds") or 5)
@@ -321,8 +330,14 @@ async def _execute_clip_video_under_slot(
 
         await set_progress(3, "正在校验并保存成片...", 85)
         try:
-            transfer_sem = download_semaphore or _get_video_download_semaphore(
-                getattr(settings, "video_download_concurrency", 1)
+            transfer_sem = download_semaphore or (
+                _get_api_video_download_semaphore(
+                    getattr(settings, "api_video_download_concurrency", 1)
+                )
+                if is_api
+                else _get_video_download_semaphore(
+                    getattr(settings, "video_download_concurrency", 1)
+                )
             )
             async with transfer_sem:
                 with tempfile.TemporaryDirectory(prefix="framedrama_vid_") as tmp_dir:
@@ -337,7 +352,11 @@ async def _execute_clip_video_under_slot(
                         attempts=transfer_attempts,
                         retry_delay_seconds=transfer_retry_delay_seconds,
                     )
-                    key = storage.make_key(job.user_id, "videos", f"{job.id}.mp4")
+                    key = (
+                        storage.make_api_temp_key(job.user_id, "videos", f"{job.id}.mp4")
+                        if is_api
+                        else storage.make_key(job.user_id, "videos", f"{job.id}.mp4")
+                    )
                     await asyncio.to_thread(storage.put_file, key, str(local_path), "video/mp4")
                     public_url = storage.public_url(key)
         except Exception as transfer_exc:
@@ -371,14 +390,23 @@ async def _execute_clip_video_under_slot(
                 )
             )
             if reservation is not None:
+                settle_reason = (
+                    f"画布视频完成结算（{duration_seconds}s）"
+                    if is_canvas
+                    else (
+                        f"API「{api_key_name}」视频完成结算（{duration_seconds}s）"
+                        if is_api and api_key_name
+                        else (
+                            f"API 视频完成结算（{duration_seconds}s）"
+                            if is_api
+                            else f"片段视频完成结算（{duration_seconds}s）"
+                        )
+                    )
+                )
                 await settle_media_credits(
                     session,
                     reservation_id=reservation.id,
-                    reason=(
-                        f"画布视频完成结算（{duration_seconds}s）"
-                        if is_canvas
-                        else f"片段视频完成结算（{duration_seconds}s）"
-                    ),
+                    reason=settle_reason,
                 )
             if is_canvas and job.canvas_id is not None:
                 await patch_canvas_node_media(
@@ -412,13 +440,18 @@ async def _execute_clip_video_under_slot(
                         ratio=ratio,
                         duration=actual_duration,
                     )
+            finished_now = datetime.now(UTC)
             db_job.status = "succeeded"
             db_job.progress = 100
             db_job.step_index = 4
             db_job.step_total = 4
-            db_job.step_label = "画布视频生成完成" if is_canvas else "片段视频生成完成"
-            db_job.result_payload = (
-                {
+            db_job.step_label = (
+                "画布视频生成完成"
+                if is_canvas
+                else ("API 视频生成完成" if is_api else "片段视频生成完成")
+            )
+            if is_canvas:
+                db_job.result_payload = {
                     "canvasId": str(job.canvas_id) if job.canvas_id else None,
                     "nodeId": canvas_node_id,
                     "videoUrl": public_url,
@@ -429,8 +462,21 @@ async def _execute_clip_video_under_slot(
                     "resolution": resolution,
                     "ratio": ratio,
                 }
-                if is_canvas
-                else {
+            elif is_api:
+                retention_hours = max(1, int(getattr(settings, "api_media_retention_hours", 24) or 24))
+                expires_at = finished_now + timedelta(hours=retention_hours)
+                db_job.media_expires_at = expires_at
+                db_job.result_payload = {
+                    "videoUrl": public_url,
+                    "videoKey": key,
+                    "duration": actual_duration,
+                    "modelId": model_id,
+                    "resolution": resolution,
+                    "ratio": ratio,
+                    "expiresAt": expires_at.isoformat(),
+                }
+            else:
+                db_job.result_payload = {
                     "projectId": str(job.project_id) if job.project_id else None,
                     "clipId": str(clip_id),
                     "videoUrl": public_url,
@@ -439,8 +485,7 @@ async def _execute_clip_video_under_slot(
                     "modelId": model_id,
                     "resolution": resolution,
                 }
-            )
-            db_job.finished_at = datetime.now(UTC)
+            db_job.finished_at = finished_now
             db_job.lease_token = None
             await session.commit()
             await session.refresh(db_job)
@@ -449,10 +494,15 @@ async def _execute_clip_video_under_slot(
     except Exception as exc:
         is_uncertain = isinstance(exc, MediaProviderError) and exc.uncertain
         code = exc.code if isinstance(exc, (AppError, MediaProviderError)) else type(exc).__name__
+        fallback_err = (
+            "画布视频生成失败"
+            if is_canvas
+            else ("API 视频生成失败" if is_api else "片段视频生成失败")
+        )
         message = (
             exc.message
             if isinstance(exc, (AppError, MediaProviderError))
-            else (str(exc)[:1000] or ("画布视频生成失败" if is_canvas else "片段视频生成失败"))
+            else (str(exc)[:1000] or fallback_err)
         )
         logger.warning(
             "clip_video_job_failed",
@@ -477,14 +527,23 @@ async def _execute_clip_video_under_slot(
                 )
             )
             if reservation is not None and not is_uncertain and reservation.status == "frozen":
+                release_reason = (
+                    "画布视频失败，已退还冻结积分"
+                    if is_canvas
+                    else (
+                        f"API「{api_key_name}」视频失败，已退还冻结积分"
+                        if is_api and api_key_name
+                        else (
+                            "API 视频失败，已退还冻结积分"
+                            if is_api
+                            else "片段视频失败，已退还冻结积分"
+                        )
+                    )
+                )
                 await release_media_credits(
                     session,
                     reservation_id=reservation.id,
-                    reason=(
-                        "画布视频失败，已退还冻结积分"
-                        if is_canvas
-                        else "片段视频失败，已退还冻结积分"
-                    ),
+                    reason=release_reason,
                 )
             if is_canvas and job.canvas_id is not None and canvas_node_id:
                 await patch_canvas_node_error(

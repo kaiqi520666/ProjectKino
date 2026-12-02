@@ -30,6 +30,7 @@ def test_all_v1_tables_registered_in_metadata():
         "storyboard_clips",
         "canvases",
         "user_assets",
+        "api_keys",
         "jobs",
     }
     assert expected.issubset(set(Base.metadata.tables.keys()))
@@ -50,7 +51,7 @@ def test_alembic_has_single_head():
     script = ScriptDirectory.from_config(cfg)
     heads = script.get_heads()
     assert len(heads) == 1
-    assert heads[0] == "0015_asset_scene_views"
+    assert heads[0] == "0016_open_api_keys_and_jobs"
 
 
 def test_studio_media_history_and_variant_columns_registered():
@@ -66,6 +67,10 @@ def test_studio_media_history_and_variant_columns_registered():
     canvas_cols = Base.metadata.tables["canvases"].c
     assert "source_project_id" in canvas_cols
     assert "source_episode_number" in canvas_cols
+    jobs_cols = Base.metadata.tables["jobs"].c
+    assert "api_key_id" in jobs_cols
+    assert "media_expires_at" in jobs_cols
+    assert "media_cleaned_at" in jobs_cols
 
 
 def test_validate_default_long_and_project_settings_media_defaults():

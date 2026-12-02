@@ -62,8 +62,17 @@ class RequestBodyLimitMiddleware:
 
     async def _send_too_large(self, scope: Scope, receive: Receive, send: Send) -> None:
         msg = "请求体超出大小限制"
-        response = JSONResponse(
-            status_code=413,
-            content={"code": "payload_too_large", "message": msg, "detail": msg, "data": None},
-        )
+        path = str(scope.get("path") or "")
+        if path == "/v1" or path.startswith("/v1/"):
+            content = {
+                "error": {
+                    "message": msg,
+                    "type": "invalid_request_error",
+                    "param": None,
+                    "code": "payload_too_large",
+                }
+            }
+        else:
+            content = {"code": "payload_too_large", "message": msg, "detail": msg, "data": None}
+        response = JSONResponse(status_code=413, content=content)
         await response(scope, receive, send)

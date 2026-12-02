@@ -1,4 +1,5 @@
 import asyncio
+import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -12,11 +13,19 @@ from app.modules.canvas.service import patch_canvas_node_error
 from app.modules.jobs.dispatch import enqueue_job
 from app.modules.jobs.models import Job
 from app.modules.jobs.service import publish_job_event
+from app.modules.open_api.service import cleanup_expired_api_media_once
 from app.modules.studio.models import ProjectAsset, StoryboardClip
 
 logger = structlog.get_logger(__name__)
 
-_MEDIA_JOB_TYPES = {"asset_image", "clip_video", "canvas_image", "canvas_video"}
+_MEDIA_JOB_TYPES = {
+    "asset_image",
+    "clip_video",
+    "canvas_image",
+    "canvas_video",
+    "api_image",
+    "api_video",
+}
 _AUTO_RECOVER_LLM_JOB_TYPES = {
     "script_generate",
     "script_regenerate",
@@ -254,7 +263,9 @@ async def sweeper_loop(
     redis: Any,
     settings: Any,
     interval_seconds: float = 15.0,
+    api_cleanup_interval_seconds: float = 600.0,
 ) -> None:
+    last_api_cleanup = 0.0
     while True:
         await asyncio.sleep(interval_seconds)
         try:
@@ -263,3 +274,16 @@ async def sweeper_loop(
             raise
         except Exception:
             logger.exception("sweeper_cycle_error")
+
+        now_mono = time.monotonic()
+        if last_api_cleanup == 0.0 or (now_mono - last_api_cleanup) >= api_cleanup_interval_seconds:
+            last_api_cleanup = now_mono
+            try:
+                cleanup_lock = f"{settings.redis_key_prefix}api_media_cleanup:lock"
+                acquired = await redis.set(cleanup_lock, "1", nx=True, ex=300)
+                if acquired:
+                    await cleanup_expired_api_media_once(sessions=sessions)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("api_media_cleanup_cycle_error")

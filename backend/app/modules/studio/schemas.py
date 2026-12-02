@@ -338,6 +338,7 @@ class ProjectAssetOut(CamelModel):
     parent_asset_id: UUID | None = None
     variant_label: str = ""
     image_url: str | None = None
+    image_key: str | None = None
     image_model_id: str | None = None
     image_tier: str | None = None
     image_status: str

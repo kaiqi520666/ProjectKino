@@ -1,6 +1,6 @@
 import asyncio
 import tempfile
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -191,10 +191,17 @@ async def admin_refund_review_job(
     job = await session.scalar(select(Job).where(Job.id == job_id))
     if job is None:
         raise AppError(404, "job_not_found", "任务不存在")
-    if job.job_type not in ("asset_image", "clip_video", "canvas_image", "canvas_video"):
+    if job.job_type not in (
+        "asset_image",
+        "clip_video",
+        "canvas_image",
+        "canvas_video",
+        "api_image",
+        "api_video",
+    ):
         raise AppError(400, "not_media_job", "仅图片/视频预冻结任务支持退还冻结积分")
 
-    btype = "image" if job.job_type in ("asset_image", "canvas_image") else "video"
+    btype = "image" if job.job_type in ("asset_image", "canvas_image", "api_image") else "video"
     res = await session.scalar(
         select(CreditReservation).where(
             CreditReservation.business_type == btype,
@@ -240,9 +247,16 @@ async def admin_rescue_job_media(
     job = await session.scalar(select(Job).where(Job.id == job_id))
     if job is None:
         raise AppError(404, "job_not_found", "任务不存在")
-    if job.job_type not in ("asset_image", "clip_video", "canvas_image", "canvas_video"):
+    if job.job_type not in (
+        "asset_image",
+        "clip_video",
+        "canvas_image",
+        "canvas_video",
+        "api_image",
+        "api_video",
+    ):
         raise AppError(400, "not_media_job", "仅支持对图片或视频任务补录成片")
-    if not job.target_id:
+    if job.job_type not in ("api_image", "api_video") and not job.target_id:
         raise AppError(400, "target_missing", "任务缺少关联资产、片段或画布节点 ID")
 
     storage = await load_storage(session)
@@ -350,6 +364,64 @@ async def admin_rescue_job_media(
             "modelId": model_id,
         }
         btype = "image"
+    elif job.job_type == "api_image":
+        try:
+            image_bytes = await download_public_media(media_url, http_client=http_client)
+            ext, mime_type = detect_image_format(image_bytes)
+            key = storage.make_api_temp_key(job.user_id, "images", f"{job.id}.{ext}")
+            await asyncio.to_thread(storage.put_bytes, key, image_bytes, mime_type)
+            public_url = storage.public_url(key)
+        except Exception as exc:
+            raise AppError(
+                400, "rescue_download_failed", f"下载或转存图片失败：{format_exception_detail(exc)}"
+            ) from None
+
+        settings = getattr(getattr(request.app, "state", None), "settings", None)
+        retention_hours = max(1, int(getattr(settings, "api_media_retention_hours", 24) or 24))
+        expires_at = datetime.now(UTC) + timedelta(hours=retention_hours)
+        job.media_expires_at = expires_at
+        job.media_cleaned_at = None
+        input_payload = job.input_payload or {}
+        extra = {
+            "imageUrl": public_url,
+            "imageKey": key,
+            "modelId": str(input_payload.get("modelId") or ""),
+            "tier": str(input_payload.get("tier") or ""),
+            "ratio": str(input_payload.get("ratio") or ""),
+            "expiresAt": expires_at.isoformat(),
+        }
+        btype = "image"
+    elif job.job_type == "api_video":
+        try:
+            with tempfile.TemporaryDirectory(prefix="framedrama_admin_rescue_") as tmp:
+                local_path = Path(tmp) / f"{job.id}.mp4"
+                _, duration = await download_and_probe_video(
+                    media_url, local_path, http_client=http_client
+                )
+                key = storage.make_api_temp_key(job.user_id, "videos", f"{job.id}.mp4")
+                await asyncio.to_thread(storage.put_file, key, str(local_path), "video/mp4")
+                public_url = storage.public_url(key)
+        except Exception as exc:
+            raise AppError(
+                400, "rescue_download_failed", f"下载校验或转存视频失败：{format_exception_detail(exc)}"
+            ) from None
+
+        settings = getattr(getattr(request.app, "state", None), "settings", None)
+        retention_hours = max(1, int(getattr(settings, "api_media_retention_hours", 24) or 24))
+        expires_at = datetime.now(UTC) + timedelta(hours=retention_hours)
+        job.media_expires_at = expires_at
+        job.media_cleaned_at = None
+        input_payload = job.input_payload or {}
+        extra = {
+            "videoUrl": public_url,
+            "videoKey": key,
+            "duration": duration,
+            "modelId": str(input_payload.get("modelId") or ""),
+            "resolution": str(input_payload.get("resolution") or ""),
+            "ratio": str(input_payload.get("ratio") or ""),
+            "expiresAt": expires_at.isoformat(),
+        }
+        btype = "video"
     else:
         if job.canvas_id is None:
             raise AppError(400, "canvas_missing", "任务缺少关联画布 ID")

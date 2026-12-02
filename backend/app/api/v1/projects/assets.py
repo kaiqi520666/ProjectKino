@@ -1,3 +1,4 @@
+import hashlib
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -29,7 +30,6 @@ from app.modules.jobs.models import Job
 from app.modules.jobs.schemas import JobOut
 from app.modules.jobs.service import (
     ACTIVE_JOB_STATUSES,
-    create_job,
     create_job_with_status,
     find_job_by_idempotency_key,
 )
@@ -224,10 +224,41 @@ async def suggest_asset_variant_prompt_endpoint(
 async def batch_generate_asset_images(
     project_id: UUID,
     body: BatchGenerateAssetImagesRequest,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> ApiResponse[BatchAssetImageAcceptedOut]:
     project = await get_owned_project(session, project_id=project_id, user_id=user.id)
+    clean_idem = (idempotency_key or "").strip()
+    batch_tag = (
+        hashlib.sha256(f"{user.id}:{project.id}:{clean_idem}".encode()).hexdigest()[:24]
+        if clean_idem
+        else None
+    )
+    if batch_tag:
+        existing_batch_jobs = list(
+            await session.scalars(
+                select(Job)
+                .where(
+                    Job.user_id == user.id,
+                    Job.project_id == project.id,
+                    Job.job_type == "asset_image",
+                    Job.idempotency_key.like(f"bimg:{batch_tag}:%"),
+                )
+                .order_by(Job.created_at, Job.id)
+            )
+        )
+        if existing_batch_jobs:
+            return ApiResponse(
+                data=BatchAssetImageAcceptedOut(
+                    project_id=project.id,
+                    batch_id=f"idem-{batch_tag[:12]}",
+                    accepted_count=len(existing_batch_jobs),
+                    total_frozen_credits=Decimal("0.0000"),
+                    jobs=[JobOut.model_validate(j) for j in existing_batch_jobs],
+                    skipped=[],
+                )
+            )
     override_ratio = (body.ratio or "").strip() or None
     model = await validate_image_model_and_infra(
         session, model_id=body.model_id, tier=body.tier, ratio=override_ratio
@@ -320,8 +351,9 @@ async def batch_generate_asset_images(
         for prow in parent_rows:
             assets_by_id[prow.id] = prow
 
-    batch_id = uuid4().hex[:16]
+    batch_id = f"idem-{batch_tag[:12]}" if batch_tag else uuid4().hex[:16]
     created_jobs: list[Job] = []
+    newly_created_jobs: list[Job] = []
     for asset in eligible:
         ratio = override_ratio or asset_aspect_ratio(asset.kind)
         ref_urls: list[str] = []
@@ -330,7 +362,8 @@ async def batch_generate_asset_images(
             parent_url = (parent_row.image_url or "").strip() if parent_row is not None else ""
             if parent_url.startswith(("http://", "https://")):
                 ref_urls = [parent_url]
-        job = await create_job(
+        item_idem_key = f"bimg:{batch_tag}:{asset.id.hex[:12]}" if batch_tag else None
+        job, created = await create_job_with_status(
             session,
             user_id=user.id,
             project_id=project.id,
@@ -347,7 +380,11 @@ async def batch_generate_asset_images(
             },
             step_total=4,
             step_label=f"资产「{asset.name}」批量生图已排队",
+            idempotency_key=item_idem_key,
         )
+        if not created:
+            created_jobs.append(job)
+            continue
         await freeze_media_credits(
             session,
             user_id=user.id,
@@ -365,9 +402,10 @@ async def batch_generate_asset_images(
         asset.image_tier = body.tier
         asset.last_job_id = job.id
         created_jobs.append(job)
+        newly_created_jobs.append(job)
 
     await session.commit()
-    for job in created_jobs:
+    for job in newly_created_jobs:
         await enqueue_asset_image_job(job.id)
 
     return ApiResponse(

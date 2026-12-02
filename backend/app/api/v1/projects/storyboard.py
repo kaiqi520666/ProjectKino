@@ -1,3 +1,4 @@
+import hashlib
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -94,11 +95,24 @@ async def generate_episode_storyboard(
     project_id: UUID,
     episode_number: int,
     body: GenerateStoryboardRequest | None = None,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> ApiResponse[ProjectJobAcceptedOut]:
     await assert_llm_balance_positive(session, user.id)
     project = await get_owned_project(session, project_id=project_id, user_id=user.id)
+    clean_idem = (idempotency_key or "").strip()
+    full_idem_key = f"sb_ep:{user.id}:{clean_idem}" if clean_idem else None
+    if full_idem_key:
+        existing_job = await find_job_by_idempotency_key(
+            session, user_id=user.id, idempotency_key=full_idem_key
+        )
+        if existing_job is not None and existing_job.project_id == project.id:
+            return ApiResponse(
+                data=ProjectJobAcceptedOut(
+                    project_id=project.id, job=JobOut.model_validate(existing_job)
+                )
+            )
     ep = await session.scalar(
         select(Episode).where(Episode.project_id == project.id, Episode.number == episode_number)
     )
@@ -108,7 +122,7 @@ async def generate_episode_storyboard(
         session, project_id=project.id, episode=ep
     )
     feedback = body.feedback.strip() if body else ""
-    job = await create_job(
+    job, created = await create_job_with_status(
         session,
         user_id=user.id,
         project_id=project.id,
@@ -121,7 +135,12 @@ async def generate_episode_storyboard(
         },
         step_total=3,
         step_label=f"第 {episode_number} 集分镜任务已排队",
+        idempotency_key=full_idem_key,
     )
+    if not created:
+        return ApiResponse(
+            data=ProjectJobAcceptedOut(project_id=project.id, job=JobOut.model_validate(job))
+        )
     await session.commit()
     await enqueue_llm_job(job.id)
     return ApiResponse(data=ProjectJobAcceptedOut(project_id=project.id, job=JobOut.model_validate(job)))
@@ -347,10 +366,49 @@ async def batch_generate_clip_videos(
     project_id: UUID,
     episode_number: int,
     body: BatchGenerateClipVideosRequest,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> ApiResponse[BatchClipVideoAcceptedOut]:
     project = await get_owned_project(session, project_id=project_id, user_id=user.id)
+    clean_idem = (idempotency_key or "").strip()
+    batch_tag = (
+        hashlib.sha256(f"{user.id}:{project.id}:{episode_number}:{clean_idem}".encode()).hexdigest()[
+            :24
+        ]
+        if clean_idem
+        else None
+    )
+    if batch_tag:
+        existing_batch_jobs = list(
+            await session.scalars(
+                select(Job)
+                .where(
+                    Job.user_id == user.id,
+                    Job.project_id == project.id,
+                    Job.job_type == "clip_video",
+                    Job.idempotency_key.like(f"bvid:{batch_tag}:%"),
+                )
+                .order_by(Job.created_at, Job.id)
+            )
+        )
+        if existing_batch_jobs:
+            replayed_duration = sum(
+                int((j.input_payload or {}).get("durationSeconds") or 0)
+                for j in existing_batch_jobs
+            )
+            return ApiResponse(
+                data=BatchClipVideoAcceptedOut(
+                    project_id=project.id,
+                    episode_number=episode_number,
+                    batch_id=f"idem-{batch_tag[:12]}",
+                    accepted_count=len(existing_batch_jobs),
+                    total_duration_seconds=replayed_duration,
+                    total_frozen_credits=Decimal("0.0000"),
+                    jobs=[JobOut.model_validate(j) for j in existing_batch_jobs],
+                    skipped=[],
+                )
+            )
     episode = await session.scalar(
         select(Episode).where(Episode.project_id == project.id, Episode.number == episode_number)
     )
@@ -526,8 +584,9 @@ async def batch_generate_clip_videos(
             ),
         )
 
-    batch_id = uuid4().hex[:16]
+    batch_id = f"idem-{batch_tag[:12]}" if batch_tag else uuid4().hex[:16]
     created_jobs: list[Job] = []
+    newly_created_jobs: list[Job] = []
     for clip, ref_images, ref_videos, ref_audios, amount, rate_snapshot in eligible:
         effective_duration = (
             body.duration_seconds
@@ -536,7 +595,8 @@ async def batch_generate_clip_videos(
         )
         if body.duration_seconds is not None:
             clip.duration_seconds = body.duration_seconds
-        job = await create_job(
+        item_idem_key = f"bvid:{batch_tag}:{clip.id.hex[:12]}" if batch_tag else None
+        job, created = await create_job_with_status(
             session,
             user_id=user.id,
             project_id=project.id,
@@ -557,7 +617,11 @@ async def batch_generate_clip_videos(
             },
             step_total=4,
             step_label=f"片段 {clip.clip_index} 批量生视频已排队",
+            idempotency_key=item_idem_key,
         )
+        if not created:
+            created_jobs.append(job)
+            continue
         await freeze_media_credits(
             session,
             user_id=user.id,
@@ -574,9 +638,10 @@ async def batch_generate_clip_videos(
         clip.video_model_id = model.id
         clip.last_job_id = job.id
         created_jobs.append(job)
+        newly_created_jobs.append(job)
 
     await session.commit()
-    for job in created_jobs:
+    for job in newly_created_jobs:
         await enqueue_clip_video_job(job.id)
 
     return ApiResponse(
@@ -1005,10 +1070,23 @@ async def generate_clip_storyboard_grid(
 async def compose_project_episode(
     project_id: UUID,
     episode_number: int,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> ApiResponse[ProjectJobAcceptedOut]:
     project = await get_owned_project(session, project_id=project_id, user_id=user.id)
+    clean_idem = (idempotency_key or "").strip()
+    full_idem_key = f"ep_cmp:{user.id}:{clean_idem}" if clean_idem else None
+    if full_idem_key:
+        existing_job = await find_job_by_idempotency_key(
+            session, user_id=user.id, idempotency_key=full_idem_key
+        )
+        if existing_job is not None and existing_job.project_id == project.id:
+            return ApiResponse(
+                data=ProjectJobAcceptedOut(
+                    project_id=project.id, job=JobOut.model_validate(existing_job)
+                )
+            )
     episode = await session.scalar(
         select(Episode).where(Episode.project_id == project.id, Episode.number == episode_number)
     )
@@ -1038,7 +1116,7 @@ async def compose_project_episode(
     await load_storage(session)
 
     # 本集 FFmpeg 合成免费（0 积分），直接入 media_broker 独立队列。
-    job = await create_job(
+    job, created = await create_job_with_status(
         session,
         user_id=user.id,
         project_id=project.id,
@@ -1051,7 +1129,12 @@ async def compose_project_episode(
         },
         step_total=4,
         step_label=f"第 {episode.number} 集视频合成任务已排队",
+        idempotency_key=full_idem_key,
     )
+    if not created:
+        return ApiResponse(
+            data=ProjectJobAcceptedOut(project_id=project.id, job=JobOut.model_validate(job))
+        )
     await session.commit()
     await enqueue_episode_compose_job(job.id)
     return ApiResponse(data=ProjectJobAcceptedOut(project_id=project.id, job=JobOut.model_validate(job)))

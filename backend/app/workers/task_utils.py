@@ -12,6 +12,12 @@ _VIDEO_SEMAPHORES: dict[tuple[int, int], asyncio.Semaphore] = {}
 
 _VIDEO_DOWNLOAD_SEMAPHORES: dict[tuple[int, int], asyncio.Semaphore] = {}
 
+_API_IMAGE_SEMAPHORES: dict[tuple[int, int], asyncio.Semaphore] = {}
+
+_API_VIDEO_SEMAPHORES: dict[tuple[int, int], asyncio.Semaphore] = {}
+
+_API_VIDEO_DOWNLOAD_SEMAPHORES: dict[tuple[int, int], asyncio.Semaphore] = {}
+
 def _get_image_semaphore(limit: int) -> asyncio.Semaphore:
     bounded = max(1, int(limit))
     key = (id(asyncio.get_running_loop()), bounded)
@@ -37,6 +43,36 @@ def _get_video_download_semaphore(limit: int) -> asyncio.Semaphore:
     if sem is None:
         sem = asyncio.Semaphore(bounded)
         _VIDEO_DOWNLOAD_SEMAPHORES[key] = sem
+    return sem
+
+
+def _get_api_image_semaphore(limit: int) -> asyncio.Semaphore:
+    bounded = max(1, int(limit))
+    key = (id(asyncio.get_running_loop()), bounded)
+    sem = _API_IMAGE_SEMAPHORES.get(key)
+    if sem is None:
+        sem = asyncio.Semaphore(bounded)
+        _API_IMAGE_SEMAPHORES[key] = sem
+    return sem
+
+
+def _get_api_video_semaphore(limit: int) -> asyncio.Semaphore:
+    bounded = max(1, int(limit))
+    key = (id(asyncio.get_running_loop()), bounded)
+    sem = _API_VIDEO_SEMAPHORES.get(key)
+    if sem is None:
+        sem = asyncio.Semaphore(bounded)
+        _API_VIDEO_SEMAPHORES[key] = sem
+    return sem
+
+
+def _get_api_video_download_semaphore(limit: int) -> asyncio.Semaphore:
+    bounded = max(1, int(limit))
+    key = (id(asyncio.get_running_loop()), bounded)
+    sem = _API_VIDEO_DOWNLOAD_SEMAPHORES.get(key)
+    if sem is None:
+        sem = asyncio.Semaphore(bounded)
+        _API_VIDEO_DOWNLOAD_SEMAPHORES[key] = sem
     return sem
 
 def _format_error(exc: Exception) -> tuple[str, str]:

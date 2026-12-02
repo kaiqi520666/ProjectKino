@@ -1,8 +1,8 @@
 import re
 from typing import Any
 
-_IMAGE_JOB_TYPES = frozenset({"asset_image", "canvas_image"})
-_VIDEO_JOB_TYPES = frozenset({"clip_video", "canvas_video"})
+_IMAGE_JOB_TYPES = frozenset({"asset_image", "canvas_image", "api_image"})
+_VIDEO_JOB_TYPES = frozenset({"clip_video", "canvas_video", "api_video"})
 _TEXT_JOB_TYPES = frozenset(
     {
         "canvas_text",

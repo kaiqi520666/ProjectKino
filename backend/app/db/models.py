@@ -15,11 +15,13 @@ from app.modules.catalog.models import (
 )
 from app.modules.credits.models import CreditLedger, CreditReservation, RedeemCode, RedeemCodeUse
 from app.modules.jobs.models import Job
+from app.modules.open_api.models import ApiKey
 from app.modules.settings.models import SystemSetting
 from app.modules.studio.models import Episode, Project, ProjectAsset, StoryboardClip
 
 __all__ = [
     "User",
+    "ApiKey",
     "Announcement",
     "ArtStyle",
     "PromoBanner",

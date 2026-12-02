@@ -405,7 +405,9 @@ async def generate_canvas_node_endpoint(
     if not clean_node_id or len(clean_node_id) > 64:
         raise AppError(400, "invalid_node_id", "节点 ID 不合法")
 
-    canvas = await get_user_canvas(session, canvas_id=canvas_id, user_id=user.id)
+    canvas = await get_user_canvas(
+        session, canvas_id=canvas_id, user_id=user.id, for_update=True
+    )
 
     idem_prefix = {"text": "canvas_txt", "image": "canvas_img", "video": "canvas_vid"}[body.kind]
     full_idem_key = f"{idem_prefix}:{user.id}:{idempotency_key}" if idempotency_key else None

@@ -64,6 +64,7 @@ async def create_job_with_status(
     target_id: str | None = None,
     idempotency_key: str | None = None,
     canvas_id: UUID | None = None,
+    api_key_id: UUID | None = None,
 ) -> tuple[Job, bool]:
     """创建任务并返回 (job, created)；并发幂等冲突时通过 SAVEPOINT 捕获唯一键冲突并返回原任务。"""
     if idempotency_key:
@@ -76,6 +77,7 @@ async def create_job_with_status(
         user_id=user_id,
         project_id=project_id,
         canvas_id=canvas_id,
+        api_key_id=api_key_id,
         job_type=job_type,
         target_id=target_id,
         status="queued",
@@ -119,6 +121,7 @@ async def create_job(
     target_id: str | None = None,
     idempotency_key: str | None = None,
     canvas_id: UUID | None = None,
+    api_key_id: UUID | None = None,
 ) -> Job:
     job, _ = await create_job_with_status(
         session,
@@ -131,6 +134,7 @@ async def create_job(
         target_id=target_id,
         idempotency_key=idempotency_key,
         canvas_id=canvas_id,
+        api_key_id=api_key_id,
     )
     return job
 

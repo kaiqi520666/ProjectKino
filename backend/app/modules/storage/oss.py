@@ -96,6 +96,14 @@ class OssStorage:
         clean_cat = category.strip("/")
         return f"{self.config.prefix}/system/{clean_cat}/{filename}"
 
+    @property
+    def api_temp_prefix(self) -> str:
+        return f"{self.config.prefix}/api-temp/"
+
+    def make_api_temp_key(self, user_id: int, category: str, filename: str) -> str:
+        clean_cat = category.strip("/")
+        return f"{self.config.prefix}/api-temp/{user_id}/{clean_cat}/{filename}"
+
     def public_url(self, key: str) -> str:
         return f"{self.config.public_domain}/{quote(key, safe='/')}"
 

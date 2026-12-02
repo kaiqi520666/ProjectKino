@@ -33,6 +33,18 @@ async def enqueue_clip_video_job(job_id: str | UUID) -> None:
     await execute_clip_video_job.kiq(str(job_id))
 
 
+async def enqueue_api_image_job(job_id: str | UUID) -> None:
+    from app.workers.ai_tasks import execute_api_image_job
+
+    await execute_api_image_job.kiq(str(job_id))
+
+
+async def enqueue_api_video_job(job_id: str | UUID) -> None:
+    from app.workers.ai_tasks import execute_api_video_job
+
+    await execute_api_video_job.kiq(str(job_id))
+
+
 async def enqueue_episode_compose_job(job_id: str | UUID) -> None:
     from app.workers.media_tasks import execute_episode_compose_job
 
@@ -42,8 +54,12 @@ async def enqueue_episode_compose_job(job_id: str | UUID) -> None:
 async def enqueue_job(job_type: str, job_id: str | UUID) -> None:
     if job_type in ("asset_image", "canvas_image"):
         await enqueue_asset_image_job(job_id)
+    elif job_type == "api_image":
+        await enqueue_api_image_job(job_id)
     elif job_type in ("clip_video", "canvas_video"):
         await enqueue_clip_video_job(job_id)
+    elif job_type == "api_video":
+        await enqueue_api_video_job(job_id)
     elif job_type == "episode_compose":
         await enqueue_episode_compose_job(job_id)
     elif job_type in LLM_JOB_TYPES:
