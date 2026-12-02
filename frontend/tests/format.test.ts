@@ -28,6 +28,17 @@ test('extractErrorMessage prioritizes backend message, handles timeout/network e
   assert.equal(extractErrorMessage(offlineErr), '网络连接异常，请稍后重试')
   assert.ok(!extractErrorMessage(offlineErr).includes('Worker'))
 
+  const serverErr = new AxiosError('Request failed with status code 502', 'ERR_BAD_RESPONSE', undefined, undefined, {
+    data: '<html>Bad Gateway</html>',
+    status: 502,
+    statusText: 'Bad Gateway',
+    headers: {},
+    config: {} as never,
+  })
+  assert.equal(extractErrorMessage(serverErr), '服务暂时不可用，请稍后重试')
+
+  assert.equal(extractErrorMessage(new TypeError("Cannot read properties of undefined (reading 'foo')"), '兜底提示'), '兜底提示')
+  assert.equal(extractErrorMessage(new Error('Request failed with status code 500'), '兜底提示'), '兜底提示')
   assert.equal(extractErrorMessage(new Error('自定义业务异常')), '自定义业务异常')
   assert.equal(extractErrorMessage(null, '兜底提示'), '兜底提示')
 })

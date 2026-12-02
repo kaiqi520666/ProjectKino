@@ -72,9 +72,10 @@ export function resolveProjectProgress(input: ProjectProgressInput): ProjectProg
     }
   }
 
-  if (planned > 0 && composed >= planned) {
+  if (composed > 0 && (planned === 0 || composed >= planned)) {
+    const denom = Math.max(planned, composed)
     return {
-      label: `全剧已合成 ${composed}/${planned} 集`,
+      label: `全剧已合成 ${composed}/${denom} 集`,
       tone: 'done',
       targetRoute: 'studio-storyboard',
       percent: 100,

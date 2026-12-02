@@ -17,5 +17,8 @@
     "baseUrl": ".",
     "paths": { "@/*": ["src/*"] }
   },
+  "vueCompilerOptions": {
+    "checkUnknownComponents": true
+  },
   "include": ["src/**/*.ts", "src/**/*.vue", "vite.config.ts", "tests/**/*.ts"]
 }

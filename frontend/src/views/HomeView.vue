@@ -6,8 +6,16 @@ import {
   ArrowDown, ArrowRight, ArrowUpRight, BookOpenText, ChevronLeft, ChevronRight,
   Clapperboard, Image, Layers3, Sparkles,
 } from 'lucide-vue-next'
-import { FeatureItem, ImageCard, ProcessSteps, UiButton, UiDialog, UiIconButton, UiImage, UiTabs } from '@/components'
-import type { ImageAspectRatio, ProcessStep } from '@/components'
+import FeatureItem from '@/components/business/FeatureItem.vue'
+import ImageCard from '@/components/business/ImageCard.vue'
+import ProcessSteps from '@/components/business/ProcessSteps.vue'
+import type { ProcessStep } from '@/components/business/process-types'
+import UiButton from '@/components/ui/UiButton.vue'
+import UiDialog from '@/components/ui/UiDialog.vue'
+import UiIconButton from '@/components/ui/UiIconButton.vue'
+import UiImage from '@/components/ui/UiImage.vue'
+import UiTabs from '@/components/ui/UiTabs.vue'
+import type { ImageAspectRatio } from '@/components/ui/image-types'
 import SiteHeader from '@/components/site/SiteHeader.vue'
 import SiteFooter from '@/components/site/SiteFooter.vue'
 import '@/styles/home.css'

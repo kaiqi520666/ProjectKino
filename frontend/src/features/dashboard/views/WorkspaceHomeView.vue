@@ -18,6 +18,7 @@ import { useArtStylesStore } from '@/features/art-styles/art-styles-store'
 import { useBannersStore } from '@/features/banners/banners-store'
 import type { DramaCreation } from '@/features/studio/components/drama-creation'
 import { apiErrorMessage } from '@/lib/api-error'
+import { createActionIdempotencyTracker } from '@/lib/http'
 import {
   archiveProjectApi,
   getProjectDetail,
@@ -37,6 +38,7 @@ const studio = useStudioStore()
 const scriptJobs = useScriptJobStore()
 const ui = useUiStore()
 const creating = ref(false)
+const createIdemTracker = createActionIdempotencyTracker()
 const deleteOpen = ref(false)
 const deleting = ref(false)
 const projectToDelete = ref<StudioProject>()
@@ -149,20 +151,28 @@ function recentProjectProgress(project: StudioProject) {
 async function createDrama(input: DramaCreation) {
   if (creating.value) return
   creating.value = true
+  let idemScope = ''
   try {
     const text = input.mode === 'story' ? input.story : await input.file.text()
+    idemScope = `${input.mode}:${input.settings.name.trim()}:${text.slice(0, 120)}:${text.length}`
+    const idempotencyKey = createIdemTracker.acquire(idemScope)
     const stylePrompt = artStylesStore.getPrompt(input.settings.visualStyle)
-    const accepted = await startGenerateProject({
-      settings: stylePrompt ? { ...input.settings, visualStyleLabel: stylePrompt } : input.settings,
-      mode: input.mode,
-      text,
-    })
+    const accepted = await startGenerateProject(
+      {
+        settings: stylePrompt ? { ...input.settings, visualStyleLabel: stylePrompt } : input.settings,
+        mode: input.mode,
+        text,
+      },
+      idempotencyKey,
+    )
+    createIdemTracker.release(idemScope)
     const detail = await getProjectDetail(accepted.projectId)
     studio.hydrateProjectDetail(detail)
     scriptJobs.trackScriptJob(accepted.projectId, accepted.job)
     void listProjects().then((summaries) => studio.syncProjectSummaries(summaries)).catch(() => {})
     await router.push({ name: 'studio-script', params: { projectId: accepted.projectId } })
   } catch (error) {
+    if (idemScope) createIdemTracker.releaseOnError(idemScope, error)
     ui.notify(apiErrorMessage(error), 'error')
   } finally {
     creating.value = false
@@ -260,7 +270,7 @@ async function createDrama(input: DramaCreation) {
 .dashboard-section-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--border-subtle); }
 .dashboard-section-title { display: inline-flex; align-items: center; gap: 9px; }
 .dashboard-section-heading h2 { margin: 0; font-size: 18px; font-weight: 500; }
-.dashboard-section-count { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--border-subtle); background: rgb(255 255 255 / 4%); color: var(--color-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.dashboard-section-count { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--border-subtle); background: var(--surface-soft); color: var(--color-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .dashboard-section-heading a { display: inline-flex; align-items: center; gap: 7px; color: #8e8e99; font-size: 12px; }
 .dashboard-section-heading a:hover { color: var(--color-gold-soft); }
 .dashboard-projects-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; margin: 20px 0 0; padding: 0; list-style: none; }

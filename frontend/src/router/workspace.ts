@@ -13,7 +13,7 @@ export const workspaceRoutes: RouteRecordRaw[] = [{
     },
     { path: '/projects', name: 'projects', component: () => import('@/features/projects/views/ProjectsListView.vue'), meta: { title: '全部项目', workspaceNav: 'studio' } },
     {
-      path: '/projects/:projectId',
+      path: '/projects/:projectId([A-Za-z0-9_-]+)',
       component: () => import('@/features/studio/views/StudioProjectView.vue'),
       meta: { workspaceNav: 'studio' },
       children: [
@@ -26,6 +26,7 @@ export const workspaceRoutes: RouteRecordRaw[] = [{
     },
     { path: '/canvas', name: 'canvas', component: () => import('@/features/canvas/views/CanvasListView.vue'), meta: { title: '画布', workspaceNav: 'canvas' } },
     { path: '/assets', name: 'assets', component: () => import('@/features/assets/views/AssetsLibraryView.vue'), meta: { title: '素材', workspaceNav: 'assets' } },
+    { path: '/api-keys', name: 'api-keys', component: () => import('@/features/open-api/views/ApiKeysView.vue'), meta: { title: '密钥', workspaceNav: 'api-keys' } },
     {
       path: '/account',
       component: () => import('@/features/account/views/AccountView.vue'),

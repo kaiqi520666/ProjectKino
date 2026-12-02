@@ -323,31 +323,31 @@ function categoryIcon(category: CreditBillCategory) {
   height: 24px;
   border-radius: 6px;
   border: 1px solid var(--border-subtle);
-  background: rgb(255 255 255 / 4%);
+  background: var(--surface-soft);
   color: var(--color-muted);
 }
 
 .credits-cat-icon.is-video {
-  border-color: rgb(240 184 75 / 32%);
-  background: rgb(240 184 75 / 12%);
+  border-color: var(--gold-border);
+  background: var(--gold-tint);
   color: var(--color-gold);
 }
 
 .credits-cat-icon.is-image {
-  border-color: rgb(184 161 232 / 28%);
-  background: rgb(184 161 232 / 11%);
-  color: #b8a1e8;
+  border-color: var(--purple-border);
+  background: var(--purple-tint);
+  color: var(--color-accent-purple);
 }
 
 .credits-cat-icon.is-text {
-  border-color: rgb(143 185 233 / 28%);
-  background: rgb(143 185 233 / 11%);
-  color: #8fb9e9;
+  border-color: var(--info-border);
+  background: var(--info-tint);
+  color: var(--color-info);
 }
 
 .credits-cat-icon.is-income {
-  border-color: rgb(128 201 161 / 32%);
-  background: rgb(128 201 161 / 12%);
+  border-color: var(--success-border);
+  background: var(--success-tint);
   color: var(--color-success);
 }
 

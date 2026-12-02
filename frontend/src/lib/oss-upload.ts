@@ -27,12 +27,13 @@ export interface OssUploadResult {
 
 export interface UploadToOssOptions {
   file: File
-  requestPolicy: (meta: OssUploadFileMeta) => Promise<OssUploadPolicyOut>
+  requestPolicy: (meta: OssUploadFileMeta, signal?: AbortSignal) => Promise<OssUploadPolicyOut>
   defaultFileName?: string
   defaultMimeType?: string
   compress?: WebpCompressOptions | true | false
   timeoutMs?: number
-  postForm?: (host: string, form: FormData, timeoutMs: number) => Promise<void>
+  signal?: AbortSignal
+  postForm?: (host: string, form: FormData, timeoutMs: number, signal?: AbortSignal) => Promise<void>
 }
 
 export function buildOssUploadFormData(policy: OssUploadPolicyOut, file: File): FormData {
@@ -45,8 +46,13 @@ export function buildOssUploadFormData(policy: OssUploadPolicyOut, file: File): 
   return form
 }
 
-async function defaultPostForm(host: string, form: FormData, timeoutMs: number): Promise<void> {
-  await axios.post(host, form, { timeout: timeoutMs })
+async function defaultPostForm(
+  host: string,
+  form: FormData,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  await axios.post(host, form, { timeout: timeoutMs, signal })
 }
 
 export async function uploadFileWithOssPolicy(options: UploadToOssOptions): Promise<OssUploadResult> {
@@ -56,24 +62,40 @@ export async function uploadFileWithOssPolicy(options: UploadToOssOptions): Prom
     defaultMimeType = 'application/octet-stream',
     compress = false,
     timeoutMs = 60_000,
+    signal,
     postForm = defaultPostForm,
   } = options
+
+  if (signal?.aborted) {
+    throw new DOMException('上传已取消', 'AbortError')
+  }
 
   const preparedFile =
     compress === false
       ? options.file
       : await convertImageFileToWebp(options.file, compress === true ? undefined : compress)
 
+  if (signal?.aborted) {
+    throw new DOMException('上传已取消', 'AbortError')
+  }
+
   const fileName = preparedFile.name || defaultFileName
   const mimeType = preparedFile.type || (compress !== false ? 'image/webp' : defaultMimeType)
-  const policy = await requestPolicy({
-    fileName,
-    mimeType,
-    size: preparedFile.size,
-  })
+  const policy = await requestPolicy(
+    {
+      fileName,
+      mimeType,
+      size: preparedFile.size,
+    },
+    signal,
+  )
+
+  if (signal?.aborted) {
+    throw new DOMException('上传已取消', 'AbortError')
+  }
 
   const form = buildOssUploadFormData(policy, preparedFile)
-  await postForm(policy.host, form, timeoutMs)
+  await postForm(policy.host, form, timeoutMs, signal)
 
   return {
     key: policy.key,

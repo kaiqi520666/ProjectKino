@@ -12,6 +12,9 @@ export default defineConfig({
   optimizeDeps: { include: ['vue', 'reka-ui', '@xyflow/vue', 'x-sender'] },
   server: {
     port: 5173,
-    proxy: { '/api': { target: 'http://127.0.0.1:8000', changeOrigin: true } },
+    proxy: {
+      '/api/': { target: 'http://127.0.0.1:8000', changeOrigin: true },
+      '/v1/': { target: 'http://127.0.0.1:8000', changeOrigin: true },
+    },
   },
 })

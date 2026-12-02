@@ -64,6 +64,25 @@ export function formatTokenUsage(
   return parts.join(' · ')
 }
 
+const RUNTIME_ERROR_NAMES = new Set([
+  'TypeError',
+  'ReferenceError',
+  'SyntaxError',
+  'RangeError',
+  'URIError',
+  'EvalError',
+  'DOMException',
+])
+
+function fallbackForHttpStatus(status: number | undefined, fallback: string): string {
+  if (status === 401) return '登录状态已失效，请重新登录'
+  if (status === 403) return '无权执行此操作'
+  if (status === 404) return '请求的资源不存在'
+  if (status === 429) return '请求过于频繁，请稍后重试'
+  if (status !== undefined && status >= 500) return '服务暂时不可用，请稍后重试'
+  return fallback
+}
+
 export function extractErrorMessage(err: unknown, fallback = '操作失败，请稍后重试'): string {
   if (axios.isAxiosError(err)) {
     const data = err.response?.data as { message?: unknown; detail?: unknown } | undefined
@@ -71,14 +90,21 @@ export function extractErrorMessage(err: unknown, fallback = '操作失败，请
     if (typeof data?.detail === 'string' && data.detail.trim()) return data.detail.trim()
     if (err.code === 'ECONNABORTED') return '请求超时，请稍后重试'
     if (!err.response) return '网络连接异常，请稍后重试'
+    return fallbackForHttpStatus(err.response.status, fallback)
   }
   if (err && typeof err === 'object' && 'response' in err) {
-    const data = (err as { response?: { data?: { message?: unknown; detail?: unknown } } }).response?.data
+    const resp = (err as { response?: { status?: number; data?: { message?: unknown; detail?: unknown } } }).response
+    const data = resp?.data
     if (typeof data?.message === 'string' && data.message.trim()) return data.message.trim()
     if (typeof data?.detail === 'string' && data.detail.trim()) return data.detail.trim()
+    if (resp?.status !== undefined) return fallbackForHttpStatus(resp.status, fallback)
   }
-  if (err instanceof Error && err.message.trim()) {
-    return err.message.trim()
+  if (err instanceof Error) {
+    if (RUNTIME_ERROR_NAMES.has(err.name)) return fallback
+    const msg = err.message.trim()
+    if (!msg) return fallback
+    if (/^Request failed with status code \d+/i.test(msg)) return fallback
+    return msg
   }
   return fallback
 }

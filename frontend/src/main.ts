@@ -2,22 +2,23 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './App.vue'
 import { router } from './router'
+import { resetSessionStores } from './session-reset'
+import { useUserAssetsStore } from './features/assets/user-assets-store'
 import { extractErrorMessage } from './lib/format'
 import { setUnauthorizedHandler } from './lib/http'
-import { useAuthStore } from './stores/auth'
-import { useModelCatalogStore } from './stores/modelCatalog'
-import { useUiStore } from './stores/ui'
-import { useAnnouncementStore } from './features/announcements/announcement-store'
-import { useCanvasStore } from './features/canvas/canvas-store'
-import { useAssetExtractStore } from './features/studio/asset-extract-store'
 import { isJobWatchAbortedError } from './lib/jobs'
-import { useScriptJobStore } from './features/studio/script-job-store'
-import { useStoryboardJobStore } from './features/studio/storyboard-job-store'
-import { useStudioStore } from './features/studio/studio-store'
+import { registerMediaLibraryCollector } from './lib/media-library-collector'
+import { useUiStore } from './stores/ui'
 import './styles/index.css'
 
 const pinia = createPinia()
 const app = createApp(App).use(pinia).use(router)
+
+registerMediaLibraryCollector({
+  ensureLoaded: () => useUserAssetsStore(pinia).ensureLoaded(),
+  isSaved: (kind, mediaUrl, mediaKey) => useUserAssetsStore(pinia).isSaved(kind, mediaUrl, mediaKey),
+  toggleMediaAsset: (input) => useUserAssetsStore(pinia).toggleMediaAsset(input),
+})
 
 let lastGlobalErrorAt = 0
 function reportUnhandledError(error: unknown, context: string) {
@@ -44,19 +45,9 @@ if (typeof window !== 'undefined') {
 let handlingUnauthorized = false
 
 setUnauthorizedHandler(() => {
-  const auth = useAuthStore(pinia)
-  const studio = useStudioStore(pinia)
-  const canvas = useCanvasStore(pinia)
   const current = router.currentRoute.value
   const onProtectedRoute = current.matched.some((record) => record.meta.requiresAuth)
-  auth.clearSession()
-  useAnnouncementStore(pinia).clearSession()
-  useScriptJobStore(pinia).clearAll()
-  useAssetExtractStore(pinia).clearAll()
-  useStoryboardJobStore(pinia).clearAll()
-  studio.clearProjects()
-  canvas.clearAll()
-  useModelCatalogStore(pinia).clear()
+  resetSessionStores(pinia)
   if (!onProtectedRoute || handlingUnauthorized) return
 
   handlingUnauthorized = true

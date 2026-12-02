@@ -323,12 +323,12 @@ onBeforeUnmount(() => {
   padding: 14px 16px;
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
-  background: rgb(255 255 255 / 2%);
+  background: var(--surface-ghost);
 }
 
 .ann-item.is-unread .ann-card {
-  border-color: rgb(240 184 75 / 32%);
-  background: linear-gradient(180deg, rgb(240 184 75 / 5%), rgb(255 255 255 / 2%));
+  border-color: var(--gold-border);
+  background: linear-gradient(180deg, var(--gold-tint-subtle), var(--surface-ghost));
 }
 
 .ann-head {
@@ -346,7 +346,7 @@ onBeforeUnmount(() => {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
-  color: #f4f4f6;
+  color: var(--color-text);
 }
 
 .ann-meta {
@@ -362,7 +362,7 @@ onBeforeUnmount(() => {
 .ann-unread-pill {
   padding: 1px 6px;
   border-radius: 999px;
-  border: 1px solid rgb(240 184 75 / 40%);
+  border: 1px solid var(--gold-border);
   background: var(--gold-tint);
   color: var(--color-gold-soft);
   font-size: 11px;

@@ -14,4 +14,12 @@ test('rejects empty, oversized and mismatched files', () => {
   assert.match(validateFile({ name: 'script.txt', size: 0 }, formats, limit)!, /文件为空/)
   assert.match(validateFile({ name: 'script.txt', size: limit + 1 }, formats, limit)!, /20 MB/)
   assert.match(validateFile({ name: 'script.pdf.exe', size: 12 }, formats, limit)!, /格式/)
+  assert.match(
+    validateFile({ name: 'vector.png', size: 12, type: 'image/svg+xml' }, ['.png'], limit)!,
+    /SVG/,
+  )
+  assert.match(
+    validateFile({ name: 'photo.png', size: 12, type: 'text/html' }, ['.png'], limit, ['image/png'])!,
+    /不支持该文件类型/,
+  )
 })

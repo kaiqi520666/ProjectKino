@@ -17,6 +17,7 @@ test('workspace pages share a layout without requiring a workspace URL prefix', 
     ['/projects', 'projects', 'studio'],
     ['/canvas', 'canvas', 'canvas'],
     ['/assets', 'assets', 'assets'],
+    ['/api-keys', 'api-keys', 'api-keys'],
   ]) {
     const route = router.resolve(path!)
     assert.equal(route.name, name)
@@ -74,7 +75,7 @@ test('studio steps and episode detail are scoped under one project', () => {
 })
 
 test('protected workspace, canvas, and admin routes carry auth and role meta', () => {
-  for (const path of ['/workspace', '/projects', '/projects/p1/script', '/canvas', '/canvas/c1', '/assets', '/account', '/account/credits', '/account/security']) {
+  for (const path of ['/workspace', '/projects', '/projects/p1/script', '/canvas', '/canvas/c1', '/assets', '/api-keys', '/account', '/account/credits', '/account/security']) {
     const resolved = router.resolve(path)
     assert.equal(
       resolved.matched.some((record) => record.meta.requiresAuth === true),

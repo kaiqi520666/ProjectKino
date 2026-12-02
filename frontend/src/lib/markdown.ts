@@ -26,6 +26,41 @@ async function loadMarked() {
   return cachedMarked
 }
 
+export const DEFAULT_ALLOWED_TAGS = [
+  'p',
+  'br',
+  'strong',
+  'b',
+  'em',
+  'i',
+  'del',
+  's',
+  'code',
+  'pre',
+  'blockquote',
+  'ul',
+  'ol',
+  'li',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'hr',
+  'a',
+  'table',
+  'thead',
+  'tbody',
+  'tr',
+  'th',
+  'td',
+  'img',
+  'span',
+]
+
+export const DEFAULT_ALLOWED_ATTR = ['href', 'title', 'target', 'rel', 'src', 'alt', 'class']
+
 export interface RenderMarkdownOptions {
   allowedTags?: string[]
   allowedAttr?: string[]
@@ -39,13 +74,11 @@ function parseAndSanitize(
   ensureExternalLinkHook()
   const parsed = markedInstance.parse(text, { async: false, gfm: true, breaks: true })
   const html = typeof parsed === 'string' ? parsed : ''
-  if (options?.allowedTags) {
-    return DOMPurify.sanitize(html, {
-      ALLOWED_TAGS: options.allowedTags,
-      ALLOWED_ATTR: options.allowedAttr ?? [],
-    })
-  }
-  return DOMPurify.sanitize(html)
+  return DOMPurify.sanitize(html, {
+    ALLOWED_TAGS: options?.allowedTags ?? DEFAULT_ALLOWED_TAGS,
+    ALLOWED_ATTR: options?.allowedTags ? (options.allowedAttr ?? []) : (options?.allowedAttr ?? DEFAULT_ALLOWED_ATTR),
+    ALLOW_DATA_ATTR: false,
+  })
 }
 
 /**

@@ -145,6 +145,16 @@ test('resolveProjectProgress covers all production stages and target routes', ()
   assert.equal(fullyComposed.label, '全剧已合成 5/5 集')
   assert.equal(fullyComposed.tone, 'done')
   assert.equal(fullyComposed.percent, 100)
+
+  const composedWithoutPlanned = resolveProjectProgress({
+    scriptConfirmed: true,
+    episodeCount: 0,
+    plannedEpisodeCount: 0,
+    assetCount: 0,
+    composedEpisodeCount: 2,
+  })
+  assert.equal(composedWithoutPlanned.label, '全剧已合成 2/2 集')
+  assert.equal(composedWithoutPlanned.percent, 100)
 })
 
 test('resolveNeighborEpisodes and buildEpisodeNavItems reflect episode statuses', () => {

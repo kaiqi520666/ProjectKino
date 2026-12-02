@@ -470,7 +470,7 @@ const videoSnapshotSrc = computed(() =>
   min-width: 26px;
   height: 26px;
   padding: 0 5px;
-  border: 1px solid rgb(255 255 255 / 14%);
+  border: 1px solid var(--border-control);
   border-radius: 6px;
   background: rgb(12 13 17 / 80%);
   color: #f3f1ec;
@@ -487,7 +487,7 @@ const videoSnapshotSrc = computed(() =>
 .asset-lib-action-btn.is-danger-confirm {
   border-color: rgb(239 68 68 / 65%);
   background: rgb(220 38 38 / 90%);
-  color: #fff;
+  color: var(--color-white);
 }
 
 .asset-lib-confirm-txt {

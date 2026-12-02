@@ -181,3 +181,28 @@ test('buildBillsCsv and buildLedgersCsv emit UTF-8 BOM and escape commas', () =>
   assert.equal(ledgersCsv.startsWith('\uFEFF时间,操作类型,可用变动'), true)
   assert.equal(ledgersCsv.includes('消费结算'), true)
 })
+
+test('buildBillsCsv neutralizes spreadsheet formula injection while keeping signed numbers intact', () => {
+  const csv = buildBillsCsv([
+    {
+      id: 'b2',
+      category: 'image',
+      status: 'charged',
+      amount: '-2.0000',
+      originalAmount: '2.0000',
+      balanceAfter: '98.0000',
+      title: '=HYPERLINK("http://evil.test")',
+      reason: '+cmd|\' /C calc\'!A0',
+      operation: 'freeze',
+      projectId: 'p1',
+      projectName: '@SUM(A1:A2)',
+      modelId: 'img-1',
+      modelName: 'GPT Image 2',
+      createdAt: '2026-11-24T10:00:00Z',
+      timeline: [],
+    },
+  ])
+  assert.equal(csv.includes('"\'=HYPERLINK(""http://evil.test"")"'), true)
+  assert.equal(csv.includes("'+cmd|' /C calc'!A0"), true)
+  assert.equal(csv.includes(',-2,2,98,'), true)
+})

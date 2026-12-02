@@ -71,7 +71,9 @@ function onFocusOut(event: FocusEvent) {
 }
 
 function onArrow(event: KeyboardEvent, offset: number) {
+  if (props.slides.length <= 1 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
   if (!carousel.value?.contains(event.target as Node | null)) return
+  event.preventDefault()
   move(offset)
   void nextTick(() => {
     const current = carousel.value?.querySelector<HTMLElement>('.promo-slide.is-current[tabindex="0"]')
@@ -109,8 +111,8 @@ onUnmounted(() => {
     @mouseleave="hovered = false"
     @focusin="focused = true"
     @focusout="onFocusOut"
-    @keydown.left.prevent="onArrow($event, -1)"
-    @keydown.right.prevent="onArrow($event, 1)"
+    @keydown.left="onArrow($event, -1)"
+    @keydown.right="onArrow($event, 1)"
   >
     <div class="promo-carousel-track" :aria-live="running ? 'off' : 'polite'" aria-atomic="false">
       <component
@@ -157,7 +159,7 @@ onUnmounted(() => {
 <style scoped>
 .promo-carousel { min-width: 0; }
 .promo-carousel-track { position: relative; height: 248px; overflow: hidden; }
-.promo-slide { position: absolute; top: 0; left: 50%; display: block; width: 68%; height: 100%; overflow: hidden; padding: 0; border: 1px solid rgb(255 255 255 / 10%); border-radius: 8px; background: #14151a; transform: translateX(-50%); transition: transform .5s ease, opacity .5s ease; }
+.promo-slide { position: absolute; top: 0; left: 50%; display: block; width: 68%; height: 100%; overflow: hidden; padding: 0; border: 1px solid rgb(255 255 255 / 10%); border-radius: 8px; background: var(--color-surface-raised); transform: translateX(-50%); transition: transform .5s ease, opacity .5s ease; }
 .promo-slide.is-clickable { cursor: pointer; }
 .promo-slide img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .promo-slide.is-current { z-index: 3; }

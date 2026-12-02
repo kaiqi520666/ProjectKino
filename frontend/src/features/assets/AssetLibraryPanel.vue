@@ -360,8 +360,8 @@ defineExpose({ resetState, stopAudio })
   width: 34px;
   height: 34px;
   border-radius: 8px;
-  border: 1px solid rgb(240 184 75 / 24%);
-  background: rgb(240 184 75 / 10%);
+  border: 1px solid var(--gold-border-subtle);
+  background: var(--gold-tint);
   color: var(--color-gold-soft);
 }
 

@@ -149,9 +149,9 @@ const compactTime = computed(() => {
   flex-direction: column;
   overflow: hidden;
   min-width: 0;
-  border: 1px solid rgb(255 255 255 / 8%);
+  border: 1px solid var(--border-subtle);
   border-radius: 12px;
-  background: linear-gradient(180deg, rgb(255 255 255 / 2.5%) 0%, var(--color-surface) 100%);
+  background: linear-gradient(180deg, var(--surface-ghost) 0%, var(--color-surface) 100%);
   color: inherit;
   text-decoration: none;
   box-shadow: 0 4px 16px rgb(0 0 0 / 24%);
@@ -160,7 +160,7 @@ const compactTime = computed(() => {
 
 .kino-card:hover {
   transform: translateY(-3px);
-  border-color: rgb(240 184 75 / 44%);
+  border-color: var(--gold-border);
   box-shadow: 0 12px 28px rgb(0 0 0 / 42%), 0 0 0 1px rgb(240 184 75 / 12%);
 }
 
@@ -205,7 +205,7 @@ const compactTime = computed(() => {
 .kino-glass-chip {
   padding: 2px 8px;
   border-radius: 999px;
-  border: 1px solid rgb(255 255 255 / 14%);
+  border: 1px solid var(--border-control);
   background: rgb(9 10 14 / 62%);
   backdrop-filter: blur(8px);
   color: #e7e4de;
@@ -235,7 +235,7 @@ const compactTime = computed(() => {
   gap: 5px;
   padding: 2px 8px;
   border-radius: 6px;
-  border: 1px solid rgb(255 255 255 / 14%);
+  border: 1px solid var(--border-control);
   background: rgb(9 10 14 / 76%);
   backdrop-filter: blur(8px);
   color: var(--color-muted);
@@ -252,7 +252,7 @@ const compactTime = computed(() => {
 }
 
 .kino-stage-badge.is-ready {
-  border-color: rgb(240 184 75 / 38%);
+  border-color: var(--gold-border);
   color: var(--color-gold-soft);
 }
 
@@ -273,7 +273,7 @@ const compactTime = computed(() => {
   bottom: 0;
   z-index: 3;
   height: 2.5px;
-  background: rgb(255 255 255 / 10%);
+  background: var(--surface-active);
 }
 
 .kino-progress-fill {
@@ -357,14 +357,27 @@ const compactTime = computed(() => {
   display: inline-flex;
   gap: 6px;
   opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
   transform: translateY(-2px);
-  transition: opacity 0.16s ease, transform 0.16s ease;
+  transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
 }
 
 .kino-card-item:hover .kino-card-actions,
 .kino-card-item:focus-within .kino-card-actions {
   opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
   transform: translateY(0);
+}
+
+@media (hover: none) {
+  .kino-card-actions {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateY(0);
+  }
 }
 
 .kino-card-action {
@@ -372,7 +385,7 @@ const compactTime = computed(() => {
   place-items: center;
   width: 28px;
   height: 28px;
-  border: 1px solid rgb(255 255 255 / 16%);
+  border: 1px solid var(--border-strong);
   border-radius: 7px;
   background: rgb(9 10 14 / 76%);
   color: #e7e4de;
@@ -383,7 +396,7 @@ const compactTime = computed(() => {
 
 .kino-card-action:hover {
   color: var(--color-gold-soft);
-  border-color: rgb(240 184 75 / 50%);
+  border-color: var(--gold-border-strong);
   background: rgb(9 10 14 / 92%);
 }
 

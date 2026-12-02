@@ -1,3 +1,4 @@
+import axios from 'axios'
 import { acceptHMRUpdate, defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { http, readStoredToken, unwrap, writeStoredToken } from '@/lib/http'
@@ -35,6 +36,7 @@ export const useAuthStore = defineStore('auth', () => {
   const token = ref<string | null>(readStoredToken())
   const user = ref<AuthUser | null>(null)
   const redeemPurchaseUrl = ref('')
+  const hydrateError = ref('')
   const loading = ref(false)
   let hydratePromise: Promise<AuthUser | null> | null = null
 
@@ -50,12 +52,15 @@ export const useAuthStore = defineStore('auth', () => {
   function applySession(session: AuthSessionResponse) {
     token.value = session.accessToken
     user.value = session.user
+    hydrateError.value = ''
     writeStoredToken(session.accessToken)
   }
 
   function clearSession() {
     token.value = null
     user.value = null
+    redeemPurchaseUrl.value = ''
+    hydrateError.value = ''
     writeStoredToken(null)
   }
 
@@ -64,17 +69,24 @@ export const useAuthStore = defineStore('auth', () => {
     const currentToken = token.value ?? readStoredToken()
     if (!currentToken) {
       user.value = null
+      hydrateError.value = ''
       return null
     }
     token.value = currentToken
     loading.value = true
+    hydrateError.value = ''
     hydratePromise = (async () => {
       try {
         const me = await unwrap<AuthUser>(http.get('/users/me', { skipUnauthorizedHandler: true }))
         user.value = me
+        hydrateError.value = ''
         return me
-      } catch {
-        clearSession()
+      } catch (error) {
+        if (axios.isAxiosError(error) && error.response?.status === 401) {
+          clearSession()
+        } else {
+          hydrateError.value = '暂时无法验证登录状态，请稍后重试'
+        }
         return null
       } finally {
         loading.value = false
@@ -161,6 +173,7 @@ export const useAuthStore = defineStore('auth', () => {
     token,
     user,
     redeemPurchaseUrl,
+    hydrateError,
     loading,
     isAuthenticated,
     isAdmin,

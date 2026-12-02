@@ -1,4 +1,5 @@
 import { LEDGER_OP_LABELS } from '../../domain/labels.ts'
+import { escapeCsvCell } from '../../lib/csv.ts'
 import { formatCredits, formatDateTime, formatSignedCredits, formatTokenUsage } from '../../lib/format.ts'
 import type {
   CreditBillCategory,
@@ -235,14 +236,6 @@ export function formatLedgerChangeDisplay(item: Pick<EnrichedCreditLedgerItem, '
     secondary: '',
     tone: bal > 0 ? 'pos' : bal < 0 ? 'neg' : 'neutral',
   }
-}
-
-function escapeCsvCell(value: string): string {
-  const safe = value.replace(/\r?\n/gu, ' ')
-  if (/[",]/u.test(safe)) {
-    return `"${safe.replace(/"/gu, '""')}"`
-  }
-  return safe
 }
 
 export function buildBillsCsv(items: readonly CreditBillItem[]): string {

@@ -1,4 +1,4 @@
-import { API_BASE_URL, http, readStoredToken, unwrap } from './http'
+import { API_BASE_URL, encodePathSegment, http, readStoredToken, unwrap } from './http'
 import {
   isJobWatchAbortedError,
   JobFailureError,
@@ -15,7 +15,7 @@ export interface WatchJobOptions {
 }
 
 export function getJob(jobId: string, signal?: AbortSignal) {
-  return unwrap<JobOut>(http.get(`/jobs/${jobId}`, { signal }))
+  return unwrap<JobOut>(http.get(`/jobs/${encodePathSegment(jobId)}`, { signal }))
 }
 
 export async function watchJob(
@@ -24,10 +24,11 @@ export async function watchJob(
   options?: WatchJobOptions,
 ): Promise<JobOut> {
   const token = readStoredToken()
+  const safeJobId = encodePathSegment(jobId)
 
   return watchJobStream({
     fetchEvents: (signal) =>
-      fetch(`${API_BASE_URL}/jobs/${jobId}/events`, {
+      fetch(`${API_BASE_URL}/jobs/${safeJobId}/events`, {
         headers: {
           Accept: 'text/event-stream',
           ...(token ? { Authorization: `Bearer ${token}` } : {}),

@@ -44,7 +44,10 @@ async function decodeImageSource(file: File): Promise<{
   const img = await new Promise<HTMLImageElement>((resolve, reject) => {
     const el = new Image()
     el.onload = () => resolve(el)
-    el.onerror = () => reject(new Error('无法解析所选图片文件'))
+    el.onerror = () => {
+      URL.revokeObjectURL(objectUrl)
+      reject(new Error('无法解析所选图片文件'))
+    }
     el.src = objectUrl
   })
   return {

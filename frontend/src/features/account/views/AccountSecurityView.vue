@@ -260,7 +260,7 @@ async function savePassword() {
   border: 1px solid var(--border-subtle);
   border-radius: 12px;
   background:
-    radial-gradient(circle at 0% 0%, rgb(240 184 75 / 11%), transparent 56%),
+    radial-gradient(circle at 0% 0%, var(--gold-tint), transparent 56%),
     var(--color-surface);
 }
 
@@ -279,8 +279,8 @@ async function savePassword() {
   height: 50px;
   flex-shrink: 0;
   border-radius: 999px;
-  border: 1px solid rgb(240 184 75 / 40%);
-  background: linear-gradient(145deg, rgb(240 184 75 / 22%), rgb(240 184 75 / 5%));
+  border: 1px solid var(--gold-border);
+  background: linear-gradient(145deg, var(--gold-tint-strong), var(--gold-tint-subtle));
   color: var(--color-gold-soft);
   font-size: 20px;
   font-weight: 700;
@@ -315,7 +315,7 @@ async function savePassword() {
   align-items: center;
   padding: 2px 8px;
   border-radius: 999px;
-  border: 1px solid rgb(240 184 75 / 34%);
+  border: 1px solid var(--gold-border);
   background: var(--gold-tint);
   color: var(--color-gold-soft);
   font-size: 11px;
@@ -385,7 +385,7 @@ async function savePassword() {
   padding: 10px 12px;
   border-radius: 8px;
   border: 1px solid var(--border-subtle);
-  background: rgb(255 255 255 / 2.5%);
+  background: var(--surface-ghost);
   color: var(--color-text);
   font-size: 13px;
   font-weight: 500;
@@ -394,8 +394,8 @@ async function savePassword() {
 }
 
 .security-credits-link:hover {
-  border-color: rgb(240 184 75 / 38%);
-  background: rgb(240 184 75 / 7%);
+  border-color: var(--gold-border);
+  background: var(--gold-tint-subtle);
   color: var(--color-gold-soft);
 }
 

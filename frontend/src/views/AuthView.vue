@@ -5,7 +5,13 @@ import {
   ArrowRight, BookOpenText, ChevronRight, Clapperboard, Eye, EyeOff,
   Globe2, LockKeyhole, Mail, ShieldCheck, Sparkles, UserRound, Volume2,
 } from 'lucide-vue-next'
-import { UiAlert, UiButton, UiCheckbox, UiDialog, UiIconButton, UiInput, UiTabs } from '@/components'
+import UiAlert from '@/components/ui/UiAlert.vue'
+import UiButton from '@/components/ui/UiButton.vue'
+import UiCheckbox from '@/components/ui/UiCheckbox.vue'
+import UiDialog from '@/components/ui/UiDialog.vue'
+import UiIconButton from '@/components/ui/UiIconButton.vue'
+import UiInput from '@/components/ui/UiInput.vue'
+import UiTabs from '@/components/ui/UiTabs.vue'
 import TurnstileWidget from '@/components/auth/TurnstileWidget.vue'
 import { apiErrorMessage } from '@/lib/api-error'
 import { resolvePostLoginTarget } from '@/lib/auth-redirect'
@@ -44,7 +50,6 @@ const policyOpen = computed({
   get: () => policy.value !== null,
   set: (open: boolean) => { if (!open) policy.value = null },
 })
-const previousTitle = document.title
 const submitDisabled = computed(
   () =>
     submitting.value
@@ -106,7 +111,6 @@ onMounted(() => {
 })
 onUnmounted(() => {
   optionsAbort?.abort()
-  document.title = previousTitle
 })
 
 function redirectTarget(): string {

@@ -17,6 +17,8 @@ export const JOB_TYPE_LABELS: Record<string, string> = {
   canvas_text: '画布文本生成',
   canvas_image: '画布生图',
   canvas_video: '画布生视频',
+  api_image: 'API 生图',
+  api_video: 'API 生视频',
 }
 
 export const JOB_STATUS_LABELS: Record<string, string> = {

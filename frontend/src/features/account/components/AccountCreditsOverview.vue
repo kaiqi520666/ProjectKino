@@ -225,8 +225,8 @@ defineEmits<{
 }
 
 .credits-asset-card {
-  background: linear-gradient(145deg, rgb(240 184 75 / 8%), var(--color-canvas) 64%);
-  border-color: rgb(240 184 75 / 22%);
+  background: linear-gradient(145deg, var(--gold-tint-subtle), var(--color-canvas) 64%);
+  border-color: var(--gold-border-subtle);
 }
 
 .credits-asset-top,
@@ -254,7 +254,7 @@ defineEmits<{
   padding: 0 12px;
   border-radius: var(--radius-control-sm);
   border: 1px solid var(--border-control);
-  background: rgb(255 255 255 / 4%);
+  background: var(--surface-soft);
   font-size: 13px;
   font-weight: 500;
   line-height: 1;
@@ -264,7 +264,7 @@ defineEmits<{
 }
 
 .credits-multiplier-pill.is-discount {
-  border-color: rgb(240 184 75 / 42%);
+  border-color: var(--gold-border);
   background: var(--gold-tint);
   color: var(--color-gold-soft);
   font-weight: 500;
@@ -388,7 +388,7 @@ defineEmits<{
   gap: 2px;
   overflow: hidden;
   border-radius: 999px;
-  background: rgb(255 255 255 / 6%);
+  background: var(--surface-hover);
 }
 
 .credits-breakdown-fill {
@@ -397,7 +397,7 @@ defineEmits<{
 }
 
 .credits-breakdown-fill.is-video {
-  background: #f0b84b;
+  background: var(--color-gold);
 }
 
 .credits-breakdown-fill.is-image {
@@ -411,7 +411,7 @@ defineEmits<{
 .credits-breakdown-empty {
   width: 100%;
   height: 100%;
-  background: rgb(255 255 255 / 4%);
+  background: var(--surface-soft);
 }
 
 .credits-breakdown-legend {
@@ -436,7 +436,7 @@ defineEmits<{
   border-radius: 50%;
 }
 
-.credits-legend-dot.is-video { background: #f0b84b; }
+.credits-legend-dot.is-video { background: var(--color-gold); }
 .credits-legend-dot.is-image { background: #60a5fa; }
 .credits-legend-dot.is-text { background: #a78bfa; }
 
@@ -460,9 +460,9 @@ defineEmits<{
   flex-direction: column;
   gap: 10px;
   padding: 12px 14px;
-  border: 1px solid rgb(240 184 75 / 28%);
+  border: 1px solid var(--gold-border-subtle);
   border-radius: 9px;
-  background: rgb(240 184 75 / 5%);
+  background: var(--gold-tint-subtle);
 }
 
 .credits-frozen-panel-head {
@@ -504,20 +504,20 @@ defineEmits<{
   height: 24px;
   border-radius: 6px;
   border: 1px solid var(--border-subtle);
-  background: rgb(255 255 255 / 4%);
+  background: var(--surface-soft);
   color: var(--color-muted);
 }
 
 .credits-cat-icon.is-video {
-  border-color: rgb(240 184 75 / 32%);
-  background: rgb(240 184 75 / 12%);
+  border-color: var(--gold-border);
+  background: var(--gold-tint);
   color: var(--color-gold);
 }
 
 .credits-cat-icon.is-image {
-  border-color: rgb(184 161 232 / 28%);
-  background: rgb(184 161 232 / 11%);
-  color: #b8a1e8;
+  border-color: var(--purple-border);
+  background: var(--purple-tint);
+  color: var(--color-accent-purple);
 }
 
 .credits-frozen-info {

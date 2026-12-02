@@ -4,19 +4,12 @@ import { useRoute, useRouter } from 'vue-router'
 import { LogOut, ShieldCheck, UserRound, Wallet } from 'lucide-vue-next'
 import UiButton from '@/components/ui/UiButton.vue'
 import WorkspacePageHeader from '@/components/workspace/WorkspacePageHeader.vue'
-import { useUserAssetsStore } from '@/features/assets/user-assets-store'
-import { useCanvasStore } from '@/features/canvas/canvas-store'
-import { useStudioStore } from '@/features/studio/studio-store'
+import { resetSessionStores } from '@/session-reset'
 import { useAuthStore } from '@/stores/auth'
-import { useModelCatalogStore } from '@/stores/modelCatalog'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
-const studio = useStudioStore()
-const canvas = useCanvasStore()
-const userAssets = useUserAssetsStore()
-const modelCatalog = useModelCatalogStore()
 
 const accountTabs = [
   {
@@ -37,10 +30,7 @@ const activeTab = computed(() => String(route.meta.accountTab || 'credits'))
 
 async function handleLogout() {
   await auth.logout()
-  studio.clearProjects()
-  canvas.clearAll()
-  userAssets.clear()
-  modelCatalog.clear()
+  resetSessionStores()
   await router.replace('/login')
 }
 </script>
@@ -111,7 +101,7 @@ async function handleLogout() {
 
 .account-tab:hover {
   color: var(--color-text);
-  background: rgb(255 255 255 / 3%);
+  background: var(--surface-subtle);
 }
 
 .account-tab.is-active {

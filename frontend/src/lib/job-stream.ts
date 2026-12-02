@@ -1,9 +1,11 @@
+export type JobStatus = 'queued' | 'running' | 'polling' | 'succeeded' | 'failed' | 'review'
+
 export interface JobOut {
   id: string
   projectId?: string | null
   jobType: string
   targetId?: string | null
-  status: 'queued' | 'running' | 'polling' | 'succeeded' | 'failed' | 'review'
+  status: JobStatus
   stepIndex: number
   stepTotal: number
   stepLabel: string
@@ -18,8 +20,18 @@ export interface JobOut {
   finishedAt?: string | null
 }
 
-export const TERMINAL_JOB_STATUSES = new Set(['succeeded', 'failed', 'canceled', 'review'])
+const VALID_JOB_STATUSES = new Set<string>([
+  'queued',
+  'running',
+  'polling',
+  'succeeded',
+  'failed',
+  'review',
+])
+export const TERMINAL_JOB_STATUSES = new Set<JobStatus>(['succeeded', 'failed', 'review'])
 export const DEFAULT_MAX_POLL_DURATION_MS = 30 * 60 * 1000
+export const DEFAULT_SSE_FIRST_BYTE_TIMEOUT_MS = 15_000
+export const DEFAULT_SSE_IDLE_TIMEOUT_MS = 60_000
 
 const NON_RETRYABLE_CODES = new Set([
   'insufficient_credits',
@@ -90,11 +102,26 @@ function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
 export function finalizeJob(job: JobOut): JobOut {
   if (job.status === 'succeeded') return job
   const retryable = !job.errorCode || !NON_RETRYABLE_CODES.has(job.errorCode)
+  const fallbackMessage =
+    job.status === 'review'
+      ? '任务待平台核对，核实未生成后将自动退还冻结积分'
+      : '生成任务失败，请稍后重试'
   throw new JobFailureError(
-    job.errorMessage || '生成任务失败，请稍后重试',
+    job.errorMessage || fallbackMessage,
     job.errorCode ?? undefined,
     retryable,
     job.status,
+  )
+}
+
+function isValidJobEvent(candidate: unknown): candidate is JobOut {
+  if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return false
+  const record = candidate as Record<string, unknown>
+  return (
+    typeof record.id === 'string'
+    && record.id.trim().length > 0
+    && typeof record.status === 'string'
+    && VALID_JOB_STATUSES.has(record.status)
   )
 }
 
@@ -116,7 +143,10 @@ export function consumeSseBuffer(buffer: string): { events: JobOut[]; rest: stri
       const raw = line.slice(5).trim()
       if (!raw) continue
       try {
-        events.push(JSON.parse(raw) as JobOut)
+        const parsed: unknown = JSON.parse(raw)
+        if (isValidJobEvent(parsed)) {
+          events.push(parsed)
+        }
       } catch {
         // Ignore malformed keepalive fragments.
       }
@@ -127,12 +157,44 @@ export function consumeSseBuffer(buffer: string): { events: JobOut[]; rest: stri
   return { events, rest }
 }
 
+class SseStreamTimeoutError extends Error {
+  constructor() {
+    super('SSE stream timeout')
+    this.name = 'SseStreamTimeoutError'
+  }
+}
+
+function readChunkWithTimeout(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  timeoutMs: number,
+  onTimeout: () => void,
+): Promise<ReadableStreamReadResult<Uint8Array>> {
+  return new Promise<ReadableStreamReadResult<Uint8Array>>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      onTimeout()
+      reject(new SseStreamTimeoutError())
+    }, Math.max(1, timeoutMs))
+    reader.read().then(
+      (result) => {
+        clearTimeout(timer)
+        resolve(result)
+      },
+      (error) => {
+        clearTimeout(timer)
+        reject(error)
+      },
+    )
+  })
+}
+
 export interface WatchJobStreamOptions {
   fetchEvents: (signal?: AbortSignal) => Promise<Response>
   fetchJob: (signal?: AbortSignal) => Promise<JobOut>
   onProgress?: (job: JobOut) => void
   pollIntervalMs?: number
   maxPollDurationMs?: number
+  sseFirstByteTimeoutMs?: number
+  sseIdleTimeoutMs?: number
   signal?: AbortSignal
 }
 
@@ -143,33 +205,65 @@ export async function watchJobStream(options: WatchJobStreamOptions): Promise<Jo
     onProgress,
     pollIntervalMs = 2000,
     maxPollDurationMs = DEFAULT_MAX_POLL_DURATION_MS,
+    sseFirstByteTimeoutMs = DEFAULT_SSE_FIRST_BYTE_TIMEOUT_MS,
+    sseIdleTimeoutMs = DEFAULT_SSE_IDLE_TIMEOUT_MS,
     signal,
   } = options
 
   throwIfAborted(signal)
+  const watchStartedAt = Date.now()
+
+  const sseController = new AbortController()
+  const onExternalAbort = () => sseController.abort()
+  signal?.addEventListener('abort', onExternalAbort, { once: true })
 
   try {
-    const response = await fetchEvents(signal)
+    const connectBudget = Math.min(sseFirstByteTimeoutMs, Math.max(1, maxPollDurationMs))
+    const firstByteTimer = setTimeout(() => sseController.abort(), connectBudget)
+    let response: Response
+    try {
+      response = await fetchEvents(sseController.signal)
+    } finally {
+      clearTimeout(firstByteTimer)
+    }
     throwIfAborted(signal)
     if (response.ok && response.body) {
       const reader = response.body.getReader()
-      const onAbort = () => {
+      const onSseAbort = () => {
         void reader.cancel().catch(() => {})
       }
-      signal?.addEventListener('abort', onAbort, { once: true })
+      sseController.signal.addEventListener('abort', onSseAbort, { once: true })
       const decoder = new TextDecoder()
       let buffer = ''
       let latest: JobOut | undefined
+      let lastEventAt = Date.now()
 
       try {
         while (true) {
           throwIfAborted(signal)
-          const { done, value } = await reader.read()
+          const now = Date.now()
+          const remaining = maxPollDurationMs - (now - watchStartedAt)
+          if (remaining <= 0) {
+            throw new JobFailureError('任务等待超时，请刷新查看最新状态', 'poll_timeout', true)
+          }
+          const idleRemaining = sseIdleTimeoutMs - (now - lastEventAt)
+          if (idleRemaining <= 0) {
+            sseController.abort()
+            throw new SseStreamTimeoutError()
+          }
+          const { done, value } = await readChunkWithTimeout(
+            reader,
+            Math.min(idleRemaining, remaining),
+            () => sseController.abort(),
+          )
           throwIfAborted(signal)
           if (done) break
           buffer += decoder.decode(value, { stream: true })
           const parsed = consumeSseBuffer(buffer)
           buffer = parsed.rest
+          if (parsed.events.length > 0) {
+            lastEventAt = Date.now()
+          }
           for (const job of parsed.events) {
             latest = job
             onProgress?.(job)
@@ -193,20 +287,22 @@ export async function watchJobStream(options: WatchJobStreamOptions): Promise<Jo
           return finalizeJob(latest)
         }
       } finally {
-        signal?.removeEventListener('abort', onAbort)
+        sseController.signal.removeEventListener('abort', onSseAbort)
+        void reader.cancel().catch(() => {})
       }
     }
   } catch (error) {
-    if (signal?.aborted || isJobWatchAbortedError(error)) {
+    if (signal?.aborted) {
       throw new JobWatchAbortedError()
     }
     if (error instanceof JobFailureError) {
       throw error
     }
-    // Fall back to polling if SSE stream is interrupted.
+    // Fall back to polling if SSE stream times out or is interrupted.
+  } finally {
+    signal?.removeEventListener('abort', onExternalAbort)
   }
 
-  const pollStartedAt = Date.now()
   while (true) {
     throwIfAborted(signal)
     let job: JobOut
@@ -223,7 +319,7 @@ export async function watchJobStream(options: WatchJobStreamOptions): Promise<Jo
     if (TERMINAL_JOB_STATUSES.has(job.status)) {
       return finalizeJob(job)
     }
-    if (Date.now() - pollStartedAt >= maxPollDurationMs) {
+    if (Date.now() - watchStartedAt >= maxPollDurationMs) {
       throw new JobFailureError('任务等待超时，请刷新查看最新状态', 'poll_timeout', true)
     }
     await sleepWithSignal(pollIntervalMs, signal)
