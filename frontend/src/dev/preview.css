@@ -13,7 +13,7 @@
   height: 100dvh;
   flex-shrink: 0;
   padding: 28px 14px 18px;
-  background: #0d0e12;
+  background: var(--color-surface-deep);
   border-right: 1px solid var(--border-subtle);
 }
 
@@ -48,7 +48,7 @@
   justify-content: space-between;
   margin: 44px 13px 12px;
   font-size: var(--font-size-caption);
-  color: #70727d;
+  color: var(--color-text-dim);
 }
 
 .preview-library-label span {
@@ -338,7 +338,7 @@
   display: flex;
   align-items: center;
   height: 62px;
-  color: #797c87;
+  color: var(--color-text-dim);
   font-size: var(--font-size-body);
 }
 

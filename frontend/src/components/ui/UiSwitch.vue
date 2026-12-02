@@ -9,13 +9,12 @@ const id = useId()
 
 <template>
   <div class="ui-switch-field">
-    <label :for="id">
-      <span>{{ label }}</span>
-      <small v-if="description">{{ description }}</small>
-    </label>
+    <div class="ui-switch-copy">
+      <label :for="id">{{ label }}</label>
+      <small v-if="description" :id="`${id}-description`">{{ description }}</small>
+    </div>
     <SwitchRoot :id="id" v-model="model" class="ui-switch" :disabled="disabled" :aria-describedby="description ? `${id}-description` : undefined">
       <SwitchThumb class="ui-switch-thumb" />
     </SwitchRoot>
-    <span v-if="description" :id="`${id}-description`" class="sr-only">{{ description }}</span>
   </div>
 </template>

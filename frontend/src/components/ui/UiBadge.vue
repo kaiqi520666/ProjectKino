@@ -60,7 +60,7 @@ withDefaults(
   padding: 0 7px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-badge);
-  background: rgb(255 255 255 / 4%);
+  background: var(--surface-soft);
   color: var(--color-muted);
   font-size: 11px;
   font-weight: 500;
@@ -93,7 +93,7 @@ withDefaults(
 
 .ui-badge--chip {
   font-weight: 400;
-  background: rgb(255 255 255 / 3.5%);
+  background: var(--surface-subtle);
 }
 
 .ui-badge--link {
@@ -102,38 +102,38 @@ withDefaults(
 }
 
 .ui-badge--link:hover {
-  border-color: rgb(240 184 75 / 42%);
+  border-color: var(--gold-border);
   color: var(--color-gold-soft);
-  background: rgb(240 184 75 / 8%);
+  background: var(--gold-tint-subtle);
 }
 
 .ui-badge--gold {
-  border-color: rgb(240 184 75 / 34%);
+  border-color: var(--gold-border);
   background: var(--gold-tint);
   color: var(--color-gold-soft);
 }
 
 .ui-badge--success {
-  border-color: rgb(128 201 161 / 32%);
-  background: rgb(128 201 161 / 11%);
+  border-color: var(--success-border);
+  background: var(--success-tint);
   color: var(--color-success);
 }
 
 .ui-badge--danger {
-  border-color: rgb(239 146 146 / 34%);
-  background: rgb(239 146 146 / 11%);
+  border-color: var(--error-border);
+  background: var(--error-tint);
   color: var(--color-error);
 }
 
 .ui-badge--info {
-  border-color: rgb(143 185 233 / 32%);
-  background: rgb(143 185 233 / 11%);
+  border-color: var(--info-border);
+  background: var(--info-tint);
   color: var(--color-info);
 }
 
 .ui-badge--purple {
-  border-color: rgb(184 161 232 / 34%);
-  background: rgb(184 161 232 / 11%);
+  border-color: var(--purple-border);
+  background: var(--purple-tint);
   color: #c4b5fd;
 }
 </style>

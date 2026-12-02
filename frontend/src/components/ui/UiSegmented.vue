@@ -129,7 +129,7 @@ function select(option: UiSegmentedOption) {
   padding: 0 12px;
   border: 1px solid var(--border-control);
   border-radius: var(--radius-control-sm);
-  background: rgb(255 255 255 / 2.5%);
+  background: var(--surface-ghost);
   color: var(--color-muted);
   font-size: 13px;
   font-weight: 500;
@@ -154,7 +154,7 @@ function select(option: UiSegmentedOption) {
 
 .ui-segmented--pills .ui-segmented-btn.is-active {
   background: var(--gold-tint);
-  border-color: rgb(240 184 75 / 45%);
+  border-color: var(--gold-border);
   color: var(--color-gold-soft);
 }
 
@@ -170,7 +170,7 @@ function select(option: UiSegmentedOption) {
   height: 18px;
   padding: 0 6px;
   border-radius: 999px;
-  background: rgb(240 184 75 / 18%);
+  background: var(--gold-tint-strong);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }

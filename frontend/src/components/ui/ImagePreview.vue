@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { ChevronLeft, ChevronRight, ImageOff, Maximize, Minus, Plus, Scan } from 'lucide-vue-next'
-import { isCollectableMediaUrl } from '@/features/assets/user-assets-helpers'
-import { useUserAssetsStore } from '@/features/assets/user-assets-store'
 import { apiErrorMessage } from '@/lib/api-error'
 import { downloadMediaUrl } from '@/lib/media-download'
+import { getMediaLibraryCollector, isCollectableMediaUrl } from '@/lib/media-library-collector'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import MediaPreviewDialog from './MediaPreviewDialog.vue'
@@ -30,7 +29,6 @@ const props = withDefaults(
 const open = defineModel<boolean>('open', { default: false })
 const auth = useAuthStore()
 const ui = useUiStore()
-const userAssets = useUserAssetsStore()
 const viewport = ref<HTMLElement>()
 const image = ref<HTMLImageElement>()
 const size = ref({ width: 0, height: 0 })
@@ -46,8 +44,12 @@ let suppressCloseClick = false
 const items = computed(() => props.items?.some(item => item.src === props.src && item.title === props.title)
   ? props.items : [{ src: props.src, title: props.title }])
 const current = computed(() => items.value[index.value] ?? items.value[0]!)
-const canCollect = computed(() => props.collectable && auth.isAuthenticated && isCollectableMediaUrl(current.value.src))
-const isSavedInLibrary = computed(() => canCollect.value && userAssets.isSaved('image', current.value.src))
+const canCollect = computed(() =>
+  Boolean(props.collectable && auth.isAuthenticated && getMediaLibraryCollector() && isCollectableMediaUrl(current.value.src)),
+)
+const isSavedInLibrary = computed(() =>
+  Boolean(canCollect.value && getMediaLibraryCollector()?.isSaved('image', current.value.src)),
+)
 const fit = computed(() => natural.value.width && natural.value.height
   ? Math.min(1, size.value.width / natural.value.width, size.value.height / natural.value.height)
   : 0)
@@ -82,7 +84,7 @@ watch(
   open,
   (visible) => {
     if (visible && props.collectable && auth.isAuthenticated) {
-      void userAssets.ensureLoaded().catch(() => {})
+      void getMediaLibraryCollector()?.ensureLoaded().catch(() => {})
     }
   },
   { immediate: true },
@@ -172,12 +174,13 @@ async function downloadImage() {
 }
 
 async function toggleLibrary() {
-  if (!canCollect.value || togglingLibrary.value) return
+  const collector = getMediaLibraryCollector()
+  if (!canCollect.value || !collector || togglingLibrary.value) return
   togglingLibrary.value = true
   const title = current.value.title.trim() || '图片素材'
   const mediaName = title.replace(/[\\/:*?"<>|]+/g, '_')
   try {
-    const result = await userAssets.toggleMediaAsset({
+    const result = await collector.toggleMediaAsset({
       kind: 'image',
       title,
       mediaUrl: current.value.src,

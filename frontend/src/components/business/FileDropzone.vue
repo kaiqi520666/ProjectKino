@@ -18,9 +18,17 @@ const emit = defineEmits<{ select: [file: File]; clear: []; error: [message: str
 const input = ref<HTMLInputElement>()
 const selected = ref<File>()
 const dragging = ref(false)
+let dragDepth = 0
 const error = ref('')
 const id = useId()
 const accept = computed(() => props.extensions.join(','))
+
+function formatFileSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+  }
+  return `${(bytes / 1024).toFixed(1)} KB`
+}
 
 function choose(files: FileList | null) {
   if (props.disabled || !files?.length) return
@@ -41,7 +49,19 @@ function onChange(event: Event) {
   element.value = ''
 }
 
+function onDragEnter() {
+  if (props.disabled) return
+  dragDepth += 1
+  dragging.value = true
+}
+
+function onDragLeave() {
+  dragDepth = Math.max(0, dragDepth - 1)
+  if (dragDepth === 0) dragging.value = false
+}
+
 function onDrop(event: DragEvent) {
+  dragDepth = 0
   dragging.value = false
   choose(event.dataTransfer?.files || null)
 }
@@ -56,12 +76,12 @@ function clear() {
 <template>
   <div class="file-dropzone-field">
     <div class="file-dropzone" :class="{ 'is-dragging': dragging && !disabled, 'is-disabled': disabled, 'has-error': error }"
-      @dragover.prevent="dragging = true" @dragleave.prevent="dragging = false" @drop.prevent="onDrop">
+      @dragenter.prevent="onDragEnter" @dragover.prevent="dragging = !disabled" @dragleave.prevent="onDragLeave" @drop.prevent="onDrop">
       <input :id="id" ref="input" class="sr-only" type="file" :accept="accept" :disabled="disabled" tabindex="-1" :aria-label="label" @change="onChange" />
       <template v-if="selected">
         <FileText :size="26" class="file-dropzone-icon" aria-hidden="true" />
         <strong class="file-dropzone-name">{{ selected.name }}</strong>
-        <span>{{ (selected.size / 1024).toFixed(1) }} KB</span>
+        <span>{{ formatFileSize(selected.size) }}</span>
         <button type="button" class="ui-icon-button file-dropzone-clear" aria-label="移除所选文件" :disabled="disabled" @click="clear"><X :size="16" /></button>
         <UiButton size="sm" :disabled="disabled" @click="input?.click()">重新选择</UiButton>
       </template>

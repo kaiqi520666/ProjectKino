@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { isCollectableMediaUrl } from '@/features/assets/user-assets-helpers'
-import { useUserAssetsStore } from '@/features/assets/user-assets-store'
 import { apiErrorMessage } from '@/lib/api-error'
 import { downloadMediaUrl } from '@/lib/media-download'
+import { getMediaLibraryCollector, isCollectableMediaUrl } from '@/lib/media-library-collector'
 import { ossImageUrl, ossVideoSnapshotUrl } from '@/lib/oss-media'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
@@ -31,7 +30,6 @@ const props = withDefaults(
 const open = defineModel<boolean>('open', { default: false })
 const auth = useAuthStore()
 const ui = useUiStore()
-const userAssets = useUserAssetsStore()
 const player = ref<InstanceType<typeof MediaPlayer>>()
 const downloading = ref(false)
 const togglingLibrary = ref(false)
@@ -41,8 +39,12 @@ const resolvedPoster = computed(() => {
   return ossVideoSnapshotUrl(props.src, 'poster') || undefined
 })
 
-const canCollect = computed(() => props.collectable && auth.isAuthenticated && isCollectableMediaUrl(props.src))
-const isSavedInLibrary = computed(() => canCollect.value && userAssets.isSaved('video', props.src))
+const canCollect = computed(() =>
+  Boolean(props.collectable && auth.isAuthenticated && getMediaLibraryCollector() && isCollectableMediaUrl(props.src)),
+)
+const isSavedInLibrary = computed(() =>
+  Boolean(canCollect.value && getMediaLibraryCollector()?.isSaved('video', props.src)),
+)
 
 const downloadFilename = computed(() => {
   const cleaned = props.title.trim().replace(/[\\/:*?"<>|]+/g, '_') || 'video'
@@ -53,7 +55,7 @@ watch(
   open,
   (visible) => {
     if (visible && props.collectable && auth.isAuthenticated) {
-      void userAssets.ensureLoaded().catch(() => {})
+      void getMediaLibraryCollector()?.ensureLoaded().catch(() => {})
     }
   },
   { immediate: true },
@@ -70,11 +72,12 @@ async function downloadVideo() {
 }
 
 async function toggleLibrary() {
-  if (!canCollect.value || togglingLibrary.value) return
+  const collector = getMediaLibraryCollector()
+  if (!canCollect.value || !collector || togglingLibrary.value) return
   togglingLibrary.value = true
   const title = props.title.trim() || '视频素材'
   try {
-    const result = await userAssets.toggleMediaAsset({
+    const result = await collector.toggleMediaAsset({
       kind: 'video',
       title,
       mediaUrl: props.src,

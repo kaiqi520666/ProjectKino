@@ -5,12 +5,24 @@ import {
   Coins, FileText, Film, Image, Layers3, ListOrdered, MoreHorizontal, Plus, RotateCcw, Search,
   Settings2, ShieldCheck, SlidersHorizontal, Sparkles, Type, Upload, WandSparkles,
 } from 'lucide-vue-next'
-import {
-  EmptyState, FileDropzone, TaskProgress, TaskStatusBadge, UiAlert, UiButton, UiCheckbox,
-  UiDialog, UiDropdown, UiIconButton, UiInput, UiRange, UiSelect, UiSwitch, UiTabs, UiTextarea,
-} from '@/components'
+import EmptyState from '@/components/business/EmptyState.vue'
+import FileDropzone from '@/components/business/FileDropzone.vue'
+import TaskProgress from '@/components/business/TaskProgress.vue'
+import TaskStatusBadge from '@/components/business/TaskStatus.vue'
+import type { TaskStatus } from '@/components/business/task-types'
+import UiAlert from '@/components/ui/UiAlert.vue'
+import UiButton from '@/components/ui/UiButton.vue'
+import UiCheckbox from '@/components/ui/UiCheckbox.vue'
+import UiDialog from '@/components/ui/UiDialog.vue'
+import UiDropdown from '@/components/ui/UiDropdown.vue'
+import UiIconButton from '@/components/ui/UiIconButton.vue'
+import UiInput from '@/components/ui/UiInput.vue'
+import UiRange from '@/components/ui/UiRange.vue'
+import UiSelect from '@/components/ui/UiSelect.vue'
+import UiSwitch from '@/components/ui/UiSwitch.vue'
+import UiTabs from '@/components/ui/UiTabs.vue'
+import UiTextarea from '@/components/ui/UiTextarea.vue'
 import { useUiStore } from '@/stores/ui'
-import type { TaskStatus } from '@/components'
 import MediaComponentsPreview from './MediaComponentsPreview.vue'
 import WorkspaceComponentsPreview from './WorkspaceComponentsPreview.vue'
 import './preview.css'

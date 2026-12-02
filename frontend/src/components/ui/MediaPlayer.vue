@@ -240,7 +240,7 @@ defineExpose({ handlePreviewKey })
   width: min(100%, 1440px); height: 100%; min-height: 0; margin-inline: auto;
 }
 .canvas-player video { display: block; width: 100%; height: 100%; object-fit: contain; cursor: pointer; }
-.canvas-player:fullscreen { width: 100%; padding: 12px; background: #000; }
+.canvas-player:fullscreen { width: 100%; padding: 12px; background: var(--color-black); }
 .canvas-player audio { display: none; }
 .canvas-player-controls { min-height: 28px; color: var(--color-muted); font-size: var(--font-size-caption); font-variant-numeric: tabular-nums; }
 .canvas-player-actions { display: flex; align-items: center; gap: 6px; }

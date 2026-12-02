@@ -137,7 +137,7 @@ function selectPageSize(size: number) {
   padding: 3px;
   border-radius: var(--radius-control-sm);
   border: 1px solid var(--border-control);
-  background: rgb(255 255 255 / 2.5%);
+  background: var(--surface-ghost);
 }
 
 .ui-pagination-size-btn {
@@ -178,7 +178,7 @@ function selectPageSize(size: number) {
   padding: 0 8px;
   border: 1px solid var(--border-control);
   border-radius: var(--radius-control-sm);
-  background: rgb(255 255 255 / 2.5%);
+  background: var(--surface-ghost);
   color: var(--color-muted);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
@@ -187,13 +187,13 @@ function selectPageSize(size: number) {
 }
 
 .ui-pagination-btn:hover:not(:disabled) {
-  border-color: rgb(240 184 75 / 42%);
+  border-color: var(--gold-border);
   color: var(--color-text);
   background: var(--surface-hover);
 }
 
 .ui-pagination-btn.is-active {
-  border-color: rgb(240 184 75 / 55%);
+  border-color: var(--gold-border-strong);
   background: var(--gold-tint);
   color: var(--color-gold-soft);
   font-weight: 600;

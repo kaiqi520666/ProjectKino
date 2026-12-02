@@ -12,6 +12,7 @@ import {
   type DateRangePresetOption,
   type DateRangeValue,
 } from './date-range'
+import './ui-date-range-picker.css'
 
 const props = withDefaults(
   defineProps<{
@@ -195,29 +196,28 @@ const todayIso = computed(() => formatLocalDate(new Date()))
     </div>
 
     <PopoverRoot v-model:open="open">
-      <PopoverTrigger as-child>
-        <button
-          type="button"
-          class="ui-date-trigger"
-          :class="{ 'is-open': open, 'has-value': hasValue }"
-          aria-label="选择日期范围"
-        >
-          <Calendar :size="15" class="ui-date-trigger-icon" aria-hidden="true" />
-          <span class="ui-date-trigger-text" :class="{ 'is-placeholder': !hasValue }">{{ triggerText }}</span>
-          <span
-            v-if="clearable && hasValue"
-            role="button"
-            tabindex="0"
-            class="ui-date-clear"
-            aria-label="清空日期范围"
-            @click.stop.prevent="clearRange"
-            @keydown.enter.stop.prevent="clearRange"
-            @keydown.space.stop.prevent="clearRange"
+      <div class="ui-date-trigger-wrap">
+        <PopoverTrigger as-child>
+          <button
+            type="button"
+            class="ui-date-trigger"
+            :class="{ 'is-open': open, 'has-value': hasValue, 'has-clear': clearable && hasValue }"
+            aria-label="选择日期范围"
           >
-            <X :size="13" aria-hidden="true" />
-          </span>
+            <Calendar :size="15" class="ui-date-trigger-icon" aria-hidden="true" />
+            <span class="ui-date-trigger-text" :class="{ 'is-placeholder': !hasValue }">{{ triggerText }}</span>
+          </button>
+        </PopoverTrigger>
+        <button
+          v-if="clearable && hasValue"
+          type="button"
+          class="ui-date-clear"
+          aria-label="清空日期范围"
+          @click="clearRange"
+        >
+          <X :size="13" aria-hidden="true" />
         </button>
-      </PopoverTrigger>
+      </div>
 
       <PopoverPortal>
         <PopoverContent
@@ -376,9 +376,15 @@ const todayIso = computed(() => formatLocalDate(new Date()))
 
 .ui-date-preset-btn.is-active {
   background: var(--gold-tint);
-  border-color: rgb(240 184 75 / 40%);
+  border-color: var(--gold-border);
   color: var(--color-gold-soft);
   font-weight: 500;
+}
+
+.ui-date-trigger-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
 }
 
 .ui-date-trigger {
@@ -398,6 +404,10 @@ const todayIso = computed(() => formatLocalDate(new Date()))
   transition: border-color 0.15s, background 0.15s;
 }
 
+.ui-date-trigger.has-clear {
+  padding-right: 32px;
+}
+
 .ui-date-range.is-sm .ui-date-trigger {
   min-width: 196px;
   height: var(--control-height-sm);
@@ -405,14 +415,18 @@ const todayIso = computed(() => formatLocalDate(new Date()))
   border-radius: var(--radius-control-sm);
 }
 
+.ui-date-range.is-sm .ui-date-trigger.has-clear {
+  padding-right: 30px;
+}
+
 .ui-date-trigger:hover {
-  border-color: rgb(255 255 255 / 24%);
+  border-color: var(--border-strong);
 }
 
 .ui-date-trigger.is-open,
 .ui-date-trigger:focus-visible {
   outline: none;
-  border-color: rgb(240 184 75 / 55%);
+  border-color: var(--gold-border-strong);
 }
 
 .ui-date-trigger-icon {
@@ -434,279 +448,30 @@ const todayIso = computed(() => formatLocalDate(new Date()))
 }
 
 .ui-date-trigger-text.is-placeholder {
-  color: #70727d;
+  color: var(--color-text-dim);
 }
 
 .ui-date-clear {
+  position: absolute;
+  right: 7px;
+  top: 50%;
+  transform: translateY(-50%);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 20px;
   height: 20px;
+  padding: 0;
+  border: 0;
   border-radius: 50%;
+  background: transparent;
   color: var(--color-muted);
+  cursor: pointer;
   transition: background 0.14s, color 0.14s;
 }
 
 .ui-date-clear:hover {
-  background: rgb(255 255 255 / 10%);
+  background: var(--surface-active);
   color: var(--color-text);
-}
-</style>
-
-<style>
-.ui-date-popover {
-  z-index: 68;
-  padding: 0;
-  overflow: hidden;
-  border-radius: 10px;
-  background: #15161c;
-  border: 1px solid var(--border-control);
-  box-shadow: 0 18px 48px rgb(0 0 0 / 56%);
-}
-
-body:has(.ui-dialog) .ui-date-popover {
-  z-index: 76;
-}
-
-.ui-date-popover-body {
-  display: flex;
-  align-items: stretch;
-}
-
-.ui-date-sidebar {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 110px;
-  padding: 10px 8px;
-  border-right: 1px solid var(--border-subtle);
-  background: rgb(255 255 255 / 1.8%);
-}
-
-.ui-date-side-btn {
-  display: flex;
-  align-items: center;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--color-muted);
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-  transition: background 0.14s, border-color 0.14s, color 0.14s;
-}
-
-.ui-date-side-btn:hover {
-  background: var(--surface-hover);
-  color: var(--color-text);
-}
-
-.ui-date-side-btn.is-active {
-  background: var(--gold-tint);
-  border-color: rgb(240 184 75 / 38%);
-  color: var(--color-gold-soft);
-  font-weight: 500;
-}
-
-.ui-date-side-divider {
-  height: 1px;
-  margin: 4px 2px;
-  background: var(--border-subtle);
-}
-
-.ui-date-calendar {
-  width: 280px;
-  padding: 12px;
-}
-
-.ui-date-cal-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.ui-date-cal-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--color-text);
-  font-variant-numeric: tabular-nums;
-}
-
-.ui-date-today-jump {
-  padding: 2px 6px;
-  border: 1px solid rgb(240 184 75 / 28%);
-  border-radius: 4px;
-  background: rgb(240 184 75 / 8%);
-  color: var(--color-gold-soft);
-  font-size: 11px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.ui-date-today-jump:hover {
-  background: rgb(240 184 75 / 16%);
-}
-
-.ui-date-nav-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 6px;
-  background: rgb(255 255 255 / 2.5%);
-  color: var(--color-muted);
-  cursor: pointer;
-  transition: background 0.14s, color 0.14s, border-color 0.14s;
-}
-
-.ui-date-nav-btn:hover:not(:disabled) {
-  background: var(--surface-hover);
-  color: var(--color-text);
-  border-color: var(--border-control);
-}
-
-.ui-date-nav-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-
-.ui-date-weekdays {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  margin-bottom: 6px;
-  text-align: center;
-  font-size: 11px;
-  color: var(--color-muted);
-}
-
-.ui-date-grid {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  row-gap: 3px;
-}
-
-.ui-date-day {
-  position: relative;
-  display: grid;
-  place-items: center;
-  height: 32px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--color-text);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  transition: background 0.12s, color 0.12s;
-}
-
-.ui-date-day:hover:not(:disabled):not(.is-edge) {
-  background: var(--surface-hover);
-}
-
-.ui-date-day.is-outside {
-  color: #5d606c;
-}
-
-.ui-date-day.is-today:not(.is-edge) {
-  color: var(--color-gold-soft);
-  font-weight: 600;
-}
-
-.ui-date-day.is-today:not(.is-edge)::after {
-  content: '';
-  position: absolute;
-  bottom: 3px;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--color-gold);
-}
-
-.ui-date-day.is-in-range {
-  border-radius: 0;
-  background: rgb(240 184 75 / 14%);
-  color: var(--color-gold-soft);
-}
-
-.ui-date-day.is-edge {
-  background: var(--color-gold);
-  color: #121214;
-  font-weight: 600;
-}
-
-.ui-date-day.is-range-start {
-  border-radius: 6px 0 0 6px;
-}
-
-.ui-date-day.is-range-end {
-  border-radius: 0 6px 6px 0;
-}
-
-.ui-date-day.is-disabled {
-  opacity: 0.28;
-  cursor: not-allowed;
-}
-
-.ui-date-cal-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 10px;
-  padding-top: 9px;
-  border-top: 1px solid var(--border-subtle);
-  font-size: 11px;
-  color: var(--color-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.ui-date-cal-hint {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ui-date-foot-clear {
-  flex-shrink: 0;
-  border: 0;
-  background: transparent;
-  color: var(--color-gold-soft);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.ui-date-foot-clear:hover {
-  text-decoration: underline;
-}
-
-@media (max-width: 480px) {
-  .ui-date-popover-body {
-    flex-direction: column;
-  }
-
-  .ui-date-sidebar {
-    flex-direction: row;
-    flex-wrap: wrap;
-    width: auto;
-    border-right: 0;
-    border-bottom: 1px solid var(--border-subtle);
-  }
-
-  .ui-date-side-divider {
-    display: none;
-  }
 }
 </style>

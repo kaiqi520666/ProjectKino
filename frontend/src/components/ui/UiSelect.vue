@@ -23,15 +23,15 @@ const id = useId()
 
 <template>
   <div class="ui-field">
-    <label v-if="label" :for="id" class="ui-label">{{ label }}<span v-if="required" class="ui-required" aria-hidden="true">*</span></label>
+    <label v-if="label" :id="`${id}-label`" :for="id" class="ui-label">{{ label }}<span v-if="required" class="ui-required" aria-hidden="true">*</span></label>
     <SelectRoot v-model="model" :disabled="disabled" :required="required">
       <SelectTrigger
         :id="id"
         class="ui-select-trigger"
         :class="size === 'sm' ? 'ui-select-trigger--sm' : undefined"
-        :aria-label="label || placeholder"
+        :aria-labelledby="label ? `${id}-label ${id}-value` : undefined"
       >
-        <SelectValue :placeholder="placeholder || '请选择'" />
+        <span :id="`${id}-value`" class="ui-select-value"><SelectValue :placeholder="placeholder || '请选择'" /></span>
         <ChevronDown :size="size === 'sm' ? 14 : 15" aria-hidden="true" />
       </SelectTrigger>
       <SelectPortal>

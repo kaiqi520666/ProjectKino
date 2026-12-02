@@ -20,7 +20,18 @@ const props = withDefaults(
 )
 
 const spinnerSize = computed(() => (props.size === 'xs' ? 13 : props.size === 'sm' ? 14 : 16))
+const isDisabled = computed(() => Boolean(props.disabled || props.loading))
 const resolvedRel = computed(() => props.rel || (props.target === '_blank' ? 'noopener noreferrer' : undefined))
+const resolvedDownload = computed(() => {
+  if (props.download === false || props.download === undefined) return undefined
+  return props.download === true ? '' : props.download
+})
+
+function onLinkClick(event: MouseEvent) {
+  if (!isDisabled.value) return
+  event.preventDefault()
+  event.stopImmediatePropagation()
+}
 </script>
 
 <template>
@@ -29,7 +40,10 @@ const resolvedRel = computed(() => props.rel || (props.target === '_blank' ? 'no
     :to="to"
     class="ui-button"
     :class="[`ui-button--${variant}`, `ui-button--${size}`]"
-    :aria-disabled="disabled || loading || undefined"
+    :tabindex="isDisabled ? -1 : undefined"
+    :aria-disabled="isDisabled ? 'true' : undefined"
+    :aria-busy="loading ? 'true' : undefined"
+    @click="onLinkClick"
   >
     <LoaderCircle v-if="loading" class="ui-spin" :size="spinnerSize" aria-hidden="true" />
     <slot v-else name="leading" />
@@ -38,13 +52,16 @@ const resolvedRel = computed(() => props.rel || (props.target === '_blank' ? 'no
   </RouterLink>
   <a
     v-else-if="href"
-    :href="href"
-    :download="download"
+    :href="isDisabled ? undefined : href"
+    :download="isDisabled ? undefined : resolvedDownload"
     :target="target"
     :rel="resolvedRel"
     class="ui-button"
     :class="[`ui-button--${variant}`, `ui-button--${size}`]"
-    :aria-disabled="disabled || loading || undefined"
+    :tabindex="isDisabled ? -1 : undefined"
+    :aria-disabled="isDisabled ? 'true' : undefined"
+    :aria-busy="loading ? 'true' : undefined"
+    @click="onLinkClick"
   >
     <LoaderCircle v-if="loading" class="ui-spin" :size="spinnerSize" aria-hidden="true" />
     <slot v-else name="leading" />

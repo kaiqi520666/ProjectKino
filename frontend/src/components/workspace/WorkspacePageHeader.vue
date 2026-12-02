@@ -53,8 +53,8 @@ defineProps<{
   height: 36px;
   flex-shrink: 0;
   border-radius: 9px;
-  border: 1px solid rgb(240 184 75 / 24%);
-  background: linear-gradient(145deg, rgb(240 184 75 / 14%), rgb(240 184 75 / 4%));
+  border: 1px solid var(--gold-border-subtle);
+  background: linear-gradient(145deg, var(--gold-tint-strong), var(--gold-tint-subtle));
   color: var(--color-gold-soft);
 }
 
@@ -76,7 +76,7 @@ defineProps<{
   font-size: 21px;
   font-weight: 600;
   line-height: 1.25;
-  color: #f4f4f6;
+  color: var(--color-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -89,7 +89,7 @@ defineProps<{
   padding: 0 8px;
   border-radius: 99px;
   border: 1px solid var(--border-control);
-  background: rgb(255 255 255 / 4%);
+  background: var(--surface-soft);
   color: var(--color-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;

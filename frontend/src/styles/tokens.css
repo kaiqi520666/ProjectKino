@@ -1,15 +1,23 @@
 @theme static {
   --color-canvas: #090a0d;
+  --color-surface-deep: #0b0c10;
   --color-surface: #101115;
+  --color-surface-raised: #14151a;
   --color-elevated: #191a1f;
   --color-gold: #f0b84b;
+  --color-gold-bright: #f8cc66;
   --color-gold-soft: #ffd98a;
   --color-ink: #18130a;
+  --color-white: #ffffff;
+  --color-black: #000000;
   --color-text: #eeeeef;
+  --color-text-secondary: #c3c4cb;
   --color-muted: #999ba5;
+  --color-text-dim: #70727d;
   --color-success: #80c9a1;
   --color-error: #ef9292;
   --color-info: #8fb9e9;
+  --color-accent-purple: #b8a1e8;
   --font-sans: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
@@ -20,9 +28,32 @@
   --font-size-action: 15px;
   --border-subtle: rgb(255 255 255 / 7.5%);
   --border-control: rgb(255 255 255 / 13%);
+  --border-strong: rgb(255 255 255 / 18%);
+  --surface-ghost: rgb(255 255 255 / 2%);
+  --surface-subtle: rgb(255 255 255 / 3%);
+  --surface-soft: rgb(255 255 255 / 4%);
   --surface-hover: rgb(255 255 255 / 6%);
+  --surface-active: rgb(255 255 255 / 10%);
+  --gold-tint-subtle: rgb(240 184 75 / 6%);
   --gold-tint: rgb(240 184 75 / 10%);
+  --gold-tint-strong: rgb(240 184 75 / 16%);
+  --gold-border-subtle: rgb(240 184 75 / 26%);
+  --gold-border: rgb(240 184 75 / 42%);
+  --gold-border-strong: rgb(240 184 75 / 55%);
+  --success-tint: rgb(128 201 161 / 10%);
+  --success-border: rgb(128 201 161 / 30%);
+  --error-tint: rgb(239 146 146 / 10%);
+  --error-border: rgb(239 146 146 / 35%);
+  --info-tint: rgb(143 185 233 / 11%);
+  --info-border: rgb(143 185 233 / 28%);
+  --purple-tint: rgb(184 161 232 / 11%);
+  --purple-border: rgb(184 161 232 / 30%);
   --focus-ring: rgb(240 184 75 / 28%);
+  --backdrop-overlay: rgb(0 0 0 / 72%);
+  --backdrop-preview: rgb(5 6 8 / 97%);
+  --shadow-sm: 0 4px 16px rgb(0 0 0 / 24%);
+  --shadow-md: 0 12px 36px rgb(0 0 0 / 42%);
+  --shadow-lg: 0 24px 64px rgb(0 0 0 / 54%);
   --radius-control-xs: 6px;
   --radius-control-sm: 8px;
   --radius-control: 10px;
@@ -36,4 +67,11 @@
   --badge-height: 22px;
   --table-head-height: 40px;
   --table-row-height: 48px;
+  --z-header: 30;
+  --z-flyout: 55;
+  --z-dialog: 70;
+  --z-popover: 110;
+  --z-toast: 130;
+  --z-preview: 140;
+  --z-tooltip: 150;
 }

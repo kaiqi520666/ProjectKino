@@ -55,13 +55,13 @@ onMounted(() => {
 
 <style scoped>
 :global(.cs-popover) {
-  z-index: 60;
+  z-index: var(--z-popover);
   width: 280px;
   padding: 12px;
   border-radius: 12px;
   border: 1px solid var(--border-control);
   background: var(--color-surface);
-  box-shadow: 0 18px 42px rgb(0 0 0 / 55%);
+  box-shadow: var(--shadow-lg);
 }
 
 .cs-popover__qr {
@@ -71,7 +71,7 @@ onMounted(() => {
   max-height: 60dvh;
   object-fit: contain;
   border-radius: 8px;
-  background: #fff;
+  background: var(--color-white);
 }
 
 .cs-popover__error {

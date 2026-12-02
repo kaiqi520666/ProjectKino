@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Clapperboard, FolderHeart } from 'lucide-vue-next'
-import {
-  FeatureItem, ImageCard, ProcessSteps, UiDialog, UiImage, UiSelect, UiSkeleton, UiSwitch,
-  imageAspectRatios,
-} from '@/components'
-import type { ImageAspectRatio, ImageFit, ProcessStep } from '@/components'
+import FeatureItem from '@/components/business/FeatureItem.vue'
+import ImageCard from '@/components/business/ImageCard.vue'
+import ProcessSteps from '@/components/business/ProcessSteps.vue'
+import type { ProcessStep } from '@/components/business/process-types'
+import UiDialog from '@/components/ui/UiDialog.vue'
+import UiImage from '@/components/ui/UiImage.vue'
+import UiSelect from '@/components/ui/UiSelect.vue'
+import UiSkeleton from '@/components/ui/UiSkeleton.vue'
+import UiSwitch from '@/components/ui/UiSwitch.vue'
+import { imageAspectRatios, type ImageAspectRatio, type ImageFit } from '@/components/ui/image-types'
 import brandCutout from './assets/brand-cutout.svg'
 
 const brandImage = '/brand/framedrama-logo.svg'

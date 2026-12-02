@@ -11,6 +11,7 @@ export interface DataTableColumn {
   align?: 'left' | 'center' | 'right'
   headerClass?: string
   cellClass?: string
+  stickyRight?: boolean
 }
 
 const props = withDefaults(defineProps<{
@@ -150,7 +151,7 @@ function moveStep(index: number, delta: -1 | 1) {
                 v-for="col in columns"
                 :key="col.key"
                 :style="{ width: col.width, textAlign: col.align || 'left' }"
-                :class="col.headerClass"
+                :class="[col.headerClass, { 'ui-dt-sticky-right': col.stickyRight }]"
               >
                 {{ col.label }}
               </th>
@@ -203,7 +204,7 @@ function moveStep(index: number, delta: -1 | 1) {
                 v-for="col in columns"
                 :key="col.key"
                 :style="{ textAlign: col.align || 'left' }"
-                :class="col.cellClass"
+                :class="[col.cellClass, { 'ui-dt-sticky-right': col.stickyRight }]"
               >
                 <slot :name="`cell-${col.key}`" :row="row" :index="rowIndex" :value="readCell(row, col.key)">
                   {{ readCell(row, col.key) ?? '-' }}
@@ -304,7 +305,7 @@ function moveStep(index: number, delta: -1 | 1) {
   font-weight: 500;
   font-size: 12px;
   color: var(--color-muted);
-  background: rgb(255 255 255 / 2.2%);
+  background: var(--surface-ghost);
   border-bottom: 1px solid var(--border-subtle);
   white-space: nowrap;
 }
@@ -316,12 +317,43 @@ function moveStep(index: number, delta: -1 | 1) {
   vertical-align: middle;
 }
 
+.ui-dt--compact .ui-dt-table th {
+  padding: 0 10px;
+}
+
+.ui-dt--compact .ui-dt-table td {
+  padding: 6px 10px;
+}
+
+.ui-dt--compact .ui-dt-drag-col,
+.ui-dt--compact .ui-dt-drag-cell {
+  width: 66px;
+}
+
+.ui-dt-table th.ui-dt-sticky-right,
+.ui-dt-table td.ui-dt-sticky-right {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  background: var(--color-surface);
+  box-shadow: -1px 0 0 var(--border-subtle);
+}
+
+.ui-dt-table th.ui-dt-sticky-right {
+  z-index: 3;
+  background: color-mix(in srgb, var(--color-white) 2%, var(--color-surface));
+}
+
+.ui-dt-table tbody tr:hover td.ui-dt-sticky-right {
+  background: color-mix(in srgb, var(--color-white) 2%, var(--color-surface));
+}
+
 .ui-dt-table tbody tr:last-child td {
   border-bottom: 0;
 }
 
 .ui-dt-table tbody tr:hover {
-  background: rgb(255 255 255 / 2.2%);
+  background: var(--surface-ghost);
 }
 
 .ui-dt-table tbody tr.is-dragging {
@@ -436,7 +468,7 @@ tr.is-draggable:hover .ui-dt-grip {
   padding: 0 8px;
   border-radius: var(--radius-control-sm);
   border: 1px solid var(--border-control);
-  background: rgb(255 255 255 / 2.5%);
+  background: var(--surface-ghost);
   color: var(--color-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -446,12 +478,12 @@ tr.is-draggable:hover .ui-dt-grip {
 .ui-dt-page-btn:hover:not(:disabled) {
   background: var(--surface-hover);
   color: var(--color-text);
-  border-color: rgb(255 255 255 / 22%);
+  border-color: var(--border-strong);
 }
 
 .ui-dt-page-btn.is-active {
   background: var(--gold-tint);
-  border-color: rgb(240 184 75 / 45%);
+  border-color: var(--gold-border);
   color: var(--color-gold-soft);
   font-weight: 600;
 }

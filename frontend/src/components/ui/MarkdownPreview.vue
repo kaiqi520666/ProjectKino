@@ -52,7 +52,7 @@ watch(
 .md-preview :deep(h3),
 .md-preview :deep(h4) {
   margin: 14px 0 8px;
-  color: #f4f4f6;
+  color: var(--color-text);
   font-weight: 600;
   line-height: 1.35;
 }
@@ -84,8 +84,8 @@ watch(
 .md-preview :deep(blockquote) {
   margin: 10px 0;
   padding: 6px 12px;
-  border-left: 2px solid rgb(240 184 75 / 45%);
-  background: rgb(255 255 255 / 2.5%);
+  border-left: 2px solid var(--gold-border);
+  background: var(--surface-ghost);
   color: var(--color-muted);
   border-radius: 0 6px 6px 0;
 }
@@ -93,7 +93,7 @@ watch(
 .md-preview :deep(code) {
   padding: 1px 5px;
   border-radius: 4px;
-  background: rgb(255 255 255 / 7%);
+  background: var(--surface-hover);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12.5px;
 }
@@ -133,7 +133,7 @@ watch(
 }
 
 .md-preview :deep(th) {
-  background: rgb(255 255 255 / 4%);
+  background: var(--surface-soft);
   color: var(--color-muted);
   font-weight: 500;
 }

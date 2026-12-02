@@ -123,11 +123,11 @@ function handleBackdropClick(event: MouseEvent) {
 </template>
 
 <style scoped>
-.media-preview-overlay { position: fixed; inset: 0; z-index: 140; background: rgb(5 6 8 / 97%); }
+.media-preview-overlay { position: fixed; inset: 0; z-index: var(--z-preview); background: var(--backdrop-preview); }
 .media-preview-dialog {
   position: fixed;
   inset: 0;
-  z-index: 141;
+  z-index: calc(var(--z-preview) + 1);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   padding: max(12px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
@@ -147,11 +147,11 @@ function handleBackdropClick(event: MouseEvent) {
   white-space: nowrap;
 }
 .media-preview-action:is(:hover, :focus-visible):not(:disabled) {
-  border-color: rgb(240 184 75 / 45%);
+  border-color: var(--gold-border);
   color: var(--color-gold-soft);
 }
 .media-preview-library-btn.is-saved {
-  border-color: rgb(240 184 75 / 55%);
+  border-color: var(--gold-border-strong);
   background: rgb(26 22 14 / 92%);
   color: var(--color-gold-soft);
 }
