@@ -19,7 +19,25 @@ export function useClipPromptSync(options: UseClipPromptSyncOptions) {
   const ui = useUiStore()
 
   let promptSaveTimer: ReturnType<typeof setTimeout> | null = null
-  let pendingPromptSave: { clipId: string; prompt: string } | null = null
+  let pendingPromptSave: { projectId: string; clipId: string; prompt: string } | null = null
+
+  async function persistPrompt(
+    payload: { projectId: string; clipId: string; prompt: string },
+    notifyOnError: boolean,
+  ): Promise<void> {
+    try {
+      await updateClipApi(payload.projectId, payload.clipId, { prompt: payload.prompt })
+      studio.clearClipPromptDirty(payload.projectId, payload.clipId, payload.prompt)
+    } catch (error) {
+      if (!pendingPromptSave) {
+        pendingPromptSave = payload
+      }
+      if (notifyOnError) {
+        ui.notify(`分镜提示词保存失败：${apiErrorMessage(error)}`, 'error')
+      }
+      throw error
+    }
+  }
 
   async function flushPromptSave() {
     if (promptSaveTimer) {
@@ -29,24 +47,26 @@ export function useClipPromptSync(options: UseClipPromptSyncOptions) {
     if (pendingPromptSave && options.project.value.persisted) {
       const payload = pendingPromptSave
       pendingPromptSave = null
-      await updateClipApi(options.project.value.id, payload.clipId, { prompt: payload.prompt })
+      await persistPrompt(payload, false)
     }
   }
 
   function updatePrompt(value: string) {
     const activeClip = options.clip.value
     if (!activeClip || options.currentClipLocked.value) return
-    studio.saveClipPrompt(options.project.value.id, options.episodeNumber.value, activeClip.id, value)
+    const projectId = options.project.value.id
+    studio.saveClipPrompt(projectId, options.episodeNumber.value, activeClip.id, value)
     const backendClipId = activeClip.backendId
     if (options.project.value.persisted && backendClipId) {
-      pendingPromptSave = { clipId: backendClipId, prompt: value }
+      studio.markClipPromptDirty(projectId, backendClipId, value)
+      pendingPromptSave = { projectId, clipId: backendClipId, prompt: value }
       if (promptSaveTimer) clearTimeout(promptSaveTimer)
       promptSaveTimer = setTimeout(() => {
         promptSaveTimer = null
         if (!pendingPromptSave) return
         const payload = pendingPromptSave
         pendingPromptSave = null
-        void updateClipApi(options.project.value.id, payload.clipId, { prompt: payload.prompt }).catch(() => {})
+        void persistPrompt(payload, true).catch(() => {})
       }, 500)
     }
   }
@@ -85,13 +105,17 @@ export function useClipPromptSync(options: UseClipPromptSyncOptions) {
     () => options.clip.value?.backendId,
     (nextId, prevId) => {
       if (prevId && nextId !== prevId) {
-        void flushPromptSave().catch(() => {})
+        void flushPromptSave().catch((error) => {
+          ui.notify(`分镜提示词保存失败：${apiErrorMessage(error)}`, 'error')
+        })
       }
     },
   )
 
   onBeforeUnmount(() => {
-    void flushPromptSave().catch(() => {})
+    void flushPromptSave().catch((error) => {
+      ui.notify(`分镜提示词保存失败：${apiErrorMessage(error)}`, 'error')
+    })
   })
 
   return {

@@ -325,6 +325,7 @@ export interface PersistedAssetOut {
   parentAssetId?: string | null
   variantLabel?: string
   imageUrl?: string | null
+  imageKey?: string | null
   imageModelId?: string | null
   imageTier?: string | null
   imageStatus: string

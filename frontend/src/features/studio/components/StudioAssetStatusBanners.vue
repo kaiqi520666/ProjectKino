@@ -185,9 +185,9 @@ defineEmits<{
   position: relative;
   overflow: hidden;
   margin-bottom: 12px;
-  border: 1px solid rgb(240 184 75 / 26%);
+  border: 1px solid var(--gold-border-subtle);
   border-radius: 8px;
-  background: linear-gradient(90deg, rgb(240 184 75 / 9%), rgb(255 255 255 / 2.5%) 55%, rgb(255 255 255 / 2%));
+  background: linear-gradient(90deg, var(--gold-tint), var(--surface-ghost) 55%, var(--surface-ghost));
 }
 .assets-extract-bar-main {
   display: flex;
@@ -205,7 +205,7 @@ defineEmits<{
 .assets-extract-bar-right { display: flex; flex-shrink: 0; align-items: center; gap: 10px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .assets-extract-pct { color: var(--color-text); font-weight: 600; }
 .assets-extract-timer { display: inline-flex; align-items: center; gap: 4px; color: var(--color-muted); }
-.assets-extract-track { height: 2px; background: rgb(255 255 255 / 7%); }
+.assets-extract-track { height: 2px; background: var(--surface-hover); }
 .assets-extract-fill { height: 100%; background: linear-gradient(90deg, var(--color-gold), #ffe09a); transition: width .35s ease; }
 .assets-extract-error {
   display: flex;
@@ -233,7 +233,7 @@ defineEmits<{
   gap: 8px;
   margin-bottom: 12px;
   padding: 8px 12px;
-  border: 1px solid rgb(240 184 75 / 35%);
+  border: 1px solid var(--gold-border);
   border-radius: 8px;
   background: var(--gold-tint);
 }
@@ -246,7 +246,7 @@ defineEmits<{
   gap: 8px;
   margin-bottom: 12px;
   padding: 10px 12px;
-  border: 1px solid rgb(240 184 75 / 30%);
+  border: 1px solid var(--gold-border-subtle);
   border-radius: 8px;
   background: var(--color-surface);
 }
@@ -283,7 +283,7 @@ defineEmits<{
   height: 4px;
   overflow: hidden;
   border-radius: 999px;
-  background: rgb(255 255 255 / 8%);
+  background: var(--surface-active);
 }
 .studio-batch-fill {
   height: 100%;

@@ -295,7 +295,7 @@ const nextTooltip = computed(() => {
   padding: 2px;
   border: 1px solid var(--border-control);
   border-radius: 7px;
-  background: rgb(255 255 255 / 2.5%);
+  background: var(--surface-ghost);
 }
 
 .episode-nav-step {
@@ -373,7 +373,7 @@ const nextTooltip = computed(() => {
 }
 
 :global(.episode-switcher-menu) {
-  z-index: 120;
+  z-index: calc(var(--z-popover) + 10);
   min-width: 240px;
   max-width: 340px;
   max-height: 320px;
@@ -382,7 +382,7 @@ const nextTooltip = computed(() => {
   border: 1px solid var(--border-control);
   border-radius: 8px;
   background: var(--color-elevated);
-  box-shadow: 0 10px 28px rgb(0 0 0 / 46%);
+  box-shadow: var(--shadow-md);
 }
 
 :global(.episode-switcher-option) {
@@ -403,7 +403,7 @@ const nextTooltip = computed(() => {
 }
 
 :global(.episode-switcher-option.is-current) {
-  background: rgb(240 184 75 / 12%);
+  background: var(--gold-tint);
   color: var(--color-gold-soft);
   font-weight: 600;
 }

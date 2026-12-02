@@ -101,8 +101,8 @@ function cardStatus(number: number) {
 <style scoped>
 .studio-storyboard { padding-top: 20px; }
 .storyboard-card { display: flex; flex-direction: column; height: 100%; min-height: 126px; padding: 14px 16px; border: 1px solid var(--border-subtle); border-radius: var(--radius-panel); background: var(--color-surface); overflow-wrap: anywhere; transition: border-color .15s, background-color .15s; }
-.storyboard-card:hover { border-color: rgb(240 184 75 / 45%); background: var(--surface-hover); }
-.storyboard-card.is-running { border-color: rgb(240 184 75 / 35%); }
+.storyboard-card:hover { border-color: var(--gold-border); background: var(--surface-hover); }
+.storyboard-card.is-running { border-color: var(--gold-border); }
 .storyboard-card.is-failed { border-color: rgb(239 68 68 / 32%); }
 .storyboard-card:focus-visible { outline: 2px solid var(--color-gold); outline-offset: 2px; }
 .storyboard-card-heading { display: grid; grid-template-columns: 30px minmax(0, 1fr) 16px; align-items: center; gap: 10px; margin-bottom: 6px; }
@@ -113,9 +113,9 @@ function cardStatus(number: number) {
 .storyboard-card-preview { display: -webkit-box; overflow: hidden; margin: 0 0 12px; color: var(--color-muted); font-size: 14px; line-height: 1.65; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .storyboard-card-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border-subtle); font-size: 12px; }
 .storyboard-status { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-weight: 500; line-height: 1.5; flex-shrink: 0; }
-.storyboard-status.is-pending { background: rgb(255 255 255 / 4%); color: var(--color-muted); }
+.storyboard-status.is-pending { background: var(--surface-soft); color: var(--color-muted); }
 .storyboard-status.is-ready { background: var(--gold-tint); color: var(--color-gold-soft); }
-.storyboard-status.is-running { background: var(--gold-tint); color: var(--color-gold-soft); border: 1px solid rgb(240 184 75 / 30%); }
+.storyboard-status.is-running { background: var(--gold-tint); color: var(--color-gold-soft); border: 1px solid var(--gold-border-subtle); }
 .storyboard-status.is-failed { background: rgb(239 68 68 / 14%); color: #f87171; border: 1px solid rgb(239 68 68 / 32%); }
 .storyboard-status.is-done { background: rgb(74 222 128 / 12%); color: var(--color-success); }
 .storyboard-card-duration { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-muted); }

@@ -57,6 +57,9 @@ test('applyTerminalJobStatus ignores non-terminal statuses and falls back to def
   assert.deepEqual(state.failedById, {})
 
   assert.equal(applyTerminalJobStatus(state, 'job-1', 'review', '', '视频生成失败'), true)
+  assert.deepEqual(state.failedById, { 'clip-1': '任务等待后台核对（积分冻结中）' })
+
+  assert.equal(applyTerminalJobStatus(state, 'job-1', 'failed', '', '视频生成失败'), true)
   assert.deepEqual(state.failedById, { 'clip-1': '视频生成失败' })
 })
 

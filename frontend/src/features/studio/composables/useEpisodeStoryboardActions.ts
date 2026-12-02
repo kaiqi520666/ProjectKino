@@ -2,6 +2,7 @@ import { computed, nextTick, ref, watch, type ComputedRef, type Ref } from 'vue'
 import type { MediaHistoryItem } from '@/components/business/MediaHistoryDialog.vue'
 import { useUiStore } from '@/stores/ui'
 import { apiErrorMessage } from '@/lib/api-error'
+import { createActionIdempotencyTracker } from '@/lib/http'
 import {
   createClipApi,
   deleteClipApi,
@@ -49,6 +50,7 @@ export function useEpisodeStoryboardActions(options: UseEpisodeStoryboardActions
   const studio = useStudioStore()
   const storyboardJobs = useStoryboardJobStore()
   const ui = useUiStore()
+  const idemTracker = createActionIdempotencyTracker()
 
   const deleteOpen = ref(false)
   const clipToDelete = ref<number>()
@@ -220,6 +222,8 @@ export function useEpisodeStoryboardActions(options: UseEpisodeStoryboardActions
 
     const episodeNumber = options.episodeNumber.value
     const cleanFeedback = feedback.trim()
+    const sbScope = `sb:${options.project.value.id}:${episodeNumber}`
+    const idempotencyKey = idemTracker.acquire(sbScope)
     options.submittingAction.value = true
     try {
       await options.flushPromptSave()
@@ -227,7 +231,9 @@ export function useEpisodeStoryboardActions(options: UseEpisodeStoryboardActions
         options.project.value.id,
         episodeNumber,
         cleanFeedback ? { feedback: cleanFeedback } : undefined,
+        idempotencyKey,
       )
+      idemTracker.release(sbScope)
       storyboardJobs.trackStoryboardJob(options.project.value.id, accepted.job, {
         episodeNumber,
         onCompleted: () => {
@@ -238,6 +244,7 @@ export function useEpisodeStoryboardActions(options: UseEpisodeStoryboardActions
       })
       ui.notify(`第 ${episodeNumber} 集分镜已在后台开始拆解，首批片段落库后将实时呈现`, 'info')
     } catch (error) {
+      idemTracker.releaseOnError(sbScope, error)
       ui.notify(apiErrorMessage(error), 'error')
     } finally {
       options.submittingAction.value = false
@@ -356,15 +363,19 @@ export function useEpisodeStoryboardActions(options: UseEpisodeStoryboardActions
   async function composeEpisode() {
     if (!options.project.value.persisted || !options.canCompose.value || options.submittingAction.value) return
     const epNum = options.episodeNumber.value
+    const cmpScope = `compose:${options.project.value.id}:${epNum}`
+    const idempotencyKey = idemTracker.acquire(cmpScope)
     options.submittingAction.value = true
     try {
       await options.flushPromptSave()
-      const accepted = await startComposeEpisode(options.project.value.id, epNum)
+      const accepted = await startComposeEpisode(options.project.value.id, epNum, idempotencyKey)
+      idemTracker.release(cmpScope)
       storyboardJobs.trackStoryboardJob(options.project.value.id, accepted.job, {
         episodeNumber: epNum,
       })
       ui.notify(`第 ${epNum} 集视频已在后台开始合成（免费 0 积分），完成后自动更新成片入口`, 'info')
     } catch (error) {
+      idemTracker.releaseOnError(cmpScope, error)
       ui.notify(apiErrorMessage(error), 'error')
     } finally {
       options.submittingAction.value = false

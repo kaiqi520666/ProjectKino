@@ -306,7 +306,7 @@ button.episode-asset-thumb {
   top: 4px;
   left: 4px;
   padding: 0 5px;
-  border: 1px solid rgb(240 184 75 / 26%);
+  border: 1px solid var(--gold-border-subtle);
   border-radius: 4px;
   background: rgb(9 10 13 / 78%);
   color: var(--color-gold-soft);
@@ -324,7 +324,7 @@ button.episode-asset-thumb {
   place-items: center;
   width: 18px;
   height: 18px;
-  border: 1px solid rgb(255 255 255 / 16%);
+  border: 1px solid var(--border-strong);
   border-radius: 50%;
   background: rgb(9 10 13 / 82%);
   color: var(--color-text);
@@ -416,14 +416,14 @@ button.episode-asset-thumb {
 }
 
 :global(.episode-variant-menu) {
-  z-index: 120;
+  z-index: calc(var(--z-popover) + 10);
   min-width: 168px;
   max-width: 240px;
   padding: 4px;
   border: 1px solid var(--border-control);
   border-radius: 8px;
   background: var(--color-elevated);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
+  box-shadow: var(--shadow-md);
 }
 
 :global(.episode-variant-option) {

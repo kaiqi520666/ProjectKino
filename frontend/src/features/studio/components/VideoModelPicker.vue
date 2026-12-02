@@ -11,6 +11,7 @@ import {
   DialogTrigger,
 } from 'reka-ui'
 import type { ModelCatalogItemOut } from '../api-types'
+import './video-model-picker.css'
 
 const props = withDefaults(
   defineProps<{
@@ -22,10 +23,12 @@ const props = withDefaults(
     promptLength?: number
     disabled?: boolean
     placeholder?: string
+    block?: boolean
   }>(),
   {
     disabled: false,
     placeholder: '选择视频模型',
+    block: false,
   },
 )
 
@@ -180,7 +183,13 @@ function selectModel(m: ModelCatalogItemOut) {
 <template>
   <DialogRoot v-model:open="open">
     <DialogTrigger as-child :disabled="disabled">
-      <button type="button" class="vmp-trigger" :disabled="disabled" :aria-label="placeholder">
+      <button
+        type="button"
+        class="vmp-trigger"
+        :class="{ 'is-block': block }"
+        :disabled="disabled"
+        :aria-label="placeholder"
+      >
         <Film :size="15" class="vmp-trigger-icon" aria-hidden="true" />
         <span class="vmp-trigger-name">{{ selectedModel?.displayName || placeholder }}</span>
         <ChevronDown :size="14" class="vmp-trigger-chevron" aria-hidden="true" />
@@ -353,7 +362,7 @@ function selectModel(m: ModelCatalogItemOut) {
   padding: 0 12px;
   border-radius: var(--radius-control);
   border: 1px solid var(--border-control);
-  background: rgb(255 255 255 / 3.5%);
+  background: var(--surface-subtle);
   color: var(--color-text);
   font-size: 13px;
   transition: border-color 0.15s, background 0.15s;
@@ -361,8 +370,8 @@ function selectModel(m: ModelCatalogItemOut) {
 
 .vmp-trigger:hover:not(:disabled),
 .vmp-trigger[data-state="open"] {
-  border-color: rgb(240 184 75 / 55%);
-  background: rgb(240 184 75 / 7%);
+  border-color: var(--gold-border-strong);
+  background: var(--gold-tint-subtle);
 }
 
 .vmp-trigger:disabled {
@@ -385,448 +394,24 @@ function selectModel(m: ModelCatalogItemOut) {
   color: var(--color-muted);
   flex-shrink: 0;
 }
-</style>
 
-<style>
-.vmp-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 110;
-  background: rgb(5 6 9 / 76%);
-  backdrop-filter: blur(8px);
-  animation: ui-fade-in 0.15s ease-out;
-}
-
-.vmp-modal {
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  z-index: 111;
-  transform: translate(-50%, -50%);
+.vmp-trigger.is-block {
   display: flex;
-  flex-direction: column;
-  width: min(980px, calc(100vw - 32px));
-  max-height: min(760px, calc(100dvh - 48px));
-  border-radius: 16px;
-  border: 1px solid rgb(255 255 255 / 14%);
-  background: #121318;
-  box-shadow: 0 28px 90px rgb(0 0 0 / 68%);
-  overflow: hidden;
-  animation: ui-fade-in 0.15s ease-out;
-}
-
-.vmp-modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding: 18px 24px;
-  border-bottom: 1px solid var(--border-subtle);
-  background: linear-gradient(180deg, rgb(255 255 255 / 3%), transparent);
-}
-
-.vmp-modal-title-group {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-}
-
-.vmp-modal-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 11px;
-  border: 1px solid rgb(240 184 75 / 30%);
-  background: linear-gradient(145deg, rgb(240 184 75 / 16%), rgb(240 184 75 / 5%));
-  color: var(--color-gold-soft);
-  flex-shrink: 0;
-}
-
-.vmp-modal-title {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-  color: #f4f4f6;
-  line-height: 1.25;
-}
-
-.vmp-modal-sub {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 3px;
-  font-size: 12px;
-  color: var(--color-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.vmp-modal-header-right {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.vmp-search {
-  position: relative;
-  width: 230px;
-}
-
-.vmp-search-icon {
-  position: absolute;
-  left: 11px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: #747683;
-  pointer-events: none;
-}
-
-.vmp-search-input {
   width: 100%;
-  height: var(--control-height-sm);
-  padding: 0 12px 0 33px;
-  border-radius: var(--radius-control-sm);
-  border: 1px solid var(--border-control);
-  background: rgb(255 255 255 / 3%);
-  color: var(--color-text);
-  font-size: 13px;
-  transition: border-color 0.14s, box-shadow 0.14s;
-}
-
-.vmp-search-input::placeholder {
-  color: #6f727d;
-}
-
-.vmp-search-input:focus {
-  outline: none;
-  border-color: rgb(240 184 75 / 60%);
-  box-shadow: 0 0 0 3px var(--focus-ring);
-}
-
-.vmp-filter-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding: 12px 24px;
-  border-bottom: 1px solid var(--border-subtle);
-  background: #0f1014;
-}
-
-.vmp-tabs {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.vmp-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 34px;
-  padding: 0 14px;
-  border-radius: 9px;
-  border: 1px solid var(--border-subtle);
-  background: rgb(255 255 255 / 2.5%);
-  color: #a4a6b2;
-  font-size: 13px;
-  font-weight: 500;
-  transition: background 0.14s, border-color 0.14s, color 0.14s;
-}
-
-.vmp-tab:hover {
-  background: var(--surface-hover);
-  border-color: var(--border-control);
-  color: var(--color-text);
-}
-
-.vmp-tab.is-active {
-  background: var(--gold-tint);
-  border-color: rgb(240 184 75 / 45%);
-  color: var(--color-gold-soft);
-}
-
-.vmp-tab-count {
-  min-width: 20px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 99px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: rgb(255 255 255 / 7%);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: inherit;
-}
-
-.vmp-billing-switch {
-  display: inline-flex;
-  padding: 3px;
-  border-radius: 9px;
-  border: 1px solid var(--border-subtle);
-  background: rgb(255 255 255 / 2.5%);
-}
-
-.vmp-billing-btn {
-  height: 28px;
+  height: var(--control-height-md);
+  min-height: var(--control-height-md);
   padding: 0 12px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--color-muted);
-  font-size: 12px;
-  font-weight: 500;
-  transition: background 0.14s, color 0.14s;
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
 }
 
-.vmp-billing-btn:hover {
-  color: var(--color-text);
-}
-
-.vmp-billing-btn.is-active {
-  background: #28261f;
-  color: var(--color-gold-soft);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 28%);
-}
-
-.vmp-body {
+.vmp-trigger.is-block .vmp-trigger-name {
   flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 18px 24px 24px;
-}
-
-.vmp-empty {
-  padding: 56px 20px;
-  text-align: center;
-  color: var(--color-muted);
-  font-size: 14px;
-}
-
-.vmp-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.vmp-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 100%;
-  padding: 16px 18px;
-  border-radius: 12px;
-  border: 1px solid var(--border-subtle);
-  background: linear-gradient(180deg, rgb(255 255 255 / 3%), rgb(255 255 255 / 1.5%));
-  color: var(--color-text);
-  text-align: left;
-  transition: border-color 0.15s, background 0.15s, transform 0.15s, box-shadow 0.15s;
-}
-
-.vmp-card:hover:not(:disabled) {
-  border-color: rgb(240 184 75 / 42%);
-  background: linear-gradient(180deg, rgb(240 184 75 / 6%), rgb(255 255 255 / 2.5%));
-  transform: translateY(-1px);
-  box-shadow: 0 10px 26px rgb(0 0 0 / 28%);
-}
-
-.vmp-card.is-selected {
-  border-color: rgb(240 184 75 / 72%);
-  background: linear-gradient(180deg, rgb(240 184 75 / 13%), rgb(240 184 75 / 4%));
-  box-shadow: 0 0 0 1px rgb(240 184 75 / 24%), 0 12px 30px rgb(0 0 0 / 32%);
-}
-
-.vmp-card.is-disabled {
-  opacity: 0.44;
-  cursor: not-allowed;
-}
-
-.vmp-card-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 14px;
-}
-
-.vmp-card-identity {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
   min-width: 0;
+  text-align: left;
 }
 
-.vmp-card-name {
-  font-size: 15px;
-  font-weight: 600;
-  color: #f4f4f6;
-  line-height: 1.3;
-}
-
-.vmp-card-badges {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.vmp-cat-tag {
-  padding: 2px 7px;
-  border-radius: 5px;
-  background: rgb(143 185 233 / 11%);
-  border: 1px solid rgb(143 185 233 / 24%);
-  color: var(--color-info);
-  font-size: 11px;
-}
-
-.vmp-default-tag {
-  padding: 2px 7px;
-  border-radius: 5px;
-  background: var(--gold-tint);
-  border: 1px solid rgb(240 184 75 / 32%);
-  color: var(--color-gold-soft);
-  font-size: 11px;
-}
-
-.vmp-selected-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 2px 7px;
-  border-radius: 5px;
-  background: rgb(128 201 161 / 14%);
-  border: 1px solid rgb(128 201 161 / 36%);
-  color: var(--color-success);
-  font-size: 11px;
-  font-weight: 500;
-}
-
-.vmp-card-pricing {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 5px;
-  flex-shrink: 0;
-}
-
-.vmp-price-main {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 3px;
-}
-
-.vmp-price-num {
-  font-size: 19px;
-  font-weight: 700;
-  line-height: 1.1;
-  color: var(--color-gold-soft);
-  font-variant-numeric: tabular-nums;
-}
-
-.vmp-price-unit {
-  font-size: 11px;
-  color: var(--color-muted);
-}
-
-.vmp-price-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.vmp-unit-pill {
-  padding: 1px 6px;
-  border-radius: 4px;
-  font-size: 10px;
-  font-weight: 500;
-}
-
-.vmp-unit-pill.is-call {
-  background: var(--gold-tint);
-  color: var(--color-gold-soft);
-  border: 1px solid rgb(240 184 75 / 28%);
-}
-
-.vmp-unit-pill.is-second {
-  background: rgb(143 185 233 / 12%);
-  color: var(--color-info);
-  border: 1px solid rgb(143 185 233 / 28%);
-}
-
-.vmp-est-cost {
-  font-size: 11px;
-  color: #a9abb6;
-  font-variant-numeric: tabular-nums;
-}
-
-.vmp-card-desc {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.55;
-  color: #afb1bc;
-}
-
-.vmp-card-specs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: auto;
-  padding-top: 2px;
-}
-
-.vmp-spec-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--border-subtle);
-  background: rgb(255 255 255 / 3%);
-  color: #9b9da8;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
-.vmp-card-warn {
-  padding: 5px 9px;
-  border-radius: 6px;
-  background: rgb(239 146 146 / 10%);
-  border: 1px solid rgb(239 146 146 / 28%);
-  color: var(--color-error);
-  font-size: 11px;
-}
-
-.vmp-card-hint {
-  padding: 4px 8px;
-  border-radius: 6px;
-  background: rgb(240 184 75 / 8%);
-  border: 1px solid rgb(240 184 75 / 22%);
-  color: var(--color-gold-soft);
-  font-size: 11px;
-}
-
-@media (max-width: 780px) {
-  .vmp-modal {
-    width: calc(100vw - 20px);
-    max-height: calc(100dvh - 24px);
-  }
-
-  .vmp-modal-header,
-  .vmp-filter-bar,
-  .vmp-body {
-    padding-inline: 16px;
-  }
-
-  .vmp-search {
-    width: 170px;
-  }
-
-  .vmp-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.vmp-trigger.is-block .vmp-trigger-chevron {
+  margin-left: auto;
 }
 </style>

@@ -175,7 +175,6 @@ async function submit() {
   <UiDialog
     v-model:open="open"
     title="项目默认配置"
-    description="调整本项目的画面风格、默认比例与生图/生视频模型。"
     size="wide"
   >
     <form :id="formId" class="proj-settings-form" @submit.prevent="submit">
@@ -188,7 +187,7 @@ async function submit() {
 
       <div class="proj-settings-row">
         <fieldset class="proj-settings-choice">
-          <legend class="ui-label">画面比例</legend>
+          <legend class="ui-label">视频比例</legend>
           <div class="proj-settings-segments proj-settings-ratios">
             <label v-for="item in videoRatios" :key="item">
               <input v-model="ratio" type="radio" :name="`${id}-ratio`" :value="item" />
@@ -203,13 +202,13 @@ async function submit() {
             <span class="proj-settings-switch-icon" aria-hidden="true">
               <Music :size="15" :stroke-width="1.8" />
             </span>
-            <UiSwitch v-model="backgroundMusic" label="生成背景音乐" />
+            <UiSwitch v-model="backgroundMusic" class="proj-settings-switch-control" label="生成背景音乐" />
           </div>
         </div>
       </div>
 
       <fieldset class="proj-settings-card">
-        <legend class="proj-settings-card-title">默认模型与单段上限</legend>
+        <legend class="proj-settings-card-title">默认模型</legend>
         <div class="proj-settings-card-body">
           <fieldset class="proj-settings-choice">
             <legend class="ui-label">单片段最长时长</legend>
@@ -222,21 +221,21 @@ async function submit() {
                   :value="duration"
                 />
                 <span>
-                  <strong>{{ duration }} 秒</strong>
-                  <small>{{ duration === 30 ? '长片段 · 更少剪辑切点' : '常规节奏 · 灵活分镜' }}</small>
+                  <strong class="proj-settings-duration-main">{{ duration }} 秒</strong>
                 </span>
               </label>
             </div>
           </fieldset>
 
           <div class="ui-field">
-            <span class="ui-label">默认视频模型（按 {{ maxSegmentDuration }} 秒档自动适配）</span>
+            <span class="ui-label">默认视频模型（按 {{ maxSegmentDuration }} 秒档自动匹配）</span>
             <VideoModelPicker
               v-model="selectedVideoModelId"
               :models="videoModels"
               :project-ratio="ratio"
               :min-max-duration="maxSegmentDuration === 30 ? 30 : undefined"
               placeholder="加载视频模型…"
+              block
             />
           </div>
 
@@ -248,13 +247,14 @@ async function submit() {
                 :models="imageModels"
                 :tier="selectedImageTier"
                 placeholder="加载图片模型…"
+                block
               />
             </div>
 
             <fieldset class="proj-settings-choice">
               <legend class="ui-label">默认图片清晰度</legend>
               <div
-                class="proj-settings-segments"
+                class="proj-settings-segments proj-settings-tiers"
                 :style="{ gridTemplateColumns: `repeat(${Math.max(1, imageTierChoices.length)}, minmax(0, 1fr))` }"
               >
                 <label v-for="opt in imageTierChoices" :key="opt.value">
@@ -292,13 +292,13 @@ async function submit() {
 <style scoped>
 .proj-settings-form {
   display: grid;
-  gap: 16px;
+  gap: 18px;
 }
 
 .proj-settings-row {
   display: grid;
   grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
-  gap: 14px;
+  gap: 12px;
   align-items: end;
 }
 
@@ -310,12 +310,17 @@ async function submit() {
 }
 
 .proj-settings-choice > legend {
-  margin-bottom: 6px;
+  margin-bottom: 8px;
+  padding: 0;
 }
 
 .proj-settings-segments {
   display: grid;
-  gap: 6px;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
 }
 
 .proj-settings-ratios {
@@ -335,101 +340,132 @@ async function submit() {
 
 .proj-settings-segments input {
   position: absolute;
+  width: 1px;
+  height: 1px;
   opacity: 0;
   pointer-events: none;
 }
 
 .proj-settings-segments span {
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  min-height: var(--control-height-md);
-  padding: 6px 8px;
-  border: 1px solid var(--border-control);
-  border-radius: var(--radius-control);
-  background: var(--color-canvas);
+  gap: 7px;
+  min-height: calc(var(--control-height-md) - 8px);
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
   color: var(--color-muted);
-  font-size: 12px;
+  font-size: 13px;
+  line-height: 1.25;
   text-align: center;
   transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
 }
 
-.proj-settings-segments span strong {
-  font-size: 13px;
-  font-weight: 600;
+.proj-settings-segments label:hover span {
   color: var(--color-text);
+  background: var(--surface-hover);
 }
 
-.proj-settings-segments span small {
-  font-size: 11px;
-  color: var(--color-muted);
+.proj-settings-duration-main {
+  font-weight: 500;
 }
 
 .proj-settings-segments input:checked + span {
-  border-color: var(--color-gold);
+  border-color: var(--gold-border-subtle);
   background: var(--gold-tint);
-  color: var(--color-gold-soft);
-}
-
-.proj-settings-segments input:checked + span strong {
   color: var(--color-gold-soft);
 }
 
 .proj-settings-segments input:focus-visible + span {
   outline: 2px solid var(--color-gold);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .proj-settings-switch {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-height: var(--control-height-md);
   padding: 0 12px;
   border: 1px solid var(--border-control);
   border-radius: var(--radius-control);
-  background: var(--color-canvas);
+  background: var(--surface-subtle);
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.proj-settings-switch:hover {
+  border-color: var(--border-strong);
 }
 
 .proj-settings-switch.is-active {
-  border-color: rgb(240 184 75 / 35%);
+  border-color: var(--gold-border);
+  background: var(--gold-tint-subtle);
 }
 
 .proj-settings-switch-icon {
   display: grid;
   place-items: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  background: var(--surface-hover);
   color: var(--color-muted);
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
 .proj-settings-switch.is-active .proj-settings-switch-icon {
+  background: var(--gold-tint);
   color: var(--color-gold-soft);
 }
 
-.proj-settings-card {
-  margin: 0;
-  padding: 12px 14px 14px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 8px;
-  background: rgb(255 255 255 / 2%);
+.proj-settings-switch-control {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
 }
 
-.proj-settings-card-title {
-  padding: 0 6px;
-  color: var(--color-muted);
-  font-size: 12px;
+.proj-settings-switch-control :deep(label) {
+  flex: 1;
+  color: #c9cad3;
+  font-size: 13px;
   font-weight: 500;
 }
 
+.proj-settings-switch.is-active .proj-settings-switch-control :deep(label) {
+  color: var(--color-text);
+}
+
+.proj-settings-card {
+  min-width: 0;
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--surface-ghost);
+}
+
+.proj-settings-card-title {
+  float: left;
+  width: 100%;
+  margin: 0 0 14px;
+  padding: 0;
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
 .proj-settings-card-body {
+  clear: left;
   display: grid;
-  gap: 12px;
+  gap: 14px;
 }
 
 .proj-settings-image-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   gap: 12px;
   align-items: end;
 }

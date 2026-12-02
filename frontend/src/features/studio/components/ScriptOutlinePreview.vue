@@ -151,13 +151,13 @@ const outlineProps = computed(() => {
   padding: 5px 11px;
   border: 1px solid var(--border-subtle);
   border-radius: 999px;
-  background: rgb(255 255 255 / 3%);
+  background: var(--surface-subtle);
   color: var(--color-muted);
   font-size: 12px;
 }
 .script-outline-badge.is-writing {
-  border-color: rgb(240 184 75 / 32%);
-  background: rgb(240 184 75 / 10%);
+  border-color: var(--gold-border);
+  background: var(--gold-tint);
   color: var(--color-gold-soft);
 }
 .script-live-spinner { flex-shrink: 0; color: var(--color-gold-soft); animation: script-spin 1.1s linear infinite; }
@@ -167,7 +167,7 @@ const outlineProps = computed(() => {
   padding: 14px 16px;
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
-  background: rgb(255 255 255 / 2%);
+  background: var(--surface-ghost);
 }
 .script-outline-section h3, .script-outline-card h3 { margin: 0; color: var(--color-gold-soft); font-size: 12px; font-weight: 600; letter-spacing: .02em; }
 .script-outline-section p, .script-outline-card p { margin: 0; color: var(--color-text); font-size: 14px; line-height: 1.75; overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -179,7 +179,7 @@ const outlineProps = computed(() => {
   padding: 12px 14px;
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
-  background: rgb(255 255 255 / 1.8%);
+  background: var(--surface-ghost);
 }
 .script-outline-tags { display: grid; gap: 12px; padding-top: 4px; }
 .script-outline-tag-group { display: grid; gap: 6px; }
@@ -192,7 +192,7 @@ const outlineProps = computed(() => {
   padding: 4px 10px;
   border: 1px solid var(--border-subtle);
   border-radius: 999px;
-  background: rgb(255 255 255 / 2.5%);
+  background: var(--surface-ghost);
   color: var(--color-text);
   font-size: 12px;
 }

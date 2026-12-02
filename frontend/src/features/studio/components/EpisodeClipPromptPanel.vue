@@ -265,7 +265,7 @@ const emit = defineEmits<{
   height: var(--control-height-sm);
   border-radius: var(--radius-control-sm);
   overflow: hidden;
-  border: 1px solid rgb(240 184 75 / 55%);
+  border: 1px solid var(--gold-border-strong);
   box-shadow: 0 2px 10px rgb(240 184 75 / 12%);
 }
 
@@ -279,7 +279,7 @@ const emit = defineEmits<{
   align-items: baseline;
   gap: 4px;
   padding: 0 12px;
-  background: #13151c;
+  background: var(--color-surface-raised);
   color: var(--color-gold-soft);
   user-select: none;
 }
@@ -294,7 +294,7 @@ const emit = defineEmits<{
   align-self: center;
   font-size: 16px;
   font-weight: 700;
-  color: #f8cc66;
+  color: var(--color-gold-bright);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
   line-height: 1;
@@ -383,7 +383,7 @@ const emit = defineEmits<{
 
 .episode-clip-job-close:hover {
   opacity: 1;
-  background: rgb(255 255 255 / 8%);
+  background: var(--surface-active);
 }
 
 @container (max-width: 640px) {

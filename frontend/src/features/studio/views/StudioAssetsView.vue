@@ -1,56 +1,38 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
-import { useElapsedTicker } from '@/composables/useElapsedTicker'
-import {
-  Boxes,
-  CheckSquare,
-  Plus,
-  RefreshCw,
-  ScanText,
-  Sparkles,
-  Trash2,
-} from 'lucide-vue-next'
+import { storeToRefs } from 'pinia'
+import { Boxes, CheckSquare, Plus, RefreshCw, ScanText, Sparkles, Trash2 } from 'lucide-vue-next'
 import EmptyState from '@/components/business/EmptyState.vue'
 import MediaHistoryDialog from '@/components/business/MediaHistoryDialog.vue'
-import type { MediaHistoryItem } from '@/components/business/MediaHistoryDialog.vue'
 import UiAlert from '@/components/ui/UiAlert.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
 import UiTabs from '@/components/ui/UiTabs.vue'
+import { useElapsedTicker } from '@/composables/useElapsedTicker'
+import { useModelCatalogStore } from '@/stores/modelCatalog'
 import { useUiStore } from '@/stores/ui'
-import { apiErrorMessage } from '@/lib/api-error'
-import {
-  createAssetApi,
-  deleteAssetApi,
-  deleteAssetImageHistoryApi,
-  getProjectDetail,
-  selectAssetImageHistoryApi,
-  startExtractAssets,
-  updateAssetApi,
-} from '../api'
 import { useAssetExtractStore } from '../asset-extract-store'
 import { assetKindIcons } from '../asset-icons'
 import StudioAssetCard from '../components/StudioAssetCard.vue'
 import StudioAssetEditor from '../components/StudioAssetEditor.vue'
 import StudioAssetStatusBanners from '../components/StudioAssetStatusBanners.vue'
 import StudioBatchImageDialog from '../components/StudioBatchImageDialog.vue'
-import { storeToRefs } from 'pinia'
-import { useModelCatalogStore } from '@/stores/modelCatalog'
 import { useAssetImageBatch } from '../composables/useAssetImageBatch'
 import { useAssetSelectionAndLibrary } from '../composables/useAssetSelectionAndLibrary'
+import { useStudioAssetCrud } from '../composables/useStudioAssetCrud'
 import { formatElapsedSeconds } from '../script-job-helpers'
 import {
   assetDisplayName,
   assetKindOptions,
   groupStudioAssets,
+  type StudioAsset,
+  type StudioAssetDraft,
+  type StudioAssetGroup,
+  type StudioAssetKind,
 } from '../studio-assets'
-import type { PersistedAssetOut } from '../api-types'
-import type { StudioAsset, StudioAssetDraft, StudioAssetGroup, StudioAssetKind } from '../studio-assets'
 import type { StudioProject } from '../studio-project'
-import { useStudioStore } from '../studio-store'
 
 const props = defineProps<{ project: StudioProject }>()
-const studio = useStudioStore()
 const assetExtractJobs = useAssetExtractStore()
 const ui = useUiStore()
 const modelCatalog = useModelCatalogStore()
@@ -60,13 +42,7 @@ const { ensureLoaded: ensureModelCatalog } = modelCatalog
 const projectRef = computed(() => props.project)
 const category = ref<StudioAssetKind>('character')
 const editor = useTemplateRef<InstanceType<typeof StudioAssetEditor>>('editor')
-const deleteOpen = ref(false)
-const refreshOpen = ref(false)
-const assetToDelete = ref<StudioAsset>()
 const submittingExtract = ref(false)
-const historyAssetId = ref<string | null>(null)
-const historySelecting = ref(false)
-const historyDeletingId = ref<string | null>(null)
 const activeVariantByRoot = ref<Record<string, string>>({})
 
 const activeExtractJob = computed(() => assetExtractJobs.getJob(props.project.id))
@@ -74,10 +50,9 @@ const extractRunning = computed(() => activeExtractJob.value?.status === 'runnin
 const extractFailed = computed(() => activeExtractJob.value?.status === 'failed')
 const extractBusy = computed(() => extractRunning.value || submittingExtract.value)
 const nowTick = useElapsedTicker(extractRunning)
-const extractElapsedLabel = computed(() => {
-  if (!activeExtractJob.value) return '00:00'
-  return formatElapsedSeconds((nowTick.value - activeExtractJob.value.startedAt) / 1000)
-})
+const extractElapsedLabel = computed(() =>
+  activeExtractJob.value ? formatElapsedSeconds((nowTick.value - activeExtractJob.value.startedAt) / 1000) : '00:00',
+)
 
 let exitSelectModeFn: () => void = () => {}
 
@@ -128,6 +103,18 @@ const {
 })
 exitSelectModeFn = exitSelectMode
 
+const crud = useStudioAssetCrud({
+  project: projectRef,
+  category,
+  extractBusy,
+  submittingExtract,
+  activeVariantByRoot,
+  isAssetGenerating,
+  isSceneViewsGenerating,
+  closeEditor: () => editor.value?.close(),
+  syncEditorAsset: (synced) => editor.value?.syncAsset(synced),
+})
+
 watch(
   extractRunning,
   (running) => {
@@ -148,8 +135,7 @@ function rootKeyOf(asset: StudioAsset): string {
 }
 
 function resolveGroupAsset(group: StudioAssetGroup): StudioAsset {
-  const key = rootKeyOf(group.root)
-  const chosenId = activeVariantByRoot.value[key]
+  const chosenId = activeVariantByRoot.value[rootKeyOf(group.root)]
   if (chosenId) {
     const matched = group.items.find((item) => rootKeyOf(item) === chosenId)
     if (matched) return matched
@@ -170,59 +156,6 @@ const imageModelNames = computed<Record<string, string>>(() => {
   return map
 })
 
-const historyAsset = computed(() =>
-  historyAssetId.value
-    ? (props.project.assets ?? []).find((item) => item.backendId === historyAssetId.value) ?? null
-    : null,
-)
-
-const historyOpen = computed({
-  get: () => historyAsset.value !== null,
-  set: (value: boolean) => {
-    if (!value) historyAssetId.value = null
-  },
-})
-
-function openAssetHistory(asset: StudioAsset) {
-  if (!asset.backendId) return
-  historyAssetId.value = asset.backendId
-}
-
-async function handleSelectAssetHistory(item: MediaHistoryItem) {
-  const target = historyAsset.value
-  if (!target?.backendId || historySelecting.value) return
-  historySelecting.value = true
-  try {
-    const updated = await selectAssetImageHistoryApi(props.project.id, target.backendId, item.id)
-    studio.applyPersistedAsset(props.project.id, updated)
-    const synced = (props.project.assets ?? []).find((a) => a.backendId === updated.id)
-    if (synced) editor.value?.syncAsset(synced)
-    historyAssetId.value = null
-    ui.notify(`已将「${target.name}」切换为所选历史图片`, 'success')
-  } catch (error) {
-    ui.notify(apiErrorMessage(error), 'error')
-  } finally {
-    historySelecting.value = false
-  }
-}
-
-async function handleDeleteAssetHistory(item: MediaHistoryItem) {
-  const target = historyAsset.value
-  if (!target?.backendId || historyDeletingId.value) return
-  historyDeletingId.value = item.id
-  try {
-    const updated = await deleteAssetImageHistoryApi(props.project.id, target.backendId, item.id)
-    studio.applyPersistedAsset(props.project.id, updated)
-    const synced = (props.project.assets ?? []).find((a) => a.backendId === updated.id)
-    if (synced) editor.value?.syncAsset(synced)
-    ui.notify('已移除该条历史记录', 'info')
-  } catch (error) {
-    ui.notify(apiErrorMessage(error), 'error')
-  } finally {
-    historyDeletingId.value = null
-  }
-}
-
 const groups = computed(() =>
   assetKindOptions.map((item) => {
     const assets = props.project.assets?.filter(({ kind }) => kind === item.value) ?? []
@@ -237,71 +170,9 @@ const groups = computed(() =>
   }),
 )
 
-const missingScriptAssetIds = computed(() => {
-  const scriptResult = props.project.scriptResult
-  if (!scriptResult) return []
-  const existing = new Set((props.project.assets ?? []).map(({ id }) => id))
-  const needed = new Set<string>()
-  for (const episode of scriptResult.episodes) {
-    for (const scene of episode.scenes) {
-      if (scene.sceneId) needed.add(scene.sceneId)
-      for (const id of scene.characters) needed.add(id)
-      for (const id of scene.props) needed.add(id)
-    }
-  }
-  return [...needed].filter((id) => !existing.has(id))
-})
-
-const hasExistingAssets = computed(() => !!props.project.assets?.length)
-const canIncrementalSync = computed(
-  () => !!props.project.scriptResult && hasExistingAssets.value && missingScriptAssetIds.value.length > 0,
-)
-
 function openBatchFromSelection() {
   if (!checkedAssetIds.value.length) return
   openBatchDialog([...checkedAssetIds.value])
-}
-
-function handleRecognizeClick() {
-  if (!props.project.scriptResult) {
-    ui.notify('当前项目尚未生成结构化剧本，请先返回剧本页生成剧本', 'info')
-    return
-  }
-  if (!hasExistingAssets.value) {
-    void generateFromScript('full')
-    return
-  }
-  if (canIncrementalSync.value) {
-    void generateFromScript('incremental')
-    return
-  }
-  refreshOpen.value = true
-}
-
-async function generateFromScript(mode: 'full' | 'incremental' = 'full') {
-  if (!props.project.scriptResult) {
-    ui.notify('当前项目尚未生成结构化剧本，请先返回剧本页生成剧本', 'info')
-    return
-  }
-  if (extractBusy.value) return
-
-  const incremental = mode === 'incremental'
-  refreshOpen.value = false
-  submittingExtract.value = true
-  try {
-    const accepted = await startExtractAssets(props.project.id, mode)
-    assetExtractJobs.trackExtractJob(props.project.id, accepted.job, { mode })
-    ui.notify(
-      incremental
-        ? '已开始增量识别新增资产，完成后自动补充到列表'
-        : '已开始识别项目资产，角色、场景与道具完成一类将实时呈现',
-      'info',
-    )
-  } catch (error) {
-    ui.notify(apiErrorMessage(error), 'error')
-  } finally {
-    submittingExtract.value = false
-  }
 }
 
 function addAsset(event: MouseEvent) {
@@ -319,96 +190,20 @@ function addVariant(root: StudioAsset, event: MouseEvent) {
   editor.value?.createVariant(root, event.currentTarget as HTMLButtonElement)
 }
 
-async function createAsset(kind: StudioAssetKind, draft: StudioAssetDraft) {
-  if (props.project.persisted) {
-    try {
-      const created = await createAssetApi(props.project.id, kind, draft)
-      const detail = await getProjectDetail(props.project.id)
-      studio.hydrateProjectDetail(detail)
-      category.value = kind
-      if (created.parentAssetId) {
-        activeVariantByRoot.value = {
-          ...activeVariantByRoot.value,
-          [created.parentAssetId]: created.id,
-        }
-      }
-      editor.value?.close()
-      return
-    } catch (error) {
-      ui.notify(apiErrorMessage(error), 'error')
-      return
-    }
-  }
-  if (!studio.createAsset(props.project.id, kind, draft)) return
-
-  category.value = kind
-  editor.value?.close()
-}
-
 function editAsset(asset: StudioAsset, event: MouseEvent) {
   if (extractBusy.value) return
   editor.value?.edit(asset, event.currentTarget as HTMLButtonElement)
-}
-
-async function saveAsset(assetId: string, draft: StudioAssetDraft) {
-  const target = props.project.assets?.find((item) => item.id === assetId)
-  if (props.project.persisted && target?.backendId) {
-    try {
-      await updateAssetApi(props.project.id, target.backendId, draft)
-      const detail = await getProjectDetail(props.project.id)
-      studio.hydrateProjectDetail(detail)
-      editor.value?.close()
-      return
-    } catch (error) {
-      ui.notify(apiErrorMessage(error), 'error')
-      return
-    }
-  }
-  if (studio.saveAsset(props.project.id, assetId, draft)) editor.value?.close()
-}
-
-function confirmAssetDeletion(asset: StudioAsset) {
-  if (extractBusy.value || isAssetGenerating(asset) || isSceneViewsGenerating(asset)) return
-  assetToDelete.value = asset
-  deleteOpen.value = true
-}
-
-const deleteVariantChildCount = computed(() => {
-  const target = assetToDelete.value
-  if (!target?.backendId || target.parentAssetId) return 0
-  return (props.project.assets ?? []).filter((a) => a.parentAssetId === target.backendId).length
-})
-
-async function deleteAsset() {
-  const target = assetToDelete.value
-  if (target) {
-    if (props.project.persisted && target.backendId) {
-      try {
-        await deleteAssetApi(props.project.id, target.backendId)
-        const detail = await getProjectDetail(props.project.id)
-        studio.hydrateProjectDetail(detail)
-      } catch (error) {
-        ui.notify(apiErrorMessage(error), 'error')
-      }
-    } else {
-      studio.removeAsset(props.project.id, target.id)
-    }
-  }
-  deleteOpen.value = false
 }
 
 function hasVariantAlert(asset: StudioAsset): boolean {
   return !!assetJobAlert(asset)
 }
 
-function handleEditorGenerateSceneViews(asset: StudioAsset, options: { modelId: string; tier: '2k' | '4k' }) {
+function handleEditorGenerateSceneViews(
+  asset: StudioAsset,
+  options: { modelId: string; tier: '2k' | '4k'; draft: StudioAssetDraft },
+) {
   void generateAssetSceneViews(asset, options)
-}
-
-function handleSceneViewsUpdated(updated: PersistedAssetOut) {
-  studio.applyPersistedAsset(props.project.id, updated)
-  const synced = (props.project.assets ?? []).find((a) => a.backendId === updated.id)
-  if (synced) editor.value?.syncAsset(synced)
 }
 </script>
 
@@ -430,7 +225,7 @@ function handleSceneViewsUpdated(updated: PersistedAssetOut) {
       :batch-phase="batchPhase"
       :pending-variant-wave-count="pendingVariantWave?.assetIds.length ?? 0"
       :batch-submitting="batchSubmitting"
-      @retry-extract="generateFromScript"
+      @retry-extract="crud.generateFromScript"
       @dismiss-extract-error="assetExtractJobs.dismiss(project.id)"
       @clear-selection="clearSelection"
       @collect-selected="collectSelectedAssets"
@@ -443,7 +238,7 @@ function handleSceneViewsUpdated(updated: PersistedAssetOut) {
     <div class="studio-assets-catalog" :class="{ 'is-empty': !project.assets?.length && !extractRunning }">
       <div class="studio-assets-toolbar">
         <UiButton
-          v-if="project.persisted && hasExistingAssets"
+          v-if="project.persisted && crud.hasExistingAssets.value"
           :variant="missingImageCount > 0 ? 'primary' : 'outline'"
           size="sm"
           :disabled="extractBusy"
@@ -453,7 +248,7 @@ function handleSceneViewsUpdated(updated: PersistedAssetOut) {
           {{ missingImageCount > 0 ? `批量生图 (${missingImageCount})` : '批量生图 / 重绘' }}
         </UiButton>
         <UiButton
-          v-if="project.persisted && hasExistingAssets"
+          v-if="project.persisted && crud.hasExistingAssets.value"
           :variant="selectMode ? 'secondary' : 'outline'"
           size="sm"
           :disabled="extractBusy"
@@ -463,17 +258,17 @@ function handleSceneViewsUpdated(updated: PersistedAssetOut) {
           {{ selectMode ? '退出多选' : '多选' }}
         </UiButton>
         <UiButton
-          :variant="canIncrementalSync ? 'primary' : 'outline'"
+          :variant="crud.canIncrementalSync.value ? 'primary' : 'outline'"
           size="sm"
           :loading="extractBusy"
           :disabled="extractBusy"
-          @click="handleRecognizeClick"
+          @click="crud.handleRecognizeClick"
         >
           <template v-if="!extractBusy" #leading>
-            <RefreshCw v-if="hasExistingAssets && !canIncrementalSync" :size="14" aria-hidden="true" />
+            <RefreshCw v-if="crud.hasExistingAssets.value && !crud.canIncrementalSync.value" :size="14" aria-hidden="true" />
             <ScanText v-else :size="15" aria-hidden="true" />
           </template>
-          {{ canIncrementalSync ? `补充新资产 (${missingScriptAssetIds.length})` : hasExistingAssets ? '重新识别' : '从剧本识别' }}
+          {{ crud.canIncrementalSync.value ? `补充新资产 (${crud.missingScriptAssetIds.value.length})` : crud.hasExistingAssets.value ? '重新识别' : '从剧本识别' }}
         </UiButton>
         <UiButton variant="outline" size="sm" :disabled="extractBusy" @click="addAsset">
           <template #leading><Plus :size="15" aria-hidden="true" /></template>增加资产
@@ -482,7 +277,7 @@ function handleSceneViewsUpdated(updated: PersistedAssetOut) {
 
       <EmptyState v-if="!project.assets?.length && !extractRunning" class="studio-assets-empty" title="暂无资产">
         <template #icon><Boxes :size="25" :stroke-width="1.5" /></template>
-        <UiButton variant="primary" :loading="extractBusy" :disabled="extractBusy" @click="handleRecognizeClick">
+        <UiButton variant="primary" :loading="extractBusy" :disabled="extractBusy" @click="crud.handleRecognizeClick">
           <template v-if="!extractBusy" #leading><ScanText :size="16" aria-hidden="true" /></template>从剧本识别
         </UiButton>
       </EmptyState>
@@ -509,9 +304,9 @@ function handleSceneViewsUpdated(updated: PersistedAssetOut) {
                 @select-variant="selectGroupVariant"
                 @add-variant="addVariant"
                 @dismiss-alert="dismissAssetJobAlert"
-                @open-history="openAssetHistory"
+                @open-history="crud.openAssetHistory"
                 @edit="editAsset"
-                @delete="confirmAssetDeletion"
+                @delete="crud.confirmAssetDeletion"
               />
             </li>
           </ul>
@@ -548,26 +343,26 @@ function handleSceneViewsUpdated(updated: PersistedAssetOut) {
       :persisted="project.persisted"
       :generating-image="!!submittingAssetId"
       :active-scene-view-asset-ids="activeSceneViewAssetIds"
-      @create="createAsset"
-      @save="saveAsset"
+      @create="crud.createAsset"
+      @save="crud.saveAsset"
       @generate-image="generateAssetImage"
       @generate-scene-views="handleEditorGenerateSceneViews"
-      @scene-views-updated="handleSceneViewsUpdated"
-      @open-history="openAssetHistory"
+      @scene-views-updated="crud.handleSceneViewsUpdated"
+      @open-history="crud.openAssetHistory"
     />
 
     <MediaHistoryDialog
-      v-model:open="historyOpen"
+      v-model:open="crud.historyOpen.value"
       kind="image"
-      :title="historyAsset ? `${assetDisplayName(historyAsset)} · 历史图片` : '历史图片'"
-      :items="historyAsset?.imageHistory ?? []"
-      :current-url="historyAsset?.imageUrl"
-      :selecting="historySelecting"
-      :deleting-id="historyDeletingId"
+      :title="crud.historyAsset.value ? `${assetDisplayName(crud.historyAsset.value)} · 历史图片` : '历史图片'"
+      :items="crud.historyAsset.value?.imageHistory ?? []"
+      :current-url="crud.historyAsset.value?.imageUrl"
+      :selecting="crud.historySelecting.value"
+      :deleting-id="crud.historyDeletingId.value"
       :model-names="imageModelNames"
       deletable
-      @select="handleSelectAssetHistory"
-      @delete="handleDeleteAssetHistory"
+      @select="crud.handleSelectAssetHistory"
+      @delete="crud.handleDeleteAssetHistory"
     />
 
     <StudioBatchImageDialog
@@ -583,22 +378,22 @@ function handleSceneViewsUpdated(updated: PersistedAssetOut) {
       @submit="submitBatchImageGeneration"
     />
 
-    <UiDialog v-model:open="deleteOpen" title="删除资产">
+    <UiDialog v-model:open="crud.deleteOpen.value" title="删除资产">
       <p class="studio-asset-delete-message">
-        确定从当前项目删除「{{ assetToDelete ? assetDisplayName(assetToDelete) : '' }}」吗？
+        确定从当前项目删除「{{ crud.assetToDelete.value ? assetDisplayName(crud.assetToDelete.value) : '' }}」吗？
       </p>
-      <p v-if="deleteVariantChildCount > 0" class="studio-asset-delete-note">
-        该主资产下还有 {{ deleteVariantChildCount }} 个状态变体，删除后首个变体将自动升级为主资产，不会删除已有变体图片。
+      <p v-if="crud.deleteVariantChildCount.value > 0" class="studio-asset-delete-note">
+        该主资产下还有 {{ crud.deleteVariantChildCount.value }} 个状态变体，删除后首个变体将自动升级为主资产，不会删除已有变体图片。
       </p>
       <template #footer>
-        <UiButton variant="ghost" @click="deleteOpen = false">取消</UiButton>
-        <UiButton variant="danger" @click="deleteAsset">
+        <UiButton variant="ghost" @click="crud.deleteOpen.value = false">取消</UiButton>
+        <UiButton variant="danger" @click="crud.deleteAsset">
           <template #leading><Trash2 :size="15" aria-hidden="true" /></template>确认删除
         </UiButton>
       </template>
     </UiDialog>
     <UiDialog
-      v-model:open="refreshOpen"
+      v-model:open="crud.refreshOpen.value"
       title="重新识别剧本资产"
       description="当前剧本涉及的角色、场景与道具已全部在列表中。"
     >
@@ -607,8 +402,8 @@ function handleSceneViewsUpdated(updated: PersistedAssetOut) {
         title="重新识别会刷新 AI 生成的设定、静态音色与生图提示词；已上传的图片与手动新增的资产将会保留。"
       />
       <template #footer>
-        <UiButton variant="ghost" :disabled="submittingExtract" @click="refreshOpen = false">取消</UiButton>
-        <UiButton variant="primary" :loading="submittingExtract" :disabled="extractBusy" @click="generateFromScript('full')">
+        <UiButton variant="ghost" :disabled="submittingExtract" @click="crud.refreshOpen.value = false">取消</UiButton>
+        <UiButton variant="primary" :loading="submittingExtract" :disabled="extractBusy" @click="crud.generateFromScript('full')">
           <template v-if="!submittingExtract" #leading><RefreshCw :size="14" aria-hidden="true" /></template>重新识别
         </UiButton>
       </template>
@@ -633,7 +428,7 @@ function handleSceneViewsUpdated(updated: PersistedAssetOut) {
 .studio-asset-skeleton-main { display: grid; grid-template-columns: 104px minmax(0, 1fr); align-items: start; gap: 12px; }
 .studio-asset-skeleton-thumb { width: 100%; aspect-ratio: 4 / 3; border: 1px solid var(--border-subtle); border-radius: 6px; }
 .studio-asset-skeleton-box {
-  background: linear-gradient(90deg, rgb(255 255 255 / 4%), rgb(255 255 255 / 9%), rgb(255 255 255 / 4%));
+  background: linear-gradient(90deg, var(--surface-soft), var(--surface-active), var(--surface-soft));
   background-size: 200% 100%;
   animation: assets-shimmer 1.6s ease-in-out infinite;
 }
@@ -642,7 +437,7 @@ function handleSceneViewsUpdated(updated: PersistedAssetOut) {
   display: block;
   height: 10px;
   border-radius: 6px;
-  background: linear-gradient(90deg, rgb(255 255 255 / 4%), rgb(255 255 255 / 10%), rgb(255 255 255 / 4%));
+  background: linear-gradient(90deg, var(--surface-soft), var(--surface-active), var(--surface-soft));
   background-size: 200% 100%;
   animation: assets-shimmer 1.6s ease-in-out infinite;
 }
@@ -654,12 +449,7 @@ function handleSceneViewsUpdated(updated: PersistedAssetOut) {
   100% { background-position: -200% 0; }
 }
 .studio-asset-delete-message { margin: 0; overflow-wrap: anywhere; }
-.studio-asset-delete-note {
-  margin: 8px 0 0;
-  color: var(--color-muted);
-  font-size: var(--font-size-caption);
-  line-height: 1.5;
-}
+.studio-asset-delete-note { margin: 8px 0 0; color: var(--color-muted); font-size: var(--font-size-caption); line-height: 1.5; }
 @media (max-width: 380px) {
   .studio-assets-catalog :deep(.ui-tabs-list) { gap: 10px; }
   .studio-asset-skeleton-main { grid-template-columns: 84px minmax(0, 1fr); gap: 8px; }

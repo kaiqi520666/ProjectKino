@@ -2,6 +2,7 @@ import { computed, ref, type ComputedRef } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import { apiErrorMessage } from '@/lib/api-error'
+import { createActionIdempotencyTracker } from '@/lib/http'
 import { getJob } from '@/lib/jobs'
 import {
   getProjectDetail,
@@ -14,6 +15,7 @@ import { useBatchJobTracker } from './useBatchJobTracker'
 import { assetDisplayName } from '../studio-assets'
 import type { StudioAsset, StudioAssetDraft } from '../studio-assets'
 import type { StudioProject } from '../studio-project'
+import { useBatchJobStore } from '../batch-job-store'
 import { useStudioStore } from '../studio-store'
 
 export interface ImageBatchMeta {
@@ -47,17 +49,43 @@ interface UseAssetImageBatchOptions {
 export function useAssetImageBatch(options: UseAssetImageBatchOptions) {
   const auth = useAuthStore()
   const studio = useStudioStore()
+  const batchStore = useBatchJobStore()
   const ui = useUiStore()
 
   const batchOpen = ref(false)
   const batchInitialIds = ref<string[]>([])
+  const idemTracker = createActionIdempotencyTracker()
   const batchSubmitting = ref(false)
   const submittingAssetId = ref<string | null>(null)
   const dismissedJobIds = ref<Set<string>>(new Set())
-  const pendingVariantWave = ref<PendingVariantWave | null>(null)
-  const batchPhase = ref<AssetBatchPhase>('single')
+  const pendingVariantWave = computed<PendingVariantWave | null>({
+    get: () => batchStore.pendingVariantWaves[options.project.value.id] ?? null,
+    set: (next) => {
+      batchStore.pendingVariantWaves = {
+        ...batchStore.pendingVariantWaves,
+        [options.project.value.id]: next,
+      }
+    },
+  })
+  const batchPhase = computed<AssetBatchPhase>({
+    get: () => batchStore.batchPhases[options.project.value.id] ?? 'single',
+    set: (next) => {
+      batchStore.batchPhases = {
+        ...batchStore.batchPhases,
+        [options.project.value.id]: next,
+      }
+    },
+  })
   const submittingSceneViewAssetIds = ref<Set<string>>(new Set())
-  const sceneViewMetaByAssetId = ref<Record<string, { modelId: string; tier: '2k' | '4k' }>>({})
+  const sceneViewMetaByAssetId = computed<Record<string, { modelId: string; tier: '2k' | '4k' }>>({
+    get: () => batchStore.sceneViewMetaByProject[options.project.value.id] ?? {},
+    set: (next) => {
+      batchStore.sceneViewMetaByProject = {
+        ...batchStore.sceneViewMetaByProject,
+        [options.project.value.id]: next,
+      }
+    },
+  })
 
   const activeImageJobs = computed(() =>
     (options.project.value.activeJobs ?? []).filter(
@@ -176,6 +204,7 @@ export function useAssetImageBatch(options: UseAssetImageBatchOptions) {
     }
   }
 
+  let pendingDetailSeq = 0
   const {
     tracker: batchTracker,
     summary: batchSummary,
@@ -185,15 +214,19 @@ export function useAssetImageBatch(options: UseAssetImageBatchOptions) {
     dismiss: rawDismissBatchBanner,
   } = useBatchJobTracker<ImageBatchMeta>({
     jobType: 'asset_image',
+    storageKey: () => `${options.project.value.id}:asset_image`,
     pollIntervalMs: 3000,
     fallbackErrorMessage: '图片生成失败',
     canPoll: () => !!options.project.value.persisted,
     activeCount: activeImageCount,
     hasActiveJobs: hasActiveImageJobs,
-    fetchProjectDetail: () => getProjectDetail(options.project.value.id),
+    fetchProjectDetail: () => {
+      pendingDetailSeq = studio.beginDetailFetch(options.project.value.id)
+      return getProjectDetail(options.project.value.id)
+    },
     fetchJob: getJob,
     onDetail: (detail) => {
-      studio.hydrateProjectDetail(detail)
+      studio.hydrateProjectDetail(detail, pendingDetailSeq)
       void auth.refreshBalance()
     },
     isStillRunning: (detail) =>
@@ -281,15 +314,22 @@ export function useAssetImageBatch(options: UseAssetImageBatchOptions) {
   }) {
     if (batchSubmitting.value) return
     batchSubmitting.value = true
+    const batchScope = `batch-img:${options.project.value.id}:${payload.assetIds.join(',')}:${payload.modelId}:${payload.tier}`
+    const idempotencyKey = idemTracker.acquire(batchScope)
     try {
       const wave2Ids = payload.wave2VariantIds ?? []
-      const res = await startBatchGenerateAssetImages(options.project.value.id, {
-        assetIds: payload.assetIds,
-        modelId: payload.modelId,
-        tier: payload.tier,
-        ratio: payload.ratio,
-        useParentReference: true,
-      })
+      const res = await startBatchGenerateAssetImages(
+        options.project.value.id,
+        {
+          assetIds: payload.assetIds,
+          modelId: payload.modelId,
+          tier: payload.tier,
+          ratio: payload.ratio,
+          useParentReference: true,
+        },
+        idempotencyKey,
+      )
+      idemTracker.release(batchScope)
       batchOpen.value = false
       options.onAfterBatchSubmitted?.()
 
@@ -326,6 +366,7 @@ export function useAssetImageBatch(options: UseAssetImageBatchOptions) {
         'success',
       )
     } catch (error) {
+      idemTracker.releaseOnError(batchScope, error)
       ui.notify(apiErrorMessage(error), 'error')
     } finally {
       batchSubmitting.value = false
@@ -394,24 +435,34 @@ export function useAssetImageBatch(options: UseAssetImageBatchOptions) {
     const isRedraw = !!asset.imageUrl
     const refUrls = (genOptions.referenceUrls ?? []).filter((u) => /^https?:\/\//i.test(u))
     submittingAssetId.value = asset.backendId
-    if (sceneViewMetaByAssetId.value[asset.backendId]) {
-      const nextMeta = { ...sceneViewMetaByAssetId.value }
-      delete nextMeta[asset.backendId]
-      sceneViewMetaByAssetId.value = nextMeta
-    }
 
+    const singleScope = `img:${options.project.value.id}:${asset.backendId}`
+    const idempotencyKey = idemTracker.acquire(singleScope)
     try {
       if (genOptions.draft) {
-        await updateAssetApi(options.project.value.id, asset.backendId, genOptions.draft)
+        await updateAssetApi(options.project.value.id, asset.backendId, genOptions.draft, {
+          previousImageUrl: asset.imageUrl ?? null,
+        })
         options.closeEditor?.()
       }
 
-      const accepted = await startGenerateAssetImage(options.project.value.id, asset.backendId, {
-        modelId: genOptions.modelId,
-        tier: genOptions.tier,
-        ratio: genOptions.ratio,
-        ...(refUrls.length ? { referenceUrls: refUrls } : {}),
-      })
+      const accepted = await startGenerateAssetImage(
+        options.project.value.id,
+        asset.backendId,
+        {
+          modelId: genOptions.modelId,
+          tier: genOptions.tier,
+          ratio: genOptions.ratio,
+          ...(refUrls.length ? { referenceUrls: refUrls } : {}),
+        },
+        idempotencyKey,
+      )
+      idemTracker.release(singleScope)
+      if (sceneViewMetaByAssetId.value[asset.backendId]) {
+        const nextMeta = { ...sceneViewMetaByAssetId.value }
+        delete nextMeta[asset.backendId]
+        sceneViewMetaByAssetId.value = nextMeta
+      }
       trackImageBatchJobs([accepted.job], {
         modelId: genOptions.modelId,
         tier: genOptions.tier,
@@ -426,6 +477,7 @@ export function useAssetImageBatch(options: UseAssetImageBatchOptions) {
       const refHint = refUrls.length ? `（已带 ${refUrls.length} 张参考图垫图）` : ''
       ui.notify(`已提交「${assetName}」${isRedraw ? '重绘' : '生图'}任务${refHint}，后台生成中`, 'success')
     } catch (error) {
+      idemTracker.releaseOnError(singleScope, error)
       ui.notify(apiErrorMessage(error), 'error')
     } finally {
       if (submittingAssetId.value === asset.backendId) submittingAssetId.value = null
@@ -437,6 +489,7 @@ export function useAssetImageBatch(options: UseAssetImageBatchOptions) {
     genOptions: {
       modelId: string
       tier: '2k' | '4k'
+      draft?: StudioAssetDraft
     },
   ) {
     if (!options.project.value.persisted || !asset.backendId) {
@@ -444,22 +497,37 @@ export function useAssetImageBatch(options: UseAssetImageBatchOptions) {
       return
     }
     if (asset.kind !== 'scene') return
-    if (!asset.imageUrl || !/^https?:\/\//i.test(asset.imageUrl.trim())) {
+    const effectiveImageUrl = (genOptions.draft?.imageUrl ?? asset.imageUrl ?? '').trim()
+    if (!effectiveImageUrl || !/^https?:\/\//i.test(effectiveImageUrl)) {
       ui.notify('请先生成或上传该场景的主图', 'info')
       return
     }
     if (isSceneViewsGenerating(asset) || isAssetGenerating(asset)) return
 
     const targetAssetId = asset.backendId
+    const targetName = genOptions.draft?.name.trim() || asset.name
     const tier: '2k' | '4k' = genOptions.tier === '4k' ? '4k' : '2k'
     const nextSubmitting = new Set(submittingSceneViewAssetIds.value)
     nextSubmitting.add(targetAssetId)
     submittingSceneViewAssetIds.value = nextSubmitting
+    const svScope = `scene-views:${options.project.value.id}:${targetAssetId}`
+    const idempotencyKey = idemTracker.acquire(svScope)
     try {
-      const accepted = await startGenerateAssetSceneViews(options.project.value.id, targetAssetId, {
-        modelId: genOptions.modelId,
-        tier,
-      })
+      if (genOptions.draft) {
+        await updateAssetApi(options.project.value.id, targetAssetId, genOptions.draft, {
+          previousImageUrl: asset.imageUrl ?? null,
+        })
+      }
+      const accepted = await startGenerateAssetSceneViews(
+        options.project.value.id,
+        targetAssetId,
+        {
+          modelId: genOptions.modelId,
+          tier,
+        },
+        idempotencyKey,
+      )
+      idemTracker.release(svScope)
       options.closeEditor?.()
       sceneViewMetaByAssetId.value = {
         ...sceneViewMetaByAssetId.value,
@@ -474,8 +542,9 @@ export function useAssetImageBatch(options: UseAssetImageBatchOptions) {
       studio.hydrateProjectDetail(detail)
       void auth.refreshBalance()
       startBatchPolling()
-      ui.notify(`已提交「${asset.name}」多视角生成任务，后台生成中`, 'success')
+      ui.notify(`已提交「${targetName}」多视角生成任务，后台生成中`, 'success')
     } catch (error) {
+      idemTracker.releaseOnError(svScope, error)
       ui.notify(apiErrorMessage(error), 'error')
     } finally {
       const cleaned = new Set(submittingSceneViewAssetIds.value)

@@ -360,7 +360,7 @@ defineExpose({ scrollToEnd, focusSelectedOrAdd })
   cursor: pointer;
   transition: border-color .15s;
 }
-.episode-clip.is-generating { border-color: rgb(240 184 75 / 45%); }
+.episode-clip.is-generating { border-color: var(--gold-border); }
 .episode-clip.is-checked { border-color: var(--color-gold); box-shadow: 0 0 0 1px var(--color-gold); }
 .episode-clip-thumb {
   position: relative;
@@ -441,7 +441,7 @@ defineExpose({ scrollToEnd, focusSelectedOrAdd })
   width: 32px;
   height: 32px;
   padding-left: 2px;
-  border: 1px solid rgb(240 184 75 / 55%);
+  border: 1px solid var(--gold-border-strong);
   border-radius: 50%;
   background: rgb(9 10 13 / 78%);
   color: var(--color-gold-soft);

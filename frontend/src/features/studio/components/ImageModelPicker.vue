@@ -11,12 +11,14 @@ const props = withDefaults(
     disabled?: boolean
     placeholder?: string
     triggerDataPopup?: string
+    block?: boolean
   }>(),
   {
     tier: '1k',
     disabled: false,
     placeholder: '选择图片模型',
     triggerDataPopup: undefined,
+    block: false,
   },
 )
 
@@ -72,7 +74,14 @@ function selectModel(m: ModelCatalogItemOut) {
 <template>
   <PopoverRoot v-model:open="open">
     <PopoverTrigger as-child :disabled="disabled">
-      <button type="button" :data-canvas-popup="triggerDataPopup" class="imp-trigger" :disabled="disabled" :aria-label="placeholder">
+      <button
+        type="button"
+        :data-canvas-popup="triggerDataPopup"
+        class="imp-trigger"
+        :class="{ 'is-block': block }"
+        :disabled="disabled"
+        :aria-label="placeholder"
+      >
         <ImageIcon :size="14" class="imp-trigger-icon" aria-hidden="true" />
         <span class="imp-trigger-name">{{ selectedModel?.displayName || placeholder }}</span>
         <ChevronDown :size="13" class="imp-trigger-chevron" aria-hidden="true" />
@@ -158,8 +167,8 @@ function selectModel(m: ModelCatalogItemOut) {
 }
 
 .imp-trigger:hover:not(:disabled) {
-  border-color: rgb(240 184 75 / 55%);
-  background: rgb(255 255 255 / 4%);
+  border-color: var(--gold-border-strong);
+  background: var(--surface-soft);
 }
 
 .imp-trigger:disabled {
@@ -183,19 +192,41 @@ function selectModel(m: ModelCatalogItemOut) {
   color: var(--color-muted);
   flex-shrink: 0;
 }
+
+.imp-trigger.is-block {
+  display: flex;
+  width: 100%;
+  max-width: none;
+  gap: 8px;
+  height: var(--control-height-md);
+  min-height: var(--control-height-md);
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+}
+
+.imp-trigger.is-block .imp-trigger-name {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.imp-trigger.is-block .imp-trigger-chevron {
+  margin-left: auto;
+}
 </style>
 
 <style>
 .imp-popover {
-  z-index: 110;
+  z-index: var(--z-popover);
   width: min(470px, calc(100vw - 24px));
   max-height: min(520px, calc(100dvh - 80px));
   display: flex;
   flex-direction: column;
   border-radius: 14px;
-  border: 1px solid rgb(255 255 255 / 14%);
-  background: #13141a;
-  box-shadow: 0 22px 64px rgb(0 0 0 / 68%);
+  border: 1px solid var(--border-control);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
   animation: ui-fade-in 0.12s ease-out;
 }
@@ -207,13 +238,13 @@ function selectModel(m: ModelCatalogItemOut) {
   gap: 8px;
   padding: 13px 16px;
   border-bottom: 1px solid var(--border-subtle);
-  background: rgb(255 255 255 / 2%);
+  background: var(--surface-ghost);
 }
 
 .imp-head strong {
   font-size: 14px;
   font-weight: 600;
-  color: #f3f4f6;
+  color: var(--color-text);
 }
 
 .imp-head-tier {
@@ -259,7 +290,7 @@ function selectModel(m: ModelCatalogItemOut) {
   padding: 10px 12px;
   border-radius: 10px;
   border: 1px solid var(--border-subtle);
-  background: rgb(255 255 255 / 2%);
+  background: var(--surface-ghost);
   color: var(--color-text);
   text-align: left;
   cursor: pointer;
@@ -267,13 +298,13 @@ function selectModel(m: ModelCatalogItemOut) {
 }
 
 .imp-card:hover {
-  border-color: rgb(240 184 75 / 45%);
-  background: rgb(255 255 255 / 4%);
+  border-color: var(--gold-border);
+  background: var(--surface-soft);
 }
 
 .imp-card.is-selected {
-  border-color: rgb(240 184 75 / 68%);
-  background: linear-gradient(180deg, rgb(240 184 75 / 10%), rgb(240 184 75 / 4%));
+  border-color: var(--gold-border-strong);
+  background: linear-gradient(180deg, var(--gold-tint), var(--gold-tint-subtle));
 }
 
 .imp-card-main {
@@ -294,7 +325,7 @@ function selectModel(m: ModelCatalogItemOut) {
 .imp-card-name {
   font-size: 13px;
   font-weight: 600;
-  color: #f4f4f6;
+  color: var(--color-text);
 }
 
 .imp-tag {
@@ -311,12 +342,12 @@ function selectModel(m: ModelCatalogItemOut) {
 }
 
 .imp-tag.is-sunburst {
-  background: rgb(240 184 75 / 16%);
+  background: var(--gold-tint-strong);
   color: var(--color-gold-soft);
 }
 
 .imp-tag.is-default {
-  background: rgb(255 255 255 / 8%);
+  background: var(--surface-active);
   color: var(--color-muted);
 }
 

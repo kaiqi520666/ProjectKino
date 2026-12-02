@@ -182,7 +182,7 @@ export function useScriptRegen(options: UseScriptRegenOptions) {
   }
 
   async function resumeMissingEpisodes() {
-    if (busy.value || options.missingEpisodeCount.value <= 0) return
+    if (!options.canLeave() || busy.value || options.missingEpisodeCount.value <= 0) return
     const missing = options.missingEpisodeCount.value
     submittingJob.value = true
     try {

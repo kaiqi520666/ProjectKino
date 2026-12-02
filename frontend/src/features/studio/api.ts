@@ -1,4 +1,4 @@
-import { http, idempotencyConfig, unwrap } from '@/lib/http'
+import { encodePathSegment as enc, http, idempotencyConfig, unwrap } from '@/lib/http'
 
 import type { DramaSettings } from './components/drama-creation'
 import type {
@@ -32,11 +32,11 @@ export function listProjects() {
 }
 
 export function getProjectDetail(projectId: string) {
-  return unwrap<ProjectDetailOut>(http.get(`/projects/${projectId}`))
+  return unwrap<ProjectDetailOut>(http.get(`/projects/${enc(projectId)}`))
 }
 
 export function updateProjectApi(projectId: string, body: ProjectMetaUpdatePayload) {
-  return unwrap<ProjectMetaOut>(http.patch(`/projects/${projectId}`, body))
+  return unwrap<ProjectMetaOut>(http.patch(`/projects/${enc(projectId)}`, body))
 }
 
 export function renameProjectApi(projectId: string, name: string) {
@@ -44,12 +44,12 @@ export function renameProjectApi(projectId: string, name: string) {
 }
 
 export function archiveProjectApi(projectId: string) {
-  return unwrap<{ id: string; archived: boolean }>(http.delete(`/projects/${projectId}`))
+  return unwrap<{ id: string; archived: boolean }>(http.delete(`/projects/${enc(projectId)}`))
 }
 
 export function confirmScriptApi(projectId: string) {
   return unwrap<{ projectId: string; scriptConfirmed: boolean }>(
-    http.post(`/projects/${projectId}/confirm-script`),
+    http.post(`/projects/${enc(projectId)}/confirm-script`),
   )
 }
 
@@ -60,21 +60,21 @@ export function startGenerateProject(body: ScriptRequest, idempotencyKey?: strin
 }
 
 export function startRegenerateStory(projectId: string, feedback = '') {
-  return unwrap<ProjectJobAcceptedOut>(http.post(`/projects/${projectId}/regenerate`, { feedback }))
+  return unwrap<ProjectJobAcceptedOut>(http.post(`/projects/${enc(projectId)}/regenerate`, { feedback }))
 }
 
 export function startRewriteEpisode(projectId: string, episodeNumber: number, feedback = '') {
   return unwrap<ProjectJobAcceptedOut>(
-    http.post(`/projects/${projectId}/episodes/${episodeNumber}/rewrite`, { feedback }),
+    http.post(`/projects/${enc(projectId)}/episodes/${episodeNumber}/rewrite`, { feedback }),
   )
 }
 
 export function startAppendEpisode(projectId: string, feedback = '') {
-  return unwrap<ProjectJobAcceptedOut>(http.post(`/projects/${projectId}/episodes/append`, { feedback }))
+  return unwrap<ProjectJobAcceptedOut>(http.post(`/projects/${enc(projectId)}/episodes/append`, { feedback }))
 }
 
 export function startResumeScript(projectId: string) {
-  return unwrap<ProjectJobAcceptedOut>(http.post(`/projects/${projectId}/episodes/resume`))
+  return unwrap<ProjectJobAcceptedOut>(http.post(`/projects/${enc(projectId)}/episodes/resume`))
 }
 
 export function saveStructuredEpisodeApi(
@@ -84,17 +84,17 @@ export function saveStructuredEpisodeApi(
   scenes: BackendScene[],
 ) {
   return unwrap<PersistedEpisodeOut>(
-    http.put(`/projects/${projectId}/episodes/${episodeNumber}`, { title, scenes }),
+    http.put(`/projects/${enc(projectId)}/episodes/${episodeNumber}`, { title, scenes }),
   )
 }
 
 export function startExtractAssets(projectId: string, mode: 'full' | 'incremental' = 'incremental') {
-  return unwrap<ProjectJobAcceptedOut>(http.post(`/projects/${projectId}/assets/extract`, { mode }))
+  return unwrap<ProjectJobAcceptedOut>(http.post(`/projects/${enc(projectId)}/assets/extract`, { mode }))
 }
 
 export function createAssetApi(projectId: string, kind: StudioAssetKind, draft: StudioAssetDraft) {
   return unwrap<PersistedAssetOut>(
-    http.post(`/projects/${projectId}/assets`, {
+    http.post(`/projects/${enc(projectId)}/assets`, {
       kind,
       name: draft.name,
       description: draft.description,
@@ -108,34 +108,47 @@ export function createAssetApi(projectId: string, kind: StudioAssetKind, draft: 
   )
 }
 
-export function updateAssetApi(projectId: string, assetId: string, draft: StudioAssetDraft) {
+export function updateAssetApi(
+  projectId: string,
+  assetId: string,
+  draft: StudioAssetDraft,
+  options?: { previousImageUrl?: string | null },
+) {
+  const nextUrl = draft.imageUrl?.trim() || null
+  const prevUrl = options?.previousImageUrl?.trim() || null
+  const imageUnchanged =
+    options?.previousImageUrl !== undefined && nextUrl !== null && nextUrl === prevUrl
   return unwrap<PersistedAssetOut>(
-    http.patch(`/projects/${projectId}/assets/${assetId}`, {
+    http.patch(`/projects/${enc(projectId)}/assets/${enc(assetId)}`, {
       name: draft.name,
       description: draft.description,
       prompt: draft.prompt,
       voice: draft.voice ?? '',
-      imageUrl: draft.imageUrl ?? null,
-      imageKey: draft.imageKey ?? null,
-      clearImage: !draft.imageUrl,
+      ...(imageUnchanged
+        ? {}
+        : {
+            imageUrl: nextUrl,
+            ...(draft.imageKey !== undefined ? { imageKey: draft.imageKey ?? null } : {}),
+            clearImage: !nextUrl,
+          }),
       ...(draft.variantLabel !== undefined ? { variantLabel: draft.variantLabel } : {}),
     }),
   )
 }
 
 export function deleteAssetApi(projectId: string, assetId: string) {
-  return unwrap<{ deleted: boolean }>(http.delete(`/projects/${projectId}/assets/${assetId}`))
+  return unwrap<{ deleted: boolean }>(http.delete(`/projects/${enc(projectId)}/assets/${enc(assetId)}`))
 }
 
 export function selectAssetImageHistoryApi(projectId: string, assetId: string, historyId: string) {
   return unwrap<PersistedAssetOut>(
-    http.post(`/projects/${projectId}/assets/${assetId}/history/select`, { historyId }),
+    http.post(`/projects/${enc(projectId)}/assets/${enc(assetId)}/history/select`, { historyId }),
   )
 }
 
 export function deleteAssetImageHistoryApi(projectId: string, assetId: string, historyId: string) {
   return unwrap<PersistedAssetOut>(
-    http.delete(`/projects/${projectId}/assets/${assetId}/history/${encodeURIComponent(historyId)}`),
+    http.delete(`/projects/${enc(projectId)}/assets/${enc(assetId)}/history/${encodeURIComponent(historyId)}`),
   )
 }
 
@@ -152,7 +165,7 @@ export function startGenerateAssetImage(
 ) {
   return unwrap<ProjectJobAcceptedOut>(
     http.post(
-      `/projects/${projectId}/assets/${assetId}/generate-image`,
+      `/projects/${enc(projectId)}/assets/${enc(assetId)}/generate-image`,
       body,
       idempotencyConfig(idempotencyKey),
     ),
@@ -170,7 +183,7 @@ export function startGenerateAssetSceneViews(
 ) {
   return unwrap<ProjectJobAcceptedOut>(
     http.post(
-      `/projects/${projectId}/assets/${assetId}/scene-views/generate`,
+      `/projects/${enc(projectId)}/assets/${enc(assetId)}/scene-views/generate`,
       body,
       idempotencyConfig(idempotencyKey),
     ),
@@ -189,7 +202,7 @@ export function updateAssetSceneViewApi(
   },
 ) {
   return unwrap<PersistedAssetOut>(
-    http.patch(`/projects/${projectId}/assets/${assetId}/scene-views/${viewKey}`, body),
+    http.patch(`/projects/${enc(projectId)}/assets/${enc(assetId)}/scene-views/${enc(viewKey)}`, body),
   )
 }
 
@@ -199,7 +212,7 @@ export function suggestVariantPromptApi(
   body: { variantLabel: string; note?: string },
 ) {
   return unwrap<{ description: string; prompt: string }>(
-    http.post(`/projects/${projectId}/assets/${parentAssetId}/suggest-variant-prompt`, body),
+    http.post(`/projects/${enc(projectId)}/assets/${enc(parentAssetId)}/suggest-variant-prompt`, body),
   )
 }
 
@@ -212,9 +225,14 @@ export function startBatchGenerateAssetImages(
     ratio?: string
     useParentReference?: boolean
   },
+  idempotencyKey?: string,
 ) {
   return unwrap<BatchAssetImageAcceptedOut>(
-    http.post(`/projects/${projectId}/assets/batch-generate-image`, body),
+    http.post(
+      `/projects/${enc(projectId)}/assets/batch-generate-image`,
+      body,
+      idempotencyConfig(idempotencyKey),
+    ),
   )
 }
 
@@ -222,9 +240,14 @@ export function startGenerateStoryboard(
   projectId: string,
   episodeNumber: number,
   body?: { feedback?: string },
+  idempotencyKey?: string,
 ) {
   return unwrap<ProjectJobAcceptedOut>(
-    http.post(`/projects/${projectId}/episodes/${episodeNumber}/storyboard/generate`, body ?? {}),
+    http.post(
+      `/projects/${enc(projectId)}/episodes/${episodeNumber}/storyboard/generate`,
+      body ?? {},
+      idempotencyConfig(idempotencyKey),
+    ),
   )
 }
 
@@ -234,7 +257,7 @@ export function startRegenerateClipStoryboard(
   body: { feedback?: string; refreshReferences: boolean },
 ) {
   return unwrap<ProjectJobAcceptedOut>(
-    http.post(`/projects/${projectId}/clips/${clipId}/regenerate`, body),
+    http.post(`/projects/${enc(projectId)}/clips/${enc(clipId)}/regenerate`, body),
   )
 }
 
@@ -248,7 +271,7 @@ export function startGenerateNewClip(
   },
 ) {
   return unwrap<ProjectJobAcceptedOut>(
-    http.post(`/projects/${projectId}/episodes/${episodeNumber}/clips/generate`, body),
+    http.post(`/projects/${enc(projectId)}/episodes/${episodeNumber}/clips/generate`, body),
   )
 }
 
@@ -265,7 +288,7 @@ export function startGenerateClipVideo(
 ) {
   return unwrap<ProjectJobAcceptedOut>(
     http.post(
-      `/projects/${projectId}/clips/${clipId}/generate-video`,
+      `/projects/${enc(projectId)}/clips/${enc(clipId)}/generate-video`,
       body,
       idempotencyConfig(idempotencyKey),
     ),
@@ -278,7 +301,7 @@ export function planClipStoryboardGridApi(
   body: { ratio?: string; modelId?: string } = {},
 ) {
   return unwrap<StoryboardGridPlanOut>(
-    http.post(`/projects/${projectId}/clips/${clipId}/plan-storyboard-grid`, body, {
+    http.post(`/projects/${enc(projectId)}/clips/${enc(clipId)}/plan-storyboard-grid`, body, {
       timeout: 120_000,
     }),
   )
@@ -299,7 +322,7 @@ export function startGenerateClipStoryboardGrid(
 ) {
   return unwrap<ProjectJobAcceptedOut>(
     http.post(
-      `/projects/${projectId}/clips/${clipId}/generate-storyboard-grid`,
+      `/projects/${enc(projectId)}/clips/${enc(clipId)}/generate-storyboard-grid`,
       body,
       idempotencyConfig(idempotencyKey),
     ),
@@ -316,15 +339,28 @@ export function startBatchGenerateClipVideos(
     ratio?: string
     durationSeconds?: number
   },
+  idempotencyKey?: string,
 ) {
   return unwrap<BatchClipVideoAcceptedOut>(
-    http.post(`/projects/${projectId}/episodes/${episodeNumber}/clips/batch-generate-video`, body),
+    http.post(
+      `/projects/${enc(projectId)}/episodes/${episodeNumber}/clips/batch-generate-video`,
+      body,
+      idempotencyConfig(idempotencyKey),
+    ),
   )
 }
 
-export function startComposeEpisode(projectId: string, episodeNumber: number) {
+export function startComposeEpisode(
+  projectId: string,
+  episodeNumber: number,
+  idempotencyKey?: string,
+) {
   return unwrap<ProjectJobAcceptedOut>(
-    http.post(`/projects/${projectId}/episodes/${episodeNumber}/compose`),
+    http.post(
+      `/projects/${enc(projectId)}/episodes/${episodeNumber}/compose`,
+      undefined,
+      idempotencyConfig(idempotencyKey),
+    ),
   )
 }
 
@@ -336,7 +372,7 @@ export function createClipApi(
   insertAfterClipId?: string,
 ) {
   return unwrap<PersistedClipOut>(
-    http.post(`/projects/${projectId}/episodes/${episodeNumber}/clips`, {
+    http.post(`/projects/${enc(projectId)}/episodes/${episodeNumber}/clips`, {
       durationSeconds,
       prompt,
       ...(insertAfterClipId ? { insertAfterClipId } : {}),
@@ -353,16 +389,16 @@ export function updateClipApi(
     references?: PersistedClipReference[]
   },
 ) {
-  return unwrap<PersistedClipOut>(http.patch(`/projects/${projectId}/clips/${clipId}`, patch))
+  return unwrap<PersistedClipOut>(http.patch(`/projects/${enc(projectId)}/clips/${enc(clipId)}`, patch))
 }
 
 export function deleteClipApi(projectId: string, clipId: string) {
-  return unwrap<{ deleted: boolean }>(http.delete(`/projects/${projectId}/clips/${clipId}`))
+  return unwrap<{ deleted: boolean }>(http.delete(`/projects/${enc(projectId)}/clips/${enc(clipId)}`))
 }
 
 export function reorderClipsApi(projectId: string, episodeNumber: number, clipIds: string[]) {
   return unwrap<PersistedClipOut[]>(
-    http.put(`/projects/${projectId}/episodes/${episodeNumber}/clips/reorder`, { clipIds }),
+    http.put(`/projects/${enc(projectId)}/episodes/${episodeNumber}/clips/reorder`, { clipIds }),
   )
 }
 
@@ -373,7 +409,7 @@ export function selectClipVideoHistoryApi(
   historyId: string,
 ) {
   return unwrap<PersistedClipOut>(
-    http.post(`/projects/${projectId}/episodes/${episodeNumber}/clips/${clipId}/history/select`, {
+    http.post(`/projects/${enc(projectId)}/episodes/${episodeNumber}/clips/${enc(clipId)}/history/select`, {
       historyId,
     }),
   )
@@ -387,7 +423,7 @@ export function deleteClipVideoHistoryApi(
 ) {
   return unwrap<PersistedClipOut>(
     http.delete(
-      `/projects/${projectId}/episodes/${episodeNumber}/clips/${clipId}/history/${encodeURIComponent(historyId)}`,
+      `/projects/${enc(projectId)}/episodes/${episodeNumber}/clips/${enc(clipId)}/history/${encodeURIComponent(historyId)}`,
     ),
   )
 }

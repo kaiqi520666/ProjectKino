@@ -388,25 +388,17 @@ watch(open, (isOpen) => {
               </div>
 
               <div class="drama-ep-count-row">
-                <div class="ui-field">
-                  <label class="ui-label" :for="`${id}-episodes`">
-                    集数（1–{{ maxEpisodes }}）<span class="ui-required" aria-hidden="true">*</span>
-                  </label>
-                  <input
-                    :id="`${id}-episodes`"
-                    v-model.number="draft.episodeCount"
-                    type="number"
-                    class="ui-input"
-                    :class="{ 'is-invalid': episodeCountInvalid }"
-                    min="1"
-                    :max="maxEpisodes"
-                    step="1"
-                    required
-                    :aria-invalid="episodeCountInvalid || undefined"
-                    :aria-describedby="episodeCountInvalid ? `${id}-episodes-error` : undefined"
-                  />
-                  <p v-if="episodeCountInvalid" :id="`${id}-episodes-error`" class="ui-field-message is-error">{{ episodeCountError }}</p>
-                </div>
+                <UiInput
+                  :id="`${id}-episodes`"
+                  v-model.number="draft.episodeCount"
+                  :label="`集数（1–${maxEpisodes}）`"
+                  :error="episodeCountInvalid ? episodeCountError : ''"
+                  type="number"
+                  min="1"
+                  :max="maxEpisodes"
+                  step="1"
+                  required
+                />
 
                 <div class="ui-field">
                   <span class="ui-label">背景音乐</span>
@@ -440,28 +432,26 @@ watch(open, (isOpen) => {
 
               <div class="ui-field">
                 <span class="ui-label">默认视频模型（按 {{ draft.maxSegmentDuration }} 秒档自动匹配）</span>
-                <div class="drama-model-picker-wrap">
-                  <VideoModelPicker
-                    v-model="selectedVideoModelId"
-                    :models="videoModels"
-                    :project-ratio="draft.ratio"
-                    :min-max-duration="draft.maxSegmentDuration === 30 ? 30 : undefined"
-                    placeholder="加载视频模型…"
-                  />
-                </div>
+                <VideoModelPicker
+                  v-model="selectedVideoModelId"
+                  :models="videoModels"
+                  :project-ratio="draft.ratio"
+                  :min-max-duration="draft.maxSegmentDuration === 30 ? 30 : undefined"
+                  placeholder="加载视频模型…"
+                  block
+                />
               </div>
 
               <div class="drama-image-defaults">
                 <div class="ui-field">
                   <span class="ui-label">默认图片模型</span>
-                  <div class="drama-model-picker-wrap">
-                    <ImageModelPicker
-                      v-model="selectedImageModelId"
-                      :models="imageModels"
-                      :tier="draft.imageTier"
-                      placeholder="加载图片模型…"
-                    />
-                  </div>
+                  <ImageModelPicker
+                    v-model="selectedImageModelId"
+                    :models="imageModels"
+                    :tier="draft.imageTier"
+                    placeholder="加载图片模型…"
+                    block
+                  />
                 </div>
                 <fieldset class="drama-choice">
                   <legend class="ui-label">默认图片清晰度</legend>
@@ -516,28 +506,28 @@ watch(open, (isOpen) => {
 </template>
 
 <style scoped>
-.script-creation-panel { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 20px; min-width: 0; min-height: 184px; padding: 24px 28px; border: 1px solid rgb(240 184 75 / 18%); border-radius: 8px; background: linear-gradient(135deg, #161519 0%, #131317 100%); transition: border-color .2s ease; }
-.script-creation-panel:hover { border-color: rgb(240 184 75 / 34%); }
-.script-entry-bg { position: absolute; top: 0; right: 0; z-index: -1; height: 100%; width: auto; max-width: none; pointer-events: none; user-select: none; opacity: .94; -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgb(0 0 0 / 78%) 34%, #000 54%); mask-image: linear-gradient(90deg, transparent 0%, rgb(0 0 0 / 78%) 34%, #000 54%); transition: transform .35s ease, opacity .25s ease; }
+.script-creation-panel { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 20px; min-width: 0; min-height: 184px; padding: 24px 28px; border: 1px solid var(--gold-border-subtle); border-radius: 8px; background: linear-gradient(135deg, #161519 0%, #131317 100%); transition: border-color .2s ease; }
+.script-creation-panel:hover { border-color: var(--gold-border); }
+.script-entry-bg { position: absolute; top: 0; right: 0; z-index: -1; height: 100%; width: auto; max-width: none; pointer-events: none; user-select: none; opacity: .94; -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgb(0 0 0 / 78%) 34%, var(--color-black) 54%); mask-image: linear-gradient(90deg, transparent 0%, rgb(0 0 0 / 78%) 34%, var(--color-black) 54%); transition: transform .35s ease, opacity .25s ease; }
 .script-creation-panel:hover .script-entry-bg { transform: scale(1.03) translateX(-2px); opacity: 1; }
 .script-entry-heading { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; }
 .script-entry-heading h2 { margin: 0; font-size: 18px; font-weight: 500; line-height: 1.4; }
-.script-entry-symbol { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; border: 1px solid rgb(240 184 75 / 18%); border-radius: 8px; background: var(--gold-tint); color: var(--color-gold-soft); }
+.script-entry-symbol { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; border: 1px solid var(--gold-border-subtle); border-radius: 8px; background: var(--gold-tint); color: var(--color-gold-soft); }
 .script-entry-button { position: relative; z-index: 1; min-width: 128px; }
-.drama-stepper { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px; margin-bottom: 20px; padding: 4px; border: 1px solid var(--border-subtle); border-radius: 10px; background: rgb(255 255 255 / 2%); }
+.drama-stepper { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px; margin-bottom: 20px; padding: 4px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface-ghost); }
 .drama-step-tab { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--control-height-sm); padding: 4px 12px; border: 1px solid transparent; border-radius: var(--radius-control-sm); background: transparent; color: var(--color-muted); font-size: 13px; font-weight: 500; cursor: pointer; transition: border-color .15s, background-color .15s, color .15s; }
 .drama-step-tab:hover:not(:disabled) { color: var(--color-text); background: var(--surface-hover); }
-.drama-step-tab.is-active { border-color: rgb(240 184 75 / 28%); background: var(--gold-tint); color: var(--color-gold-soft); }
+.drama-step-tab.is-active { border-color: var(--gold-border-subtle); background: var(--gold-tint); color: var(--color-gold-soft); }
 .drama-step-tab.is-done { color: var(--color-text); }
 .drama-step-tab:disabled { opacity: .45; cursor: not-allowed; }
-.drama-step-badge { display: inline-grid; place-items: center; width: 20px; height: 20px; flex-shrink: 0; border-radius: 999px; border: 1px solid rgb(255 255 255 / 16%); background: rgb(255 255 255 / 4%); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.drama-step-tab.is-active .drama-step-badge { border-color: rgb(240 184 75 / 45%); background: rgb(240 184 75 / 18%); color: var(--color-gold-soft); }
-.drama-step-tab.is-done .drama-step-badge { border-color: rgb(240 184 75 / 40%); background: rgb(240 184 75 / 14%); color: var(--color-gold-soft); }
+.drama-step-badge { display: inline-grid; place-items: center; width: 20px; height: 20px; flex-shrink: 0; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface-soft); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.drama-step-tab.is-active .drama-step-badge { border-color: var(--gold-border); background: var(--gold-tint-strong); color: var(--color-gold-soft); }
+.drama-step-tab.is-done .drama-step-badge { border-color: var(--gold-border); background: var(--gold-tint-strong); color: var(--color-gold-soft); }
 .drama-step-divider { width: 24px; height: 1px; background: var(--border-subtle); }
 .drama-form { display: block; }
 .drama-step-panel { display: grid; gap: 18px; }
 .drama-step1-top { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; gap: 12px; }
-.drama-step-card { min-width: 0; margin: 0; padding: 16px; border: 1px solid var(--border-subtle); border-radius: 10px; background: rgb(255 255 255 / 2%); }
+.drama-step-card { min-width: 0; margin: 0; padding: 16px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface-ghost); }
 .drama-card-title { float: left; width: 100%; margin: 0 0 14px; padding: 0; color: var(--color-text); font-size: 13px; font-weight: 600; letter-spacing: .02em; }
 .drama-card-body { clear: left; display: grid; gap: 14px; }
 .drama-ep-count-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); align-items: start; gap: 12px; }
@@ -551,12 +541,12 @@ watch(open, (isOpen) => {
 .drama-segments input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .drama-segments span { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px; padding: 2px; border: 1px solid transparent; border-radius: 5px; color: var(--color-muted); line-height: 1.25; }
 .drama-segments label:hover span { color: var(--color-text); background: var(--surface-hover); }
-.drama-segments input:checked + span { border-color: rgb(240 184 75 / 28%); background: var(--gold-tint); color: var(--color-gold-soft); }
+.drama-segments input:checked + span { border-color: var(--gold-border-subtle); background: var(--gold-tint); color: var(--color-gold-soft); }
 .drama-segments input:focus-visible + span { outline: 2px solid var(--color-gold); outline-offset: -2px; }
-.drama-switch-row { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border: 1px solid var(--border-control); border-radius: var(--radius-control); background: rgb(255 255 255 / 3%); transition: border-color .15s, background-color .15s; }
-.drama-switch-row:hover { border-color: rgb(255 255 255 / 22%); }
-.drama-switch-row.is-active { border-color: rgb(240 184 75 / 32%); background: rgb(240 184 75 / 6%); }
-.drama-switch-icon { display: grid; place-items: center; width: 24px; height: 24px; flex-shrink: 0; border-radius: 6px; background: rgb(255 255 255 / 5%); color: var(--color-muted); transition: background-color .15s, color .15s; }
+.drama-switch-row { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--surface-subtle); transition: border-color .15s, background-color .15s; }
+.drama-switch-row:hover { border-color: var(--border-strong); }
+.drama-switch-row.is-active { border-color: var(--gold-border); background: var(--gold-tint-subtle); }
+.drama-switch-icon { display: grid; place-items: center; width: 24px; height: 24px; flex-shrink: 0; border-radius: 6px; background: var(--surface-hover); color: var(--color-muted); transition: background-color .15s, color .15s; }
 .drama-switch-row.is-active .drama-switch-icon { background: var(--gold-tint); color: var(--color-gold-soft); }
 .drama-switch-control { flex: 1; min-width: 0; min-height: 0; }
 .drama-switch-control :deep(label) { flex: 1; color: #c9cad3; font-size: 13px; font-weight: 500; }
@@ -566,9 +556,9 @@ watch(open, (isOpen) => {
 .drama-ep-presets { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .drama-ep-preset { min-height: 34px; padding: 2px 6px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--color-muted); font-size: 13px; line-height: 1.25; cursor: pointer; transition: border-color .15s, background-color .15s, color .15s; }
 .drama-ep-preset:hover { color: var(--color-text); background: var(--surface-hover); }
-.drama-ep-preset.is-active { border-color: rgb(240 184 75 / 28%); background: var(--gold-tint); color: var(--color-gold-soft); font-weight: 500; }
+.drama-ep-preset.is-active { border-color: var(--gold-border-subtle); background: var(--gold-tint); color: var(--color-gold-soft); font-weight: 500; }
 .drama-ep-custom { display: inline-flex; align-items: center; gap: 4px; padding: 0 10px; border: 1px solid var(--border-control); border-radius: 8px; background: var(--color-surface); color: var(--color-muted); font-size: 13px; transition: border-color .15s; }
-.drama-ep-custom:focus-within { border-color: rgb(240 184 75 / 55%); }
+.drama-ep-custom:focus-within { border-color: var(--gold-border-strong); }
 .drama-ep-custom.is-invalid { border-color: var(--color-error); }
 .drama-ep-custom input { width: 46px; padding: 0; border: 0; background: transparent; color: var(--color-text); font-size: 13px; font-variant-numeric: tabular-nums; text-align: center; outline: none; -moz-appearance: textfield; }
 .drama-ep-custom input::-webkit-outer-spin-button,
@@ -576,11 +566,8 @@ watch(open, (isOpen) => {
 .drama-duration-main { font-weight: 500; }
 .drama-duration-sub { color: var(--color-muted); font-size: 12px; opacity: .82; }
 .drama-segments input:checked + span .drama-duration-sub { color: var(--color-gold-soft); opacity: .78; }
-.drama-duration-badge { padding: 1px 6px; border: 1px solid rgb(240 184 75 / 38%); border-radius: 999px; background: rgb(240 184 75 / 14%); color: var(--color-gold-soft); font-size: 11px; font-style: normal; font-weight: 500; line-height: 1.35; }
+.drama-duration-badge { padding: 1px 6px; border: 1px solid var(--gold-border); border-radius: 999px; background: var(--gold-tint-strong); color: var(--color-gold-soft); font-size: 11px; font-style: normal; font-weight: 500; line-height: 1.35; }
 .drama-image-defaults { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: end; gap: 12px; }
-.drama-model-picker-wrap { display: flex; }
-.drama-model-picker-wrap :deep(.vmp-trigger),
-.drama-model-picker-wrap :deep(.imp-trigger) { width: 100%; justify-content: space-between; height: var(--control-height-md); min-height: var(--control-height-md); border-radius: var(--radius-control); }
 .drama-image-tiers { padding: 3px; border-radius: var(--radius-control); }
 .drama-image-tiers span { min-height: calc(var(--control-height-md) - 8px); font-size: 13px; }
 .drama-dialog-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; width: 100%; }

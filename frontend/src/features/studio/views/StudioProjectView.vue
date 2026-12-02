@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { Check, Heading, Pencil, SlidersHorizontal, X } from 'lucide-vue-next'
 import EmptyState from '@/components/business/EmptyState.vue'
 import UiButton from '@/components/ui/UiButton.vue'
+import UiInput from '@/components/ui/UiInput.vue'
 import { useUiStore } from '@/stores/ui'
 import { apiErrorMessage } from '@/lib/api-error'
 import { fallbackImgToOriginal, ossImageUrl } from '@/lib/oss-media'
@@ -34,7 +35,7 @@ const assetExtractRunning = computed(() => Boolean(project.value && assetExtract
 const settings = computed(() => project.value?.creation.settings)
 const settingsOpen = ref(false)
 const draftName = ref<string>()
-const nameInput = useTemplateRef<HTMLInputElement>('nameInput')
+const nameInput = useTemplateRef<{ focus: () => void; select: () => void }>('nameInput')
 const renameTrigger = useTemplateRef<HTMLButtonElement>('renameTrigger')
 const artStyle = computed(() => artStylesStore.getByCode(settings.value?.visualStyle))
 const language = computed(() => contentLanguages.find(({ value }) => value === settings.value?.language)?.label)
@@ -46,6 +47,8 @@ const steps = [
 ] as const
 const active = computed(() => route.name === 'studio-episode' ? 'studio-storyboard' : route.name)
 const fillHeight = computed(() => active.value === 'studio-script' || active.value === 'studio-assets')
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 async function ensureProjectLoaded(id: string) {
   const existing = studio.getProject(id)
@@ -63,11 +66,16 @@ async function ensureProjectLoaded(id: string) {
     }
     return
   }
+  if (!UUID_RE.test(id)) {
+    loadError.value = '项目不存在或链接无效'
+    return
+  }
   loadingProject.value = true
   loadError.value = ''
   try {
+    const seq = studio.beginDetailFetch(id)
     const detail = await getProjectDetail(id)
-    const hydrated = studio.hydrateProjectDetail(detail)
+    const hydrated = studio.hydrateProjectDetail(detail, seq)
     const activeScriptJob = hydrated.activeJobs?.find((item) => isScriptJobType(item.jobType))
     if (activeScriptJob) {
       scriptJobs.trackScriptJob(detail.id, activeScriptJob)
@@ -166,7 +174,7 @@ function handleNameEscape(event: KeyboardEvent) {
     <template v-if="project && settings">
       <header v-if="route.name !== 'studio-episode'" class="studio-project-head">
         <form v-if="draftName !== undefined" class="studio-project-rename" @submit.prevent="saveName" @keydown.esc="handleNameEscape">
-          <input ref="nameInput" v-model="draftName" class="ui-input" aria-label="项目名称" required />
+          <UiInput ref="nameInput" v-model="draftName" size="sm" aria-label="项目名称" required />
           <UiButton class="studio-project-rename-action" type="submit" variant="outline" size="sm" aria-label="保存项目名称" title="保存项目名称" :disabled="!draftName.trim()">
             <template #leading><Check :size="15" aria-hidden="true" /></template>
           </UiButton>
@@ -282,7 +290,8 @@ function handleNameEscape(event: KeyboardEvent) {
 .studio-project-name-button:is(:hover, :focus-visible) .studio-project-name-pencil { color: var(--color-gold-soft); }
 .studio-project-name span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .studio-project-rename { display: flex; align-items: center; gap: 4px; }
-.studio-project-rename input { min-width: 0; height: 34px; padding-inline: 8px; }
+.studio-project-rename :deep(.ui-field) { flex: 1; min-width: 0; }
+.studio-project-rename :deep(.ui-input) { min-width: 0; height: 34px; padding-inline: 8px; }
 .studio-project-rename-action { flex: 0 0 32px; padding-inline: 0; }
 .studio-project-nav { grid-area: steps; width: min(100%, 416px); justify-self: center; }
 .studio-project-meta-wrap { grid-area: meta; display: flex; align-items: center; gap: 8px 10px; min-width: 0; max-width: 100%; }

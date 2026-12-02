@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useElapsedTicker } from '@/composables/useElapsedTicker'
 import { Clapperboard, Sparkles } from 'lucide-vue-next'
+import { storeToRefs } from 'pinia'
 import EmptyState from '@/components/business/EmptyState.vue'
 import MediaHistoryDialog from '@/components/business/MediaHistoryDialog.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import VideoPreview from '@/components/ui/VideoPreview.vue'
 import AssetLibraryDialog from '@/features/assets/AssetLibraryDialog.vue'
+import { useModelCatalogStore } from '@/stores/modelCatalog'
 import { defaultSegmentDuration } from '../components/drama-creation'
 import EpisodeActionDialogs from '../components/EpisodeActionDialogs.vue'
 import EpisodeAssetsSidebar from '../components/EpisodeAssetsSidebar.vue'
@@ -21,17 +22,11 @@ import StudioImportToCanvasDialog from '../components/StudioImportToCanvasDialog
 import { useClipPromptSync } from '../composables/useClipPromptSync'
 import { useClipReferences } from '../composables/useClipReferences'
 import { useClipStoryboardGrid } from '../composables/useClipStoryboardGrid'
-import { storeToRefs } from 'pinia'
-import { useModelCatalogStore } from '@/stores/modelCatalog'
 import { useEpisodeLibraryActions } from '../composables/useEpisodeLibraryActions'
 import { useEpisodeStoryboardActions } from '../composables/useEpisodeStoryboardActions'
 import { useEpisodeVideoBatch } from '../composables/useEpisodeVideoBatch'
-import {
-  findClipStaleAssetReferences,
-  findEpisodeMissingAssetImages,
-  type StaleAssetReference,
-} from '../storyboard-asset-readiness'
-import { computeStoryboardLocks, formatElapsedSeconds } from '../storyboard-job-helpers'
+import { useEpisodeWorkbenchUi } from '../composables/useEpisodeWorkbenchUi'
+import { computeStoryboardLocks } from '../storyboard-job-helpers'
 import { useStoryboardJobStore } from '../storyboard-job-store'
 import {
   buildEpisodeNavItems,
@@ -41,7 +36,7 @@ import {
   resolveNeighborEpisodes,
   type StudioProject,
 } from '../studio-project'
-import type { StoryboardClip } from '../studio-storyboard'
+import './studio-episode-view.css'
 
 const props = defineProps<{ project: StudioProject }>()
 const route = useRoute()
@@ -68,45 +63,16 @@ const storyboard = computed(() => (episode.value ? props.project.storyboards?.[n
 const clips = computed(() => storyboard.value?.clips ?? [])
 const selectedId = ref<number>()
 const clip = computed(() => clips.value.find(({ id }) => selectedId.value === id) ?? clips.value[0])
-const episodeMissingAssets = computed(() =>
-  findEpisodeMissingAssetImages(props.project, number.value),
-)
-const staleAssetsByClipId = computed(() => {
-  const map = new Map<number, StaleAssetReference[]>()
-  const assets = props.project.assets ?? []
-  for (const item of clips.value) {
-    const stale = findClipStaleAssetReferences(item, assets)
-    if (stale.length > 0) {
-      map.set(item.id, stale)
-    }
-  }
-  return map
-})
-const staleClipIds = computed(() => new Set(staleAssetsByClipId.value.keys()))
-const currentClipStaleAssets = computed(() =>
-  clip.value ? (staleAssetsByClipId.value.get(clip.value.id) ?? []) : [],
-)
 const selectedClipIndex = computed(() =>
   clip.value ? clips.value.findIndex((item) => item.id === clip.value!.id) : -1,
 )
 const readyCount = computed(() => clips.value.filter(({ videoUrl }) => videoUrl).length)
 const missingVideoCount = computed(() => clips.value.filter(({ videoUrl, backendId }) => backendId && !videoUrl).length)
-
 const episodeNavItems = computed(() => buildEpisodeNavItems(props.project))
 const neighborEpisodes = computed(() => resolveNeighborEpisodes(number.value, totalEpisodes.value))
 
-const pickerOpen = ref(false)
-const selectMode = ref(false)
-const checkedClipIds = ref<string[]>([])
 const submittingAction = ref(false)
 const reorderingClips = ref(false)
-const previewClip = ref<{ id: number; src: string; poster?: string; title?: string; sourceId?: string | null } | null>(null)
-const previewOpen = computed({
-  get: () => previewClip.value !== null,
-  set: (value: boolean) => {
-    if (!value) previewClip.value = null
-  },
-})
 const refAudioEl = useTemplateRef<HTMLAudioElement>('refAudioEl')
 const clipStrip = useTemplateRef<InstanceType<typeof EpisodeClipStrip>>('clipStrip')
 
@@ -120,10 +86,11 @@ const locks = computed(() =>
     reordering: reorderingClips.value,
   }),
 )
-const checkedSet = computed(() => new Set(checkedClipIds.value))
 
 let flushPromptSaveFn: () => Promise<void> = async () => {}
 let isCurrentClipLockedFn: () => boolean = () => false
+let stopRefAudioFn: () => void = () => {}
+let clearSelectionFn: () => void = () => {}
 
 const {
   batchOpen,
@@ -163,14 +130,10 @@ const {
   isEpisodeActionsLocked: () => locks.value.episodeActionsLocked,
   isCurrentClipLocked: () => isCurrentClipLockedFn(),
   flushPromptSave: () => flushPromptSaveFn(),
-  onAfterBatchSubmitted: () => {
-    selectMode.value = false
-    checkedClipIds.value = []
-  },
+  onAfterBatchSubmitted: () => clearSelectionFn(),
 })
 
 const gridGeneratingRef = computed(() => grid.isCurrentClipGridGenerating.value)
-
 const currentClipLocked = computed(() =>
   Boolean(
     submittingAction.value
@@ -212,6 +175,7 @@ const {
   flushPromptSave,
   audioElement: refAudioEl,
 })
+stopRefAudioFn = stopRefAudio
 
 const grid = useClipStoryboardGrid({
   project: projectRef,
@@ -224,6 +188,36 @@ const grid = useClipStoryboardGrid({
   flushPromptSave,
 })
 
+const canCompose = computed(
+  () =>
+    clips.value.length > 0
+    && readyCount.value === clips.value.length
+    && !locks.value.episodeActionsLocked
+    && !hasActiveVideoJobs.value,
+)
+
+let anyDialogOpenFn: () => boolean = () => false
+const workbench = useEpisodeWorkbenchUi({
+  project: projectRef,
+  projectName,
+  episodeNumber: number,
+  totalEpisodes,
+  clips,
+  clip,
+  selectedId,
+  neighborEpisodes,
+  episodeJob,
+  anyDialogOpen: computed(() => anyDialogOpenFn()),
+  isClipGenerating,
+  flushPromptSave,
+  stopRefAudio: () => stopRefAudioFn(),
+  openBatchDialog,
+})
+clearSelectionFn = () => {
+  workbench.selectMode.value = false
+  workbench.checkedClipIds.value = []
+}
+
 const {
   batchCollectingClips,
   checkedCollectableClips,
@@ -233,16 +227,8 @@ const {
   projectName,
   episodeNumber: number,
   clips,
-  checkedSet,
+  checkedSet: workbench.checkedSet,
 })
-
-const canCompose = computed(
-  () =>
-    clips.value.length > 0
-    && readyCount.value === clips.value.length
-    && !locks.value.episodeActionsLocked
-    && !hasActiveVideoJobs.value,
-)
 
 const {
   deleteOpen,
@@ -292,7 +278,7 @@ const {
   hasActiveVideoJobs,
   canCompose,
   isClipGenerating,
-  episodeMissingAssets,
+  episodeMissingAssets: workbench.episodeMissingAssets,
   goToAssets: () => {
     void router.push({ name: 'studio-assets', params: { projectId: props.project.id } })
   },
@@ -301,141 +287,22 @@ const {
   focusSelectedOrAdd: () => clipStrip.value?.focusSelectedOrAdd(),
 })
 
-const episodeJobTitle = computed(() => {
-  const action = episodeJob.value?.action
-  if (action === 'compose') return `正在合成第 ${number.value} 集完整视频`
-  if (action === 'clip_regenerate') return '正在重生成片段分镜'
-  if (action === 'clip_create') return `正在为第 ${number.value} 集 AI 生成新片段`
-  return `正在拆解第 ${number.value} 集分镜`
-})
-
-const nowMs = useElapsedTicker(() => episodeJob.value?.status === 'running')
-const elapsedLabel = computed(() =>
-  episodeJob.value?.status === 'running'
-    ? formatElapsedSeconds(Math.floor((nowMs.value - episodeJob.value.startedAt) / 1000))
-    : '',
-)
+anyDialogOpenFn = () =>
+  deleteOpen.value
+  || batchOpen.value
+  || regenOpen.value
+  || addClipOpen.value
+  || grid.gridDialogOpen.value
+  || clipHistoryOpen.value
 
 watch(number, () => {
   selectedId.value = undefined
-  pickerOpen.value = false
   batchOpen.value = false
-  canvasImportOpen.value = false
-  canvasImportClip.value = null
   grid.gridDialogOpen.value = false
   resetEpisodeDialogs()
-  selectMode.value = false
-  checkedClipIds.value = []
-  previewClip.value = null
+  workbench.resetUiState()
   stopRefAudio()
 })
-
-const canvasImportOpen = ref(false)
-const canvasImportClip = ref<{ backendId: string; index: number } | null>(null)
-
-async function openCanvasImport(targetClip?: StoryboardClip | null) {
-  if (!props.project.persisted) return
-  try {
-    await flushPromptSave()
-  } catch {
-    // Allow opening dialog even if prompt flush fails transiently.
-  }
-  canvasImportClip.value = targetClip?.backendId
-    ? { backendId: targetClip.backendId, index: targetClip.id }
-    : null
-  canvasImportOpen.value = true
-}
-
-async function switchEpisode(targetNumber: number) {
-  if (!isEpisodeNumber(targetNumber, totalEpisodes.value) || targetNumber === number.value) return
-  stopRefAudio()
-  try {
-    await flushPromptSave()
-  } catch {
-    // Allow episode switch even if background flush fails transiently.
-  }
-  await router.push({
-    name: 'studio-episode',
-    params: { projectId: props.project.id, episode: targetNumber },
-  })
-}
-
-const anyDialogOpen = computed(
-  () =>
-    deleteOpen.value
-    || pickerOpen.value
-    || batchOpen.value
-    || regenOpen.value
-    || addClipOpen.value
-    || grid.gridDialogOpen.value
-    || clipHistoryOpen.value
-    || previewOpen.value,
-)
-
-function handleEpisodeKeydown(event: KeyboardEvent) {
-  if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-  if (anyDialogOpen.value) return
-  const activeEl = document.activeElement as HTMLElement | null
-  if (
-    activeEl
-    && (activeEl.tagName === 'INPUT'
-      || activeEl.tagName === 'TEXTAREA'
-      || activeEl.isContentEditable)
-  ) {
-    return
-  }
-  const target = event.key === 'ArrowLeft' ? neighborEpisodes.value.prev : neighborEpisodes.value.next
-  if (target !== null) {
-    event.preventDefault()
-    void switchEpisode(target)
-  }
-}
-
-onMounted(() => {
-  window.addEventListener('keydown', handleEpisodeKeydown)
-})
-
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', handleEpisodeKeydown)
-})
-
-function openClipPreview(item: { id: number; backendId?: string; videoUrl?: string; previewUrl?: string }) {
-  if (!item.videoUrl) return
-  selectedId.value = item.id
-  previewClip.value = {
-    id: item.id,
-    src: item.videoUrl,
-    poster: item.previewUrl,
-    title: `${projectName.value} · 第${number.value}集 片段${item.id}`,
-    sourceId: item.backendId ?? null,
-  }
-}
-
-function openRefVideoPreview(url: string, previewTitle: string) {
-  stopRefAudio()
-  previewClip.value = { id: 0, src: url, title: previewTitle }
-}
-
-function toggleSelectMode() {
-  selectMode.value = !selectMode.value
-  if (!selectMode.value) checkedClipIds.value = []
-}
-
-function toggleClipCheck(item: StoryboardClip) {
-  if (!item.backendId || isClipGenerating(item)) return
-  const id = item.backendId
-  if (checkedSet.value.has(id)) {
-    checkedClipIds.value = checkedClipIds.value.filter((v) => v !== id)
-  } else {
-    checkedClipIds.value = [...checkedClipIds.value, id]
-  }
-}
-
-function openBatchFromSelection() {
-  if (!checkedClipIds.value.length) return
-  void openBatchDialog([...checkedClipIds.value])
-}
 </script>
 
 <template>
@@ -460,17 +327,17 @@ function openBatchFromSelection() {
       :episode-nav-items="episodeNavItems"
       :prev-episode-number="neighborEpisodes.prev"
       :next-episode-number="neighborEpisodes.next"
-      @switch-episode="switchEpisode"
+      @switch-episode="workbench.switchEpisode"
       @open-batch-dialog="openBatchDialog()"
       @open-regen-dialog="openRegenDialog"
-      @open-canvas-import="openCanvasImport()"
+      @open-canvas-import="workbench.openCanvasImport()"
       @compose-episode="composeEpisode"
     />
 
     <EpisodeJobBanners
       :episode-job="episodeJob"
-      :episode-job-title="episodeJobTitle"
-      :elapsed-label="elapsedLabel"
+      :episode-job-title="workbench.episodeJobTitle.value"
+      :elapsed-label="workbench.elapsedLabel.value"
       :can-compose="canCompose"
       :episode-actions-locked="locks.episodeActionsLocked"
       :batch-summary="batchSummary"
@@ -502,8 +369,8 @@ function openBatchFromSelection() {
           :has-storyboard-grid="grid.hasStoryboardGrid.value"
           :playing-ref-audio-id="playingRefAudioId"
           @open-grid-dialog="grid.openGridDialog(currentClipLocked)"
-          @open-picker="pickerOpen = true"
-          @open-ref-video-preview="openRefVideoPreview"
+          @open-picker="workbench.pickerOpen.value = true"
+          @open-ref-video-preview="workbench.openRefVideoPreview"
           @toggle-ref-audio="toggleRefAudio"
           @remove-reference="removeReferenceAsset"
           @switch-variant="switchReferenceVariant"
@@ -531,13 +398,13 @@ function openBatchFromSelection() {
           :is-clip-generating="isClipGenerating(clip)"
           :is-submitting-clip="submittingClipId === clip.backendId"
           :estimated-video-quote="estimatedVideoQuote"
-          :stale-assets="currentClipStaleAssets"
+          :stale-assets="workbench.currentClipStaleAssets.value"
           @update-prompt="updatePrompt"
           @dismiss-clip-alert="dismissClipJobAlert"
           @switch-to-long-video-model="switchToLongVideoModel"
           @commit-duration="commitClipDuration"
           @open-history="clipHistoryOpen = true"
-          @import-clip-to-canvas="openCanvasImport(clip)"
+          @import-clip-to-canvas="workbench.openCanvasImport(clip)"
           @rewrite-stale-clip="rewriteClipForUpdatedScene(clip)"
           @generate-video="generateClipVideo"
         />
@@ -551,25 +418,25 @@ function openBatchFromSelection() {
           :selected-clip-id="clip?.id"
           :selected-clip-index="selectedClipIndex"
           :persisted="Boolean(project.persisted)"
-          :select-mode="selectMode"
-          :checked-ids="checkedSet"
-          :checked-count="checkedClipIds.length"
+          :select-mode="workbench.selectMode.value"
+          :checked-ids="workbench.checkedSet.value"
+          :checked-count="workbench.checkedClipIds.value.length"
           :checked-collectable-count="checkedCollectableClips.length"
           :batch-collecting="batchCollectingClips"
           :reordering="reorderingClips"
           :locked="locks.structureLocked"
           :regenerating-clip-id="locks.regeneratingClipId"
-          :stale-clip-ids="staleClipIds"
+          :stale-clip-ids="workbench.staleClipIds.value"
           :is-clip-generating="isClipGenerating"
           :clip-job-progress="clipJobProgress"
           :clip-failed-reason="clipFailedReason"
           @select="selectedId = $event"
           @move="moveClipOrder"
-          @toggle-select-mode="toggleSelectMode"
-          @toggle-check="toggleClipCheck"
-          @open-batch-from-selection="openBatchFromSelection"
+          @toggle-select-mode="workbench.toggleSelectMode"
+          @toggle-check="workbench.toggleClipCheck"
+          @open-batch-from-selection="workbench.openBatchFromSelection"
           @collect-selection="collectSelectedClips"
-          @preview="openClipPreview"
+          @preview="workbench.openClipPreview"
           @delete="confirmClipDeletion"
           @add="addClip"
         />
@@ -618,15 +485,15 @@ function openBatchFromSelection() {
     />
 
     <StudioImportToCanvasDialog
-      v-model:open="canvasImportOpen"
+      v-model:open="workbench.canvasImportOpen.value"
       :project-id="project.id"
       :project-name="projectName"
       :episode-number="number"
-      :clip="canvasImportClip"
+      :clip="workbench.canvasImportClip.value"
     />
 
     <AssetLibraryDialog
-      v-model:open="pickerOpen"
+      v-model:open="workbench.pickerOpen.value"
       title="素材库"
       mode="multiple"
       :allowed-kinds="['image', 'video', 'audio']"
@@ -641,13 +508,13 @@ function openBatchFromSelection() {
     <audio ref="refAudioEl" hidden @ended="playingRefAudioId = null" />
 
     <VideoPreview
-      v-if="previewClip"
-      v-model:open="previewOpen"
-      :src="previewClip.src"
-      :poster="previewClip.poster"
-      :title="previewClip.title || `片段 ${previewClip.id}`"
+      v-if="workbench.previewClip.value"
+      v-model:open="workbench.previewOpen.value"
+      :src="workbench.previewClip.value.src"
+      :poster="workbench.previewClip.value.poster"
+      :title="workbench.previewClip.value.title || `片段 ${workbench.previewClip.value.id}`"
       :collectable="project.persisted"
-      :library-source-id="previewClip.sourceId ?? null"
+      :library-source-id="workbench.previewClip.value.sourceId ?? null"
       autoplay
     />
 
@@ -687,7 +554,7 @@ function openBatchFromSelection() {
       :ready-count="readyCount"
       :submitting-action="submittingAction"
       :episode-actions-locked="locks.episodeActionsLocked"
-      :missing-assets="episodeMissingAssets"
+      :missing-assets="workbench.episodeMissingAssets.value"
       :add-clip-max-duration="addClipMaxDuration"
       :add-clip-duration-presets="addClipDurationPresets"
       :add-clip-busy="addClipBusy"
@@ -714,111 +581,3 @@ function openBatchFromSelection() {
     />
   </section>
 </template>
-
-<style scoped>
-.episode-workbench {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  height: 100%;
-  min-width: 0;
-  min-height: 0;
-}
-
-.episode-layout {
-  flex: 1;
-  display: grid;
-  grid-template-columns: clamp(196px, 20%, 268px) minmax(0, 1fr);
-  min-height: 0;
-  overflow: hidden;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-panel);
-  background: var(--color-surface);
-}
-
-.episode-layout--solo {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.episode-editor {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  height: 100%;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.episode-clip-empty {
-  grid-row: 1 / 3;
-  align-self: center;
-}
-
-.episode-empty {
-  align-self: center;
-}
-
-.episode-skeleton-panel {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  padding: 24px;
-  min-height: 280px;
-}
-
-.episode-skeleton-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-  gap: 12px;
-}
-
-.episode-skeleton-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-panel);
-  background: rgb(255 255 255 / 2%);
-}
-
-.episode-skeleton-line {
-  display: block;
-  height: 11px;
-  border-radius: 6px;
-  background: rgb(255 255 255 / 7%);
-  animation: episode-pulse 1.5s ease-in-out infinite;
-}
-
-.episode-skeleton-line.is-short {
-  width: 42%;
-  height: 13px;
-}
-
-.episode-skeleton-line.is-mid {
-  width: 68%;
-}
-
-@keyframes episode-pulse {
-  0%, 100% { opacity: 0.45; }
-  50% { opacity: 0.9; }
-}
-
-@container (max-width: 640px) {
-  .episode-layout {
-    grid-template: auto 1fr / minmax(0, 1fr);
-    min-height: 0;
-    overflow: visible;
-  }
-
-  .episode-editor {
-    height: auto;
-    overflow: visible;
-  }
-
-  .episode-empty {
-    min-height: 280px;
-  }
-}
-</style>

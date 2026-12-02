@@ -2,7 +2,7 @@ import { ref } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import { apiErrorMessage } from '@/lib/api-error'
-import { isJobWatchAbortedError, watchJob } from '@/lib/jobs'
+import { isJobWatchAbortedError, JobFailureError, watchJob } from '@/lib/jobs'
 import { getProjectDetail } from './api'
 import type { JobOut, ProjectDetailOut } from './api-types'
 import { useStudioStore } from './studio-store'
@@ -122,9 +122,10 @@ export function createProjectJobTracker<TSnapshot extends TrackedJobBaseSnapshot
       return
     }
     state.inFlight = true
+    const refreshSeq = studio.beginDetailFetch(projectId)
     void getProjectDetail(projectId)
       .then((detail) => {
-        studio.hydrateProjectDetail(detail)
+        studio.hydrateProjectDetail(detail, refreshSeq)
       })
       .catch(() => {
         // 忽略中间态刷新波动，下一次进度推送或终态会重新同步。
@@ -217,6 +218,7 @@ export function createProjectJobTracker<TSnapshot extends TrackedJobBaseSnapshot
           // 忽略拉取异常，保留错误提示。
         }
 
+        const isReview = error instanceof JobFailureError && error.status === 'review'
         const message = apiErrorMessage(error)
         const current = jobsByKey.value[key]
         if (!current || current.jobId === job.id) {
@@ -229,7 +231,7 @@ export function createProjectJobTracker<TSnapshot extends TrackedJobBaseSnapshot
             [key]: failedSnapshot,
           }
         }
-        ui.notify(message, 'error')
+        ui.notify(message, isReview ? 'info' : 'error')
       })
       .finally(() => {
         if (activeControllers.get(job.id) === controller) {

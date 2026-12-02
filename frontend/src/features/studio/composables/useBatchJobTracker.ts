@@ -1,5 +1,6 @@
 import { computed, onUnmounted, ref, watch, type Ref } from 'vue'
-import type { JobOut, ProjectDetailOut } from '../api-types'
+import type { JobOut, ProjectDetailOut } from '../api-types.ts'
+import { useBatchJobStore } from '../batch-job-store.ts'
 
 export interface BatchTrackerState<TMeta> {
   meta: TMeta
@@ -75,7 +76,11 @@ export function applyTerminalJobStatus<TMeta>(
     delete tracker.failedById[targetId]
     return true
   }
-  if (status === 'failed' || status === 'review') {
+  if (status === 'review') {
+    tracker.failedById[targetId] = errorMessage || '任务等待后台核对（积分冻结中）'
+    return true
+  }
+  if (status === 'failed') {
     tracker.failedById[targetId] = errorMessage || fallbackError
     return true
   }
@@ -126,6 +131,7 @@ export function computeBatchSummary<TMeta>(
 
 export interface UseBatchJobTrackerOptions<TMeta> {
   jobType: 'asset_image' | 'clip_video'
+  storageKey?: () => string
   pollIntervalMs: number
   fallbackErrorMessage: string
   canPoll: () => boolean
@@ -139,9 +145,44 @@ export interface UseBatchJobTrackerOptions<TMeta> {
   onBatchComplete?: (result: { okCount: number; failCount: number; meta: TMeta }) => void
 }
 
+const MAX_FETCH_JOB_RETRIES = 5
+
 export function useBatchJobTracker<TMeta>(options: UseBatchJobTrackerOptions<TMeta>) {
-  const tracker = ref<BatchTrackerState<TMeta> | null>(null) as Ref<BatchTrackerState<TMeta> | null>
-  const checkedJobTerminals = new Set<string>()
+  const batchStore = options.storageKey ? useBatchJobStore() : null
+  const localTracker = ref<BatchTrackerState<TMeta> | null>(null) as Ref<BatchTrackerState<TMeta> | null>
+  const localCheckedJobTerminals = new Set<string>()
+  const localFetchJobFailures = new Map<string, number>()
+
+  const tracker = computed<BatchTrackerState<TMeta> | null>({
+    get() {
+      if (batchStore && options.storageKey) {
+        return batchStore.getTracker<TMeta>(options.storageKey())
+      }
+      return localTracker.value
+    },
+    set(next) {
+      if (batchStore && options.storageKey) {
+        batchStore.setTracker<TMeta>(options.storageKey(), next)
+      } else {
+        localTracker.value = next
+      }
+    },
+  })
+
+  function getCheckedTerminals(): Set<string> {
+    if (batchStore && options.storageKey) {
+      return batchStore.getCheckedTerminals(options.storageKey())
+    }
+    return localCheckedJobTerminals
+  }
+
+  function getFetchFailures(): Map<string, number> {
+    if (batchStore && options.storageKey) {
+      return batchStore.getFetchFailures(options.storageKey())
+    }
+    return localFetchJobFailures
+  }
+
   let pollTimer: ReturnType<typeof setInterval> | null = null
   let pollingInFlight = false
 
@@ -183,6 +224,8 @@ export function useBatchJobTracker<TMeta>(options: UseBatchJobTrackerOptions<TMe
           .map((j) => j.id),
       )
 
+      const checkedJobTerminals = getCheckedTerminals()
+      const fetchJobFailures = getFetchFailures()
       const current = tracker.value
       if (current) {
         const newlyFinished = Object.keys(current.jobToTarget).filter(
@@ -199,14 +242,37 @@ export function useBatchJobTracker<TMeta>(options: UseBatchJobTrackerOptions<TMe
               job.errorMessage,
               options.fallbackErrorMessage,
             )
-            if (!terminal) checkedJobTerminals.delete(jid)
+            if (terminal) {
+              fetchJobFailures.delete(jid)
+            } else {
+              checkedJobTerminals.delete(jid)
+            }
           } catch {
-            checkedJobTerminals.delete(jid)
+            const failCount = (fetchJobFailures.get(jid) ?? 0) + 1
+            fetchJobFailures.set(jid, failCount)
+            if (failCount >= MAX_FETCH_JOB_RETRIES) {
+              applyTerminalJobStatus(
+                current,
+                jid,
+                'failed',
+                '状态同步失败，请刷新核对结果',
+                options.fallbackErrorMessage,
+              )
+              fetchJobFailures.delete(jid)
+            } else {
+              checkedJobTerminals.delete(jid)
+            }
           }
         }
       }
 
-      if (!options.isStillRunning(detail)) {
+      const hasUnresolvedTracked = Boolean(
+        current
+        && !current.dismissed
+        && Object.keys(current.jobToTarget).some((jid) => !checkedJobTerminals.has(jid)),
+      )
+
+      if (!options.isStillRunning(detail) && !hasUnresolvedTracked) {
         stopPolling()
         if (current && inScope(current.meta) && !current.dismissed) {
           const okCount = current.succeededIds.length
@@ -231,6 +297,11 @@ export function useBatchJobTracker<TMeta>(options: UseBatchJobTrackerOptions<TMe
       && !existing.dismissed
       && !!summary.value
       && !summary.value.finished
+    const checkedJobTerminals = getCheckedTerminals()
+    const fetchJobFailures = getFetchFailures()
+    for (const job of jobs) {
+      fetchJobFailures.delete(job.id)
+    }
     tracker.value = mergeTrackedJobs(existing, jobs, meta, shouldMerge, checkedJobTerminals)
   }
 

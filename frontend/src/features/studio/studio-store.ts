@@ -1,5 +1,6 @@
 import { acceptHMRUpdate, defineStore } from 'pinia'
 import { ref } from 'vue'
+import { createClientId } from '../../lib/http.ts'
 import { defaultEpisodeDuration, defaultSegmentDuration } from './components/drama-creation.ts'
 import type { DramaSettings } from './components/drama-creation.ts'
 import type {
@@ -51,6 +52,29 @@ function toDramaSettings(settings: BackendSettings): DramaSettings {
 
 export const useStudioStore = defineStore('studio', () => {
   const projects = ref<StudioProject[]>([])
+  const dirtyClipPrompts = new Map<string, string>()
+  const detailRequestSeq = new Map<string, number>()
+  const appliedDetailSeq = new Map<string, number>()
+
+  function clipDirtyKey(projectId: string, clipBackendId: string) {
+    return `${projectId}:${clipBackendId}`
+  }
+
+  function markClipPromptDirty(projectId: string, clipBackendId: string, prompt: string) {
+    dirtyClipPrompts.set(clipDirtyKey(projectId, clipBackendId), prompt)
+  }
+
+  function clearClipPromptDirty(projectId: string, clipBackendId: string, savedPrompt?: string) {
+    const key = clipDirtyKey(projectId, clipBackendId)
+    if (savedPrompt !== undefined && dirtyClipPrompts.get(key) !== savedPrompt) return
+    dirtyClipPrompts.delete(key)
+  }
+
+  function beginDetailFetch(projectId: string): number {
+    const next = (detailRequestSeq.get(projectId) ?? 0) + 1
+    detailRequestSeq.set(projectId, next)
+    return next
+  }
 
   function getProject(id: string) {
     return projects.value.find((project) => project.id === id)
@@ -58,12 +82,21 @@ export const useStudioStore = defineStore('studio', () => {
 
   function clearProjects() {
     projects.value = []
+    dirtyClipPrompts.clear()
+    detailRequestSeq.clear()
+    appliedDetailSeq.clear()
   }
 
   function removeProject(id: string) {
     const index = projects.value.findIndex((project) => project.id === id)
     if (index < 0) return false
     projects.value.splice(index, 1)
+    const prefix = `${id}:`
+    for (const key of dirtyClipPrompts.keys()) {
+      if (key.startsWith(prefix)) dirtyClipPrompts.delete(key)
+    }
+    detailRequestSeq.delete(id)
+    appliedDetailSeq.delete(id)
     return true
   }
 
@@ -126,7 +159,19 @@ export const useStudioStore = defineStore('studio', () => {
     projects.value = next
   }
 
-  function hydrateProjectDetail(detail: ProjectDetailOut): StudioProject {
+  function hydrateProjectDetail(detail: ProjectDetailOut, requestSeq?: number): StudioProject {
+    if (requestSeq !== undefined) {
+      const prevApplied = appliedDetailSeq.get(detail.id) ?? 0
+      if (requestSeq < prevApplied) {
+        const existing = getProject(detail.id)
+        if (existing) return existing
+      }
+      appliedDetailSeq.set(detail.id, requestSeq)
+    } else {
+      const next = (detailRequestSeq.get(detail.id) ?? 0) + 1
+      detailRequestSeq.set(detail.id, next)
+      appliedDetailSeq.set(detail.id, next)
+    }
     const settings = toDramaSettings({
       ...detail.settings,
       name: detail.name,
@@ -174,6 +219,7 @@ export const useStudioStore = defineStore('studio', () => {
       prompt: item.prompt,
       ...(item.voice ? { voice: item.voice } : {}),
       ...(item.imageUrl ? { imageUrl: item.imageUrl } : {}),
+      ...(item.imageKey ? { imageKey: item.imageKey } : {}),
       ...(item.imageModelId ? { imageModelId: item.imageModelId } : {}),
       ...(item.imageTier ? { imageTier: item.imageTier } : {}),
       imageStatus: item.imageStatus,
@@ -242,11 +288,12 @@ export const useStudioStore = defineStore('studio', () => {
             ...(ref.cellMapping?.length ? { cellMapping: ref.cellMapping } : {}),
           }
         })
+        const dirtyPrompt = dirtyClipPrompts.get(clipDirtyKey(detail.id, clip.id))
         return {
           id: clip.clipIndex,
           backendId: clip.id,
           durationSeconds: clip.durationSeconds,
-          prompt: clip.prompt,
+          prompt: dirtyPrompt ?? clip.prompt,
           assetIds: refs.map((ref) => ref.assetId),
           references: refs,
           ...(clip.gridPlan ? { gridPlan: clip.gridPlan } : {}),
@@ -606,7 +653,7 @@ export const useStudioStore = defineStore('studio', () => {
     const fields = normalizeAssetDraft(draft)
     if (!project || !fields.name) return false
 
-    const assetId = crypto.randomUUID()
+    const assetId = createClientId()
     const voice = kind === 'character' ? (fields.voice ?? '') : ''
     const assets = (project.assets ??= [])
     assets.push({ id: assetId, kind, ...fields, voice })
@@ -719,6 +766,7 @@ export const useStudioStore = defineStore('studio', () => {
       prompt: persisted.prompt,
       ...(persisted.voice ? { voice: persisted.voice } : {}),
       ...(persisted.imageUrl ? { imageUrl: persisted.imageUrl } : {}),
+      ...(persisted.imageKey ? { imageKey: persisted.imageKey } : {}),
       ...(persisted.imageModelId ? { imageModelId: persisted.imageModelId } : {}),
       ...(persisted.imageTier ? { imageTier: persisted.imageTier } : {}),
       imageStatus: persisted.imageStatus,
@@ -759,7 +807,7 @@ export const useStudioStore = defineStore('studio', () => {
   }
 
   return {
-    projects, syncProjectSummaries, hydrateProjectDetail, clearProjects, removeProject, replaceScript, replaceEpisode, applyAppendedEpisode, getProject, renameProject, applyProjectMeta, appendEpisode, saveEpisode, saveStructuredEpisode, confirmScript,
+    projects, syncProjectSummaries, hydrateProjectDetail, beginDetailFetch, markClipPromptDirty, clearClipPromptDirty, clearProjects, removeProject, replaceScript, replaceEpisode, applyAppendedEpisode, getProject, renameProject, applyProjectMeta, appendEpisode, saveEpisode, saveStructuredEpisode, confirmScript,
     applyAssets, applyStoryboard, applyPersistedAsset, applyPersistedClip,
     createAsset, saveAsset, removeAsset, saveClipPrompt, saveClipDuration, reorderClips, appendClip, removeClip,
   }

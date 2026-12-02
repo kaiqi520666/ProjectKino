@@ -264,8 +264,8 @@ function resetRatio() {
 
 .vp-trigger:hover:not(:disabled),
 .vp-trigger[data-state="open"] {
-  border-color: rgb(240 184 75 / 55%);
-  background: rgb(255 255 255 / 4%);
+  border-color: var(--gold-border-strong);
+  background: var(--surface-soft);
 }
 
 .vp-trigger:disabled {
@@ -290,13 +290,13 @@ function resetRatio() {
 
 <style>
 .vp-popover {
-  z-index: 110;
+  z-index: var(--z-popover);
   width: min(340px, calc(100vw - 24px));
   padding: 14px 16px 16px;
   border-radius: 14px;
-  border: 1px solid rgb(255 255 255 / 14%);
-  background: #13141a;
-  box-shadow: 0 22px 60px rgb(0 0 0 / 65%);
+  border: 1px solid var(--border-control);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -313,7 +313,7 @@ function resetRatio() {
 .vp-head strong {
   font-size: 13.5px;
   font-weight: 600;
-  color: #f3f4f6;
+  color: var(--color-text);
 }
 
 .vp-reset-btn {
@@ -322,15 +322,15 @@ function resetRatio() {
   gap: 4px;
   padding: 2px 7px;
   border-radius: 6px;
-  border: 1px solid rgb(240 184 75 / 30%);
-  background: rgb(240 184 75 / 8%);
+  border: 1px solid var(--gold-border-subtle);
+  background: var(--gold-tint-subtle);
   color: var(--color-gold-soft);
   font-size: 11px;
   cursor: pointer;
 }
 
 .vp-reset-btn:hover {
-  background: rgb(240 184 75 / 16%);
+  background: var(--gold-tint-strong);
 }
 
 .vp-section {
@@ -380,7 +380,7 @@ function resetRatio() {
   padding: 7px 6px;
   border-radius: 8px;
   border: 1px solid var(--border-control);
-  background: rgb(255 255 255 / 2%);
+  background: var(--surface-ghost);
   color: var(--color-muted);
   cursor: pointer;
   transition: border-color 0.15s, background-color 0.15s, color 0.15s;
@@ -400,11 +400,11 @@ function resetRatio() {
 }
 
 .vp-res-chip:hover {
-  border-color: rgb(240 184 75 / 45%);
+  border-color: var(--gold-border);
 }
 
 .vp-res-chip.is-active {
-  border-color: rgb(240 184 75 / 72%);
+  border-color: var(--gold-border-strong);
   background: var(--gold-tint);
   color: var(--color-gold-soft);
 }
@@ -423,7 +423,7 @@ function resetRatio() {
   height: 29px;
   border-radius: 7px;
   border: 1px solid var(--border-control);
-  background: rgb(255 255 255 / 2%);
+  background: var(--surface-ghost);
   color: var(--color-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -432,12 +432,12 @@ function resetRatio() {
 }
 
 .vp-ratio-chip:hover {
-  border-color: rgb(240 184 75 / 45%);
+  border-color: var(--gold-border);
   color: var(--color-text);
 }
 
 .vp-ratio-chip.is-active {
-  border-color: rgb(240 184 75 / 72%);
+  border-color: var(--gold-border-strong);
   background: var(--gold-tint);
   color: var(--color-gold-soft);
   font-weight: 600;
@@ -450,7 +450,7 @@ function resetRatio() {
   padding: 3px;
   border-radius: 8px;
   border: 1px solid var(--border-subtle);
-  background: rgb(255 255 255 / 2.5%);
+  background: var(--surface-ghost);
 }
 
 .vp-mode-btn {

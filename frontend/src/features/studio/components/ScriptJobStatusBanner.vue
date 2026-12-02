@@ -119,9 +119,9 @@ defineEmits<{
   position: relative;
   flex-shrink: 0;
   overflow: hidden;
-  border: 1px solid rgb(240 184 75 / 26%);
+  border: 1px solid var(--gold-border-subtle);
   border-radius: 8px;
-  background: linear-gradient(90deg, rgb(240 184 75 / 9%), rgb(255 255 255 / 2.5%) 55%, rgb(255 255 255 / 2%));
+  background: linear-gradient(90deg, var(--gold-tint), var(--surface-ghost) 55%, var(--surface-ghost));
 }
 .script-live-bar-main {
   display: flex;
@@ -136,10 +136,10 @@ defineEmits<{
 .script-live-sep { flex-shrink: 0; color: var(--color-muted); }
 .script-live-step { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text); font-size: 13px; }
 .script-live-bar-right { display: flex; flex-shrink: 0; align-items: center; gap: 10px; font-size: 12px; font-variant-numeric: tabular-nums; }
-.script-live-pill { padding: 2px 8px; border: 1px solid rgb(240 184 75 / 28%); border-radius: 999px; background: rgb(240 184 75 / 12%); color: var(--color-gold-soft); font-weight: 500; }
+.script-live-pill { padding: 2px 8px; border: 1px solid var(--gold-border-subtle); border-radius: 999px; background: var(--gold-tint); color: var(--color-gold-soft); font-weight: 500; }
 .script-live-pct { color: var(--color-text); font-weight: 600; }
 .script-live-timer { display: inline-flex; align-items: center; gap: 4px; color: var(--color-muted); }
-.script-live-track { height: 2px; background: rgb(255 255 255 / 7%); }
+.script-live-track { height: 2px; background: var(--surface-hover); }
 .script-live-fill { height: 100%; background: linear-gradient(90deg, var(--color-gold), #ffe09a); transition: width .35s ease; }
 .script-live-spinner { flex-shrink: 0; color: var(--color-gold-soft); animation: script-spin 1.1s linear infinite; }
 .script-live-error {
@@ -161,7 +161,7 @@ defineEmits<{
 .script-live-error-text span { color: var(--color-text); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .script-live-error-actions { display: flex; flex-shrink: 0; align-items: center; gap: 8px; }
 .script-live-dismiss { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--color-muted); transition: background .15s, color .15s; }
-.script-live-dismiss:hover { background: rgb(255 255 255 / 8%); color: var(--color-text); }
+.script-live-dismiss:hover { background: var(--surface-active); color: var(--color-text); }
 @keyframes script-spin {
   to { transform: rotate(360deg); }
 }

@@ -277,7 +277,7 @@ async function submitImport() {
   padding: 9px 11px;
   border-radius: 7px;
   border: 1px solid var(--border-subtle);
-  background: rgb(255 255 255 / 3%);
+  background: var(--surface-subtle);
   font-size: var(--font-size-caption);
   line-height: 1.5;
 }
@@ -288,20 +288,20 @@ async function submitImport() {
 }
 
 .studio-import-alert.is-info {
-  border-color: rgb(128 201 161 / 28%);
-  background: rgb(128 201 161 / 8%);
+  border-color: var(--success-border);
+  background: var(--success-tint);
   color: #bde6cf;
 }
 
 .studio-import-alert.is-warn {
-  border-color: rgb(240 184 75 / 32%);
-  background: rgb(240 184 75 / 9%);
+  border-color: var(--gold-border);
+  background: var(--gold-tint);
   color: var(--color-gold-soft);
 }
 
 .studio-import-alert.is-error {
-  border-color: rgb(239 146 146 / 32%);
-  background: rgb(239 146 146 / 9%);
+  border-color: var(--error-border);
+  background: var(--error-tint);
   color: var(--color-error);
 }
 </style>

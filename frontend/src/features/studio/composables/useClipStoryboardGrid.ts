@@ -3,6 +3,7 @@ import type { PromptReferenceOption } from '@/components/business/prompt-referen
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import { apiErrorMessage } from '@/lib/api-error'
+import { createActionIdempotencyTracker } from '@/lib/http'
 import { isJobWatchAbortedError, JobFailureError, watchJob } from '@/lib/jobs'
 import { getProjectDetail, planClipStoryboardGridApi, startGenerateClipStoryboardGrid } from '../api'
 import type { ModelCatalogItemOut, StoryboardGridCellMappingItem } from '../api-types'
@@ -45,6 +46,7 @@ export function useClipStoryboardGrid(options: UseClipStoryboardGridOptions) {
   const submittingGridClipId = ref<string | null>(null)
   const liveGridStateByClipId = ref<Record<string, { jobId: string; label: string }>>({})
   const activeGridControllers = new Map<string, AbortController>()
+  const idemTracker = createActionIdempotencyTracker()
 
   onBeforeUnmount(() => {
     for (const controller of activeGridControllers.values()) {
@@ -138,8 +140,9 @@ export function useClipStoryboardGrid(options: UseClipStoryboardGridOptions) {
       .then(async () => {
         const prefix = targetClipNo ? `片段 ${targetClipNo} ` : ''
         try {
+          const seq = studio.beginDetailFetch(options.project.value.id)
           const detail = await getProjectDetail(options.project.value.id)
-          studio.hydrateProjectDetail(detail)
+          studio.hydrateProjectDetail(detail, seq)
         } catch {
           // Ignore transient refresh errors; next load will sync.
         }
@@ -322,16 +325,24 @@ export function useClipStoryboardGrid(options: UseClipStoryboardGridOptions) {
     }
     gridDialogOpen.value = false
     submittingGridClipId.value = targetClipId
+    const gridScope = `grid:${options.project.value.id}:${targetClipId}`
+    const idempotencyKey = idemTracker.acquire(gridScope)
     try {
       await options.flushPromptSave()
-      const accepted = await startGenerateClipStoryboardGrid(options.project.value.id, targetClipId, {
-        modelId: currentGridModel.value.id,
-        tier: gridTier.value,
-        ratio,
-        prompt: promptText,
-        ...(gridLayout.value ? { gridLayout: gridLayout.value } : {}),
-        ...(gridCellMapping.value?.length ? { cellMapping: gridCellMapping.value } : {}),
-      })
+      const accepted = await startGenerateClipStoryboardGrid(
+        options.project.value.id,
+        targetClipId,
+        {
+          modelId: currentGridModel.value.id,
+          tier: gridTier.value,
+          ratio,
+          prompt: promptText,
+          ...(gridLayout.value ? { gridLayout: gridLayout.value } : {}),
+          ...(gridCellMapping.value?.length ? { cellMapping: gridCellMapping.value } : {}),
+        },
+        idempotencyKey,
+      )
+      idemTracker.release(gridScope)
       void auth.refreshBalance()
       trackClipGridJob(accepted.job.id, targetClipId, targetClipNo, '生成宫格中…')
       try {
@@ -341,6 +352,7 @@ export function useClipStoryboardGrid(options: UseClipStoryboardGridOptions) {
         // Tracking is already active via watchJob.
       }
     } catch (error) {
+      idemTracker.releaseOnError(gridScope, error)
       ui.notify(apiErrorMessage(error), 'error')
     } finally {
       if (submittingGridClipId.value === targetClipId) {

@@ -148,7 +148,7 @@ const emit = defineEmits<{
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
-  border: 1px solid rgb(240 184 75 / 32%);
+  border: 1px solid var(--gold-border);
   border-radius: var(--radius-panel);
   background: var(--color-surface);
 }
@@ -203,7 +203,7 @@ const emit = defineEmits<{
   height: 4px;
   overflow: hidden;
   border-radius: 999px;
-  background: rgb(255 255 255 / 8%);
+  background: var(--surface-active);
 }
 
 .episode-batch-fill {
@@ -227,7 +227,7 @@ const emit = defineEmits<{
   padding: 1px 8px;
   border-radius: 999px;
   background: var(--gold-tint);
-  border: 1px solid rgb(240 184 75 / 30%);
+  border: 1px solid var(--gold-border-subtle);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }

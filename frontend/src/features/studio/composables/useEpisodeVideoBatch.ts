@@ -2,6 +2,7 @@ import { computed, onMounted, ref, watch, type ComputedRef } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import { apiErrorMessage } from '@/lib/api-error'
+import { createActionIdempotencyTracker } from '@/lib/http'
 import { getJob } from '@/lib/jobs'
 import {
   getProjectDetail,
@@ -50,6 +51,7 @@ export function useEpisodeVideoBatch(options: UseEpisodeVideoBatchOptions) {
 
   const batchOpen = ref(false)
   const batchInitialIds = ref<string[]>([])
+  const idemTracker = createActionIdempotencyTracker()
   const batchSubmitting = ref(false)
   const submittingClipId = ref<string | null>(null)
   const selectedVideoModelId = ref('')
@@ -150,6 +152,7 @@ export function useEpisodeVideoBatch(options: UseEpisodeVideoBatchOptions) {
   const hasActiveVideoJobs = computed(() => activeClipIds.value.size > 0)
   const activeClipCount = computed(() => activeClipIds.value.size)
 
+  let pendingDetailSeq = 0
   const {
     tracker: batchTracker,
     summary: batchSummary,
@@ -159,16 +162,20 @@ export function useEpisodeVideoBatch(options: UseEpisodeVideoBatchOptions) {
     dismiss: dismissBatchBanner,
   } = useBatchJobTracker<VideoBatchMeta>({
     jobType: 'clip_video',
+    storageKey: () => `${options.project.value.id}:clip_video:${options.episodeNumber.value}`,
     pollIntervalMs: 5000,
     fallbackErrorMessage: '视频生成失败',
     canPoll: () => Boolean(options.project.value.persisted),
     activeCount: activeClipCount,
     hasActiveJobs: hasActiveVideoJobs,
     isInScope: (meta) => meta.episodeNumber === options.episodeNumber.value,
-    fetchProjectDetail: () => getProjectDetail(options.project.value.id),
+    fetchProjectDetail: () => {
+      pendingDetailSeq = studio.beginDetailFetch(options.project.value.id)
+      return getProjectDetail(options.project.value.id)
+    },
     fetchJob: getJob,
     onDetail: (detail) => {
-      studio.hydrateProjectDetail(detail)
+      studio.hydrateProjectDetail(detail, pendingDetailSeq)
       void auth.refreshBalance()
     },
     isStillRunning: (detail) => {
@@ -299,9 +306,17 @@ export function useEpisodeVideoBatch(options: UseEpisodeVideoBatchOptions) {
   }) {
     if (batchSubmitting.value) return
     batchSubmitting.value = true
+    const batchScope = `batch-vid:${options.project.value.id}:${options.episodeNumber.value}:${payload.clipIds.join(',')}:${payload.modelId}:${payload.resolution}`
+    const idempotencyKey = idemTracker.acquire(batchScope)
     try {
       await options.flushPromptSave()
-      const res = await startBatchGenerateClipVideos(options.project.value.id, options.episodeNumber.value, payload)
+      const res = await startBatchGenerateClipVideos(
+        options.project.value.id,
+        options.episodeNumber.value,
+        payload,
+        idempotencyKey,
+      )
+      idemTracker.release(batchScope)
       batchOpen.value = false
       options.onAfterBatchSubmitted?.()
 
@@ -324,6 +339,7 @@ export function useEpisodeVideoBatch(options: UseEpisodeVideoBatchOptions) {
         'success',
       )
     } catch (error) {
+      idemTracker.releaseOnError(batchScope, error)
       ui.notify(apiErrorMessage(error), 'error')
     } finally {
       batchSubmitting.value = false
@@ -380,15 +396,23 @@ export function useEpisodeVideoBatch(options: UseEpisodeVideoBatchOptions) {
     const ratio = selectedRatio.value
     const durationSeconds = selectedDuration.value
     submittingClipId.value = backendClipId
+    const clipScope = `vid:${options.project.value.id}:${backendClipId}`
+    const idempotencyKey = idemTracker.acquire(clipScope)
 
     try {
       await options.flushPromptSave()
-      const accepted = await startGenerateClipVideo(options.project.value.id, backendClipId, {
-        modelId,
-        resolution,
-        ratio,
-        durationSeconds,
-      })
+      const accepted = await startGenerateClipVideo(
+        options.project.value.id,
+        backendClipId,
+        {
+          modelId,
+          resolution,
+          ratio,
+          durationSeconds,
+        },
+        idempotencyKey,
+      )
+      idemTracker.release(clipScope)
       trackVideoBatchJobs([accepted.job], {
         episodeNumber: options.episodeNumber.value,
         modelId,
@@ -404,6 +428,7 @@ export function useEpisodeVideoBatch(options: UseEpisodeVideoBatchOptions) {
 
       ui.notify(`已提交片段 ${clipIndex} ${isRedraw ? '重新生成' : '视频生成'}任务，后台渲染中`, 'success')
     } catch (error) {
+      idemTracker.releaseOnError(clipScope, error)
       ui.notify(apiErrorMessage(error), 'error')
     } finally {
       if (submittingClipId.value === backendClipId) submittingClipId.value = null

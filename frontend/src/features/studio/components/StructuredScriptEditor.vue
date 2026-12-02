@@ -234,7 +234,7 @@ async function addBeat(sceneIndex: number, kind: 'action' | 'line') {
   flex: 0 0 auto;
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
-  background: rgb(255 255 255 / 1.8%);
+  background: var(--surface-ghost);
 }
 
 .scene-head {
@@ -242,7 +242,7 @@ async function addBeat(sceneIndex: number, kind: 'action' | 'line') {
   gap: 8px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--border-subtle);
-  background: rgb(255 255 255 / 2%);
+  background: var(--surface-ghost);
 }
 
 .scene-title {
@@ -303,12 +303,12 @@ async function addBeat(sceneIndex: number, kind: 'action' | 'line') {
 
 .scene-lighting-input:hover {
   border-color: var(--border-subtle);
-  background: rgb(255 255 255 / 2%);
+  background: var(--surface-ghost);
 }
 
 .scene-lighting-input:focus {
   outline: none;
-  border-color: rgb(240 184 75 / 50%);
+  border-color: var(--gold-border-strong);
   background: var(--color-elevated);
 }
 
@@ -332,7 +332,7 @@ async function addBeat(sceneIndex: number, kind: 'action' | 'line') {
 
 .beat-row:hover,
 .beat-row:focus-within {
-  background: rgb(255 255 255 / 3%);
+  background: var(--surface-subtle);
 }
 
 .beat-tag {
@@ -344,7 +344,7 @@ async function addBeat(sceneIndex: number, kind: 'action' | 'line') {
   height: 34px;
   border: 1px solid var(--border-subtle);
   border-radius: 6px;
-  background: rgb(255 255 255 / 3%);
+  background: var(--surface-subtle);
   color: var(--color-muted);
   font-size: 12px;
   font-weight: 500;
@@ -358,21 +358,21 @@ async function addBeat(sceneIndex: number, kind: 'action' | 'line') {
   min-height: 34px;
   height: 34px;
   padding: 0 8px 0 10px;
-  border-color: rgb(240 184 75 / 22%);
+  border-color: var(--gold-border-subtle);
   border-radius: 6px;
-  background: rgb(240 184 75 / 8%);
+  background: var(--gold-tint-subtle);
   color: var(--color-gold-soft);
   font-size: 12px;
   font-weight: 500;
 }
 
 .beat-speaker-select :deep(.ui-select-trigger:hover) {
-  border-color: rgb(240 184 75 / 45%);
-  background: rgb(240 184 75 / 12%);
+  border-color: var(--gold-border);
+  background: var(--gold-tint);
 }
 
 .beat-speaker-select :deep(.ui-select-trigger:focus-visible) {
-  border-color: rgb(240 184 75 / 60%);
+  border-color: var(--gold-border-strong);
 }
 
 .beat-delivery,
@@ -382,7 +382,7 @@ async function addBeat(sceneIndex: number, kind: 'action' | 'line') {
   min-height: 34px;
   border: 1px solid transparent;
   border-radius: 6px;
-  background: rgb(255 255 255 / 2.5%);
+  background: var(--surface-ghost);
   color: var(--color-text);
   line-height: 1.5;
   resize: none;
@@ -409,13 +409,13 @@ async function addBeat(sceneIndex: number, kind: 'action' | 'line') {
 .beat-delivery:hover,
 .beat-input:hover {
   border-color: var(--border-subtle);
-  background: rgb(255 255 255 / 4%);
+  background: var(--surface-soft);
 }
 
 .beat-delivery:focus,
 .beat-input:focus {
   outline: none;
-  border-color: rgb(240 184 75 / 55%);
+  border-color: var(--gold-border-strong);
   background: var(--color-elevated);
   color: var(--color-text);
 }
@@ -448,7 +448,7 @@ async function addBeat(sceneIndex: number, kind: 'action' | 'line') {
 }
 
 .beat-icon-btn:hover:not(:disabled) {
-  background: rgb(255 255 255 / 7%);
+  background: var(--surface-hover);
   color: var(--color-text);
 }
 
@@ -467,7 +467,7 @@ async function addBeat(sceneIndex: number, kind: 'action' | 'line') {
   flex-wrap: wrap;
   gap: 8px;
   padding: 8px 14px 12px;
-  border-top: 1px dashed rgb(255 255 255 / 7%);
+  border-top: 1px dashed var(--border-subtle);
 }
 
 .scene-add-btn {
@@ -486,8 +486,8 @@ async function addBeat(sceneIndex: number, kind: 'action' | 'line') {
 }
 
 .scene-add-btn:hover {
-  border-color: rgb(240 184 75 / 40%);
-  background: rgb(240 184 75 / 8%);
+  border-color: var(--gold-border);
+  background: var(--gold-tint-subtle);
   color: var(--color-gold-soft);
 }
 

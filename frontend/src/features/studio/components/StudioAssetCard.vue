@@ -258,7 +258,7 @@ defineEmits<{
 
 <style scoped>
 .studio-asset-card { position: relative; display: flex; flex-direction: column; height: 100%; padding: 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-panel); background: var(--color-surface); transition: border-color .15s; }
-.studio-asset-card.is-generating { border-color: rgb(240 184 75 / 40%); }
+.studio-asset-card.is-generating { border-color: var(--gold-border); }
 .studio-asset-card.is-checked { border-color: var(--color-gold); background: color-mix(in srgb, var(--color-surface) 92%, var(--color-gold) 8%); }
 .studio-asset-card.is-select-mode .studio-asset-details h2 { padding-right: 26px; }
 .studio-asset-main { display: grid; grid-template-columns: 104px minmax(0, 1fr); align-items: start; gap: 12px; margin-bottom: 10px; }
@@ -407,7 +407,7 @@ button.studio-asset-thumb { cursor: zoom-in; }
   opacity: 0.72;
   cursor: pointer;
 }
-.studio-asset-job-close:hover { opacity: 1; background: rgb(255 255 255 / 8%); }
+.studio-asset-job-close:hover { opacity: 1; background: var(--surface-active); }
 .is-spin { animation: spin 1s linear infinite; }
 @keyframes spin {
   from { transform: rotate(0deg); }
