@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { inject, onMounted, reactive, ref } from 'vue'
-import { FolderArchive, RefreshCw, RotateCcw, Search, Trash2 } from 'lucide-vue-next'
+import { FolderArchive, RefreshCw, RotateCcw, Search, Sparkles, Trash2 } from 'lucide-vue-next'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiDataTable, { type DataTableColumn } from '@/components/ui/UiDataTable.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
@@ -10,6 +10,7 @@ import {
   listAdminProjects,
   purgeAdminProject,
   restoreAdminProject,
+  setAdminProjectExample,
   type AdminProjectItem,
 } from '@/features/admin/api'
 import { extractErrorMessage, formatDateTime } from '@/features/admin/format'
@@ -45,6 +46,7 @@ const purgeDialogOpen = ref(false)
 const purgeSubmitting = ref(false)
 const purgeTarget = ref<AdminProjectItem | null>(null)
 const restoringId = ref<string | null>(null)
+const togglingExampleId = ref<string | null>(null)
 
 async function loadProjects(resetPage = false) {
   if (resetPage) page.value = 1
@@ -70,6 +72,23 @@ async function loadProjects(resetPage = false) {
 function selectStatus(status: string) {
   filters.status = status
   loadProjects(true)
+}
+
+async function handleToggleExample(project: AdminProjectItem) {
+  togglingExampleId.value = project.id
+  const next = !project.isExample
+  try {
+    await setAdminProjectExample(project.id, {
+      isExample: next,
+      exampleSort: project.exampleSort ?? 0,
+    })
+    project.isExample = next
+    ui.notify(next ? `已将「${project.name}」设为官方示例` : `已取消「${project.name}」的官方示例展示`, 'success')
+  } catch (err) {
+    ui.notify(extractErrorMessage(err, '更新示例状态失败'), 'error')
+  } finally {
+    togglingExampleId.value = null
+  }
 }
 
 async function handleRestore(project: AdminProjectItem) {
@@ -189,6 +208,9 @@ onMounted(() => loadProjects(true))
         <span class="admin-badge" :class="row.status === 'active' ? 'admin-badge--success' : 'admin-badge--danger'">
           {{ row.status === 'active' ? '进行中' : '已软删留证' }}
         </span>
+        <span v-if="row.isExample" class="admin-badge admin-badge--gold" style="margin-left: 6px;">
+          官方示例
+        </span>
       </template>
       <template #cell-counts="{ row }">
         <span class="admin-num">{{ row.episodeCount }} 集 / {{ row.assetCount }} 资产 / {{ row.clipCount }} 镜头</span>
@@ -227,7 +249,17 @@ onMounted(() => loadProjects(true))
             彻底清理
           </UiButton>
         </div>
-        <span v-else class="admin-cell-sub">正常使用中</span>
+        <div v-else class="admin-actions">
+          <UiButton
+            :variant="row.isExample ? 'outline' : 'secondary'"
+            size="xs"
+            :loading="togglingExampleId === row.id"
+            @click="handleToggleExample(row)"
+          >
+            <template v-if="togglingExampleId !== row.id" #leading><Sparkles :size="12" /></template>
+            {{ row.isExample ? '取消示例' : '设为示例' }}
+          </UiButton>
+        </div>
       </template>
     </UiDataTable>
 

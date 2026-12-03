@@ -10,6 +10,7 @@ from app.core.errors import AppError
 from app.core.schemas import ApiResponse
 from app.db.session import get_session
 from app.modules.admin.schemas import (
+    AdminProjectExampleUpdateRequest,
     AdminProjectItemOut,
     AdminProjectListOut,
 )
@@ -140,6 +141,8 @@ async def admin_list_projects(
             user_email=users_map.get(p.user_id, f"#{p.user_id}"),
             name=p.name,
             status=p.status,
+            is_example=bool(getattr(p, "is_example", False)),
+            example_sort=int(getattr(p, "example_sort", 0) or 0),
             episode_count=ep_counts.get(p.id, 0),
             asset_count=asset_counts.get(p.id, 0),
             clip_count=clip_counts.get(p.id, 0),
@@ -153,6 +156,30 @@ async def admin_list_projects(
     return ApiResponse(
         data=AdminProjectListOut(items=items, total=total, archived_count=archived_count)
     )
+
+@router.patch("/projects/{project_id}/example", response_model=ApiResponse[dict])
+async def admin_set_project_example(
+    project_id: UUID,
+    body: AdminProjectExampleUpdateRequest,
+    _admin: User = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> ApiResponse[dict]:
+    project = await session.scalar(select(Project).where(Project.id == project_id))
+    if project is None:
+        raise AppError(404, "project_not_found", "项目不存在")
+    if body.is_example and project.status != "active":
+        raise AppError(409, "project_not_active", "仅允许将活跃状态的项目设为官方示例")
+    project.is_example = body.is_example
+    project.example_sort = body.example_sort if body.is_example else 0
+    await session.commit()
+    return ApiResponse(
+        data={
+            "id": str(project.id),
+            "isExample": project.is_example,
+            "exampleSort": project.example_sort,
+        }
+    )
+
 
 @router.post("/projects/{project_id}/restore", response_model=ApiResponse[dict])
 async def admin_restore_archived_project(

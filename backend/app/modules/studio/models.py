@@ -26,6 +26,13 @@ class Project(TimestampMixin, Base):
         CheckConstraint("mode IN ('story', 'upload')", name="mode_allowed"),
         CheckConstraint("status IN ('active', 'archived')", name="status_allowed"),
         Index("ix_projects_user_updated", "user_id", "updated_at", "id"),
+        Index(
+            "ix_projects_example_active",
+            "example_sort",
+            "updated_at",
+            "id",
+            postgresql_where=text("is_example AND status = 'active'"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -41,6 +48,8 @@ class Project(TimestampMixin, Base):
     cover_url: Mapped[str | None] = mapped_column(Text)
     script_confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="active")
+    is_example: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    example_sort: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 
 
 class Episode(TimestampMixin, Base):

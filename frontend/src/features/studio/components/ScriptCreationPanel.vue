@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, useId, watch } from 'vue'
-import { ArrowLeft, ArrowRight, Check, FilePenLine, FileUp, Music, Plus } from 'lucide-vue-next'
+import { ArrowLeft, ArrowRight, Check, FilePenLine, FileUp, Music, Plus, Sparkles } from 'lucide-vue-next'
 import FileDropzone from '@/components/business/FileDropzone.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
@@ -10,31 +10,20 @@ import UiSwitch from '@/components/ui/UiSwitch.vue'
 import UiTextarea from '@/components/ui/UiTextarea.vue'
 import { storeToRefs } from 'pinia'
 import { useModelCatalogStore } from '@/stores/modelCatalog'
+import type { AssistStoryOut } from '../api-types'
 import ArtStylePicker from './ArtStylePicker.vue'
 import ImageModelPicker from './ImageModelPicker.vue'
+import StoryAssistDialog from './StoryAssistDialog.vue'
 import VideoModelPicker from './VideoModelPicker.vue'
 import {
-  availableImageTiers,
-  IMAGE_TIER_OPTIONS,
-  resolveDefaultImageModel,
-  resolveDefaultVideoModel,
-  resolveImageTierForModel,
+  availableImageTiers, IMAGE_TIER_OPTIONS,
+  resolveDefaultImageModel, resolveDefaultVideoModel, resolveImageTierForModel,
 } from '../model-defaults'
 import {
-  contentLanguages,
-  episodeDurationPresets,
-  formatDurationLabel,
-  formatDurationPresetLabel,
-  initialDramaSettings,
-  maxEpisodeDuration,
-  maxEpisodesForDuration,
-  maxInitialEpisodes,
-  maxInitialTotalSeconds,
-  maxScriptUploadMb,
-  minEpisodeDuration,
-  resolveDramaSettings,
-  segmentDurations,
-  videoRatios,
+  contentLanguages, episodeDurationPresets, formatDurationLabel, formatDurationPresetLabel,
+  initialDramaSettings, maxEpisodeDuration, maxEpisodesForDuration, maxInitialEpisodes,
+  maxInitialTotalSeconds, maxScriptUploadMb, minEpisodeDuration, resolveDramaSettings,
+  segmentDurations, videoRatios,
 } from './drama-creation'
 import type { DramaCreation } from './drama-creation'
 import { storyMaxLength, validateStory } from './story-input'
@@ -47,6 +36,7 @@ const scriptFileExtensions = ['.txt', '.md'] as const
 const id = useId()
 const formId = `${id}-form`
 const open = ref(false)
+const assistOpen = ref(false)
 const step = ref<CreationStep>(1)
 const preserveDraftOnClose = ref(false)
 const mode = ref<DramaCreation['mode']>('story')
@@ -175,28 +165,26 @@ const estimatedTotalSeconds = computed(() => {
   return draft.value.episodeCount * draft.value.secondsPerEpisode
 })
 const recommendThirtySeconds = computed(
-  () =>
-    typeof draft.value.secondsPerEpisode === 'number' &&
-    draft.value.secondsPerEpisode > 300,
+  () => typeof draft.value.secondsPerEpisode === 'number' && draft.value.secondsPerEpisode > 300,
 )
 function estimatedClipsForSegment(segmentCap: number): number | null {
-  if (typeof draft.value.secondsPerEpisode !== 'number' || draft.value.secondsPerEpisode < minEpisodeDuration) {
-    return null
-  }
+  if (typeof draft.value.secondsPerEpisode !== 'number' || draft.value.secondsPerEpisode < minEpisodeDuration) return null
   return Math.max(1, Math.round(draft.value.secondsPerEpisode / segmentCap))
 }
-const hasValidContent = computed(() =>
-  mode.value === 'story' ? validateStory(story.value) === null : !!file.value,
-)
-const canProceedStep1 = computed(
-  () =>
-    draft.value.name.trim().length > 0 &&
-    hasValidContent.value &&
-    videoRatios.includes(draft.value.ratio) &&
-    contentLanguages.some(({ value }) => value === draft.value.language) &&
-    Boolean(draft.value.visualStyle),
-)
+const hasValidContent = computed(() => (mode.value === 'story' ? validateStory(story.value) === null : !!file.value))
+const canProceedStep1 = computed(() => (
+  draft.value.name.trim().length > 0
+  && hasValidContent.value
+  && videoRatios.includes(draft.value.ratio)
+  && contentLanguages.some(({ value }) => value === draft.value.language)
+  && Boolean(draft.value.visualStyle)
+))
 const canSubmit = computed(() => settings.value !== null && hasValidContent.value)
+
+function applyStoryAssist(result: AssistStoryOut) {
+  draft.value.name = result.name
+  story.value = result.story
+}
 
 function goToStep(target: CreationStep) {
   if (target === 2 && !canProceedStep1.value) return
@@ -236,6 +224,7 @@ watch(open, (isOpen) => {
     preserveDraftOnClose.value = false
     return
   }
+  assistOpen.value = false
   step.value = 1
   mode.value = 'story'
   draft.value = initialDramaSettings()
@@ -314,15 +303,25 @@ watch(open, (isOpen) => {
                 <span><FileUp :size="15" aria-hidden="true" />上传剧本</span>
               </label>
             </div>
-            <UiTextarea
-              v-show="mode === 'story'"
-              v-model="story"
-              label="故事梗概"
-              placeholder="例如：城市停电后，失忆的法医发现自己的旧档案不见了……"
-              :maxlength="storyMaxLength"
-              :rows="4"
-              :required="mode === 'story'"
-            />
+            <div v-show="mode === 'story'" class="drama-story-wrap">
+              <div class="drama-story-head">
+                <label :for="`${id}-story`" class="ui-label">
+                  故事梗概<span class="ui-required" aria-hidden="true">*</span>
+                </label>
+                <UiButton variant="outline" size="xs" :disabled="busy" @click="assistOpen = true">
+                  <template #leading><Sparkles :size="12" aria-hidden="true" /></template>
+                  AI 帮写
+                </UiButton>
+              </div>
+              <UiTextarea
+                :id="`${id}-story`"
+                v-model="story"
+                placeholder="例如：城市停电后，失忆的法医发现自己的旧档案不见了……"
+                :maxlength="storyMaxLength"
+                :rows="4"
+                :required="mode === 'story'"
+              />
+            </div>
             <FileDropzone
               v-show="mode === 'upload'"
               label="选择文件"
@@ -502,6 +501,14 @@ watch(open, (isOpen) => {
         </div>
       </template>
     </UiDialog>
+
+    <StoryAssistDialog
+      v-model:open="assistOpen"
+      :visual-style="draft.visualStyle"
+      :language="draft.language"
+      :has-existing-content="Boolean(draft.name.trim() || story.trim())"
+      @generated="applyStoryAssist"
+    />
   </section>
 </template>
 
@@ -533,6 +540,8 @@ watch(open, (isOpen) => {
 .drama-ep-count-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); align-items: start; gap: 12px; }
 .drama-section, .drama-choice { min-width: 0; margin: 0; padding: 0; border: 0; }
 .drama-modes { margin-bottom: 12px; }
+.drama-story-wrap { display: grid; gap: 6px; }
+.drama-story-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .drama-choice > legend { margin-bottom: 8px; padding: 0; }
 .drama-segments { display: grid; gap: 4px; padding: 4px; border: 1px solid var(--border-control); border-radius: 8px; background: var(--color-surface); }
 .drama-modes, .drama-durations { grid-template-columns: repeat(2, minmax(0, 1fr)); }

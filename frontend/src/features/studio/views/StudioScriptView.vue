@@ -194,7 +194,7 @@ const {
             </template>
           </StudioEpisodeList>
         </div>
-        <div class="script-episodes-footer">
+        <div v-if="!project.readOnly" class="script-episodes-footer">
           <UiButton
             v-if="missingEpisodeCount > 0 && !scriptJobRunning"
             class="script-resume-episodes"
@@ -246,7 +246,7 @@ const {
             <span v-if="estimatedSeconds !== null" class="script-duration">约 {{ estimatedSeconds }} 秒</span>
             <span class="script-word-count">{{ wordCount }}字/20000字</span>
             <UiButton
-              v-if="!draft && canRewriteEpisode"
+              v-if="!project.readOnly && !draft && canRewriteEpisode"
               variant="outline"
               size="sm"
               :disabled="busy"
@@ -255,7 +255,7 @@ const {
               <template #leading><RefreshCw :size="14" aria-hidden="true" /></template>重写本集
             </UiButton>
             <UiButton
-              v-if="!draft"
+              v-if="!project.readOnly && !draft"
               size="sm"
               :disabled="busy || (project.persisted && !episode.script.trim())"
               @click="startEdit"

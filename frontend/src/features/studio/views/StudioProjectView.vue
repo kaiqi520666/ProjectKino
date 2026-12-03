@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Check, Heading, Pencil, SlidersHorizontal, X } from 'lucide-vue-next'
+import { Check, Copy, Heading, Pencil, SlidersHorizontal, Sparkles, X } from 'lucide-vue-next'
 import EmptyState from '@/components/business/EmptyState.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiInput from '@/components/ui/UiInput.vue'
 import { useUiStore } from '@/stores/ui'
 import { apiErrorMessage } from '@/lib/api-error'
 import { fallbackImgToOriginal, ossImageUrl } from '@/lib/oss-media'
-import { getProjectDetail, renameProjectApi } from '../api'
+import { cloneExampleProjectApi, getProjectDetail, renameProjectApi } from '../api'
 import { useAssetExtractStore } from '../asset-extract-store'
 import { useArtStylesStore } from '@/features/art-styles/art-styles-store'
 import { contentLanguages, formatDurationLabel } from '../components/drama-creation'
@@ -33,7 +33,9 @@ const project = computed(() => studio.getProject(projectId.value))
 const scriptJobRunning = computed(() => Boolean(project.value && scriptJobs.isRunning(project.value.id)))
 const assetExtractRunning = computed(() => Boolean(project.value && assetExtractJobs.isRunning(project.value.id)))
 const settings = computed(() => project.value?.creation.settings)
+const isReadOnly = computed(() => Boolean(project.value?.readOnly))
 const settingsOpen = ref(false)
+const cloningExample = ref(false)
 const draftName = ref<string>()
 const nameInput = useTemplateRef<{ focus: () => void; select: () => void }>('nameInput')
 const renameTrigger = useTemplateRef<HTMLButtonElement>('renameTrigger')
@@ -129,8 +131,29 @@ function handleStepClick(event: MouseEvent, stepName: (typeof steps)[number]['na
   }
 }
 
+async function handleCloneExample() {
+  const source = project.value
+  if (!source || cloningExample.value) return
+  cloningExample.value = true
+  try {
+    const clonedDetail = await cloneExampleProjectApi(source.id)
+    studio.hydrateProjectDetail(clonedDetail)
+    ui.notify(`已复制为「${clonedDetail.name}」，现在可以自由编辑`, 'success')
+    const targetName = typeof route.name === 'string' ? route.name : 'studio-storyboard'
+    const nextParams: Record<string, string | number> = { projectId: clonedDetail.id }
+    if (targetName === 'studio-episode' && route.params.episode) {
+      nextParams.episode = String(route.params.episode)
+    }
+    await router.push({ name: targetName, params: nextParams })
+  } catch (error) {
+    ui.notify(apiErrorMessage(error), 'error')
+  } finally {
+    cloningExample.value = false
+  }
+}
+
 async function startRename() {
-  if (!settings.value) return
+  if (!settings.value || isReadOnly.value) return
 
   draftName.value = settings.value.name
   await nextTick()
@@ -172,8 +195,24 @@ function handleNameEscape(event: KeyboardEvent) {
 <template>
   <div class="studio-project" :class="{ 'studio-project--fill-height': project && fillHeight, 'studio-project--script': project && active === 'studio-script', 'studio-project--episode': route.name === 'studio-episode' }">
     <template v-if="project && settings">
+      <div v-if="isReadOnly" class="studio-example-banner" role="status">
+        <span class="studio-example-banner-label">
+          <Sparkles :size="14" aria-hidden="true" />
+          官方示例（只读预览）
+        </span>
+        <UiButton
+          variant="primary"
+          size="xs"
+          :loading="cloningExample"
+          :disabled="cloningExample"
+          @click="handleCloneExample"
+        >
+          <template v-if="!cloningExample" #leading><Copy :size="13" aria-hidden="true" /></template>
+          {{ cloningExample ? '正在复制…' : '复制为我的项目' }}
+        </UiButton>
+      </div>
       <header v-if="route.name !== 'studio-episode'" class="studio-project-head">
-        <form v-if="draftName !== undefined" class="studio-project-rename" @submit.prevent="saveName" @keydown.esc="handleNameEscape">
+        <form v-if="!isReadOnly && draftName !== undefined" class="studio-project-rename" @submit.prevent="saveName" @keydown.esc="handleNameEscape">
           <UiInput ref="nameInput" v-model="draftName" size="sm" aria-label="项目名称" required />
           <UiButton class="studio-project-rename-action" type="submit" variant="outline" size="sm" aria-label="保存项目名称" title="保存项目名称" :disabled="!draftName.trim()">
             <template #leading><Check :size="15" aria-hidden="true" /></template>
@@ -182,6 +221,12 @@ function handleNameEscape(event: KeyboardEvent) {
             <template #leading><X :size="15" aria-hidden="true" /></template>
           </UiButton>
         </form>
+        <h1 v-else-if="isReadOnly" class="studio-project-name">
+          <span class="studio-project-name-static" :title="settings.name">
+            <Heading :size="16" aria-hidden="true" />
+            <span>{{ settings.name }}</span>
+          </span>
+        </h1>
         <h1 v-else class="studio-project-name">
           <button ref="renameTrigger" type="button" class="studio-project-name-button" :aria-label="`修改项目名称：${settings.name}`" :title="settings.name" @click="startRename">
             <Heading :size="16" aria-hidden="true" />
@@ -245,6 +290,7 @@ function handleNameEscape(event: KeyboardEvent) {
             </div>
           </dl>
           <UiButton
+            v-if="!isReadOnly"
             class="studio-project-settings-btn"
             variant="outline"
             size="sm"
@@ -257,7 +303,7 @@ function handleNameEscape(event: KeyboardEvent) {
           </UiButton>
         </div>
       </header>
-      <StudioProjectSettingsDialog v-model:open="settingsOpen" :project="project" />
+      <StudioProjectSettingsDialog v-if="!isReadOnly" v-model:open="settingsOpen" :project="project" />
       <RouterView v-if="active === 'studio-script' || project.scriptConfirmed" :key="project.id" :project="project" />
     </template>
     <EmptyState v-else-if="loadingProject" title="正在加载项目..." description="正在从服务器读取剧本、资产与分镜数据。" />
@@ -270,7 +316,12 @@ function handleNameEscape(event: KeyboardEvent) {
 .studio-project--fill-height { display: flex; flex-direction: column; min-height: inherit; padding-bottom: 12px; }
 .studio-project--script { height: calc(100dvh - 64px); overflow: hidden; }
 .studio-project--script > .studio-project-head { flex-shrink: 0; }
-.studio-project--episode { display: grid; height: calc(100dvh - 64px); min-height: 0; overflow: hidden; padding-block: 12px; }
+.studio-project--episode { display: flex; flex-direction: column; height: calc(100dvh - 64px); min-height: 0; overflow: hidden; padding-block: 12px; }
+.studio-project--episode > :last-child { flex: 1; min-height: 0; }
+.studio-example-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; margin-bottom: 10px; padding: 7px 12px; border: 1px solid var(--gold-border-subtle); border-radius: var(--radius-control); background: var(--gold-tint); }
+.studio-example-banner-label { display: inline-flex; align-items: center; gap: 6px; color: var(--color-gold-soft); font-size: 13px; font-weight: 500; }
+.studio-project-name-static { display: flex; align-items: center; gap: 8px; max-width: 100%; min-height: 34px; }
+.studio-project-name-static svg { flex-shrink: 0; color: var(--color-gold-soft); }
 .studio-project-head {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

@@ -2,6 +2,8 @@ import { encodePathSegment as enc, http, idempotencyConfig, unwrap } from '@/lib
 
 import type { DramaSettings } from './components/drama-creation'
 import type {
+  AssistStoryOut,
+  AssistStoryPayload,
   BackendScene,
   BatchAssetImageAcceptedOut,
   BatchClipVideoAcceptedOut,
@@ -31,6 +33,14 @@ export function listProjects() {
   return unwrap<ProjectSummaryOut[]>(http.get('/projects'))
 }
 
+export function listExampleProjects() {
+  return unwrap<ProjectSummaryOut[]>(http.get('/projects/examples'))
+}
+
+export function cloneExampleProjectApi(projectId: string) {
+  return unwrap<ProjectDetailOut>(http.post(`/projects/${enc(projectId)}/clone`))
+}
+
 export function getProjectDetail(projectId: string) {
   return unwrap<ProjectDetailOut>(http.get(`/projects/${enc(projectId)}`))
 }
@@ -57,6 +67,10 @@ export function startGenerateProject(body: ScriptRequest, idempotencyKey?: strin
   return unwrap<ProjectJobAcceptedOut>(
     http.post('/projects/generate', body, idempotencyConfig(idempotencyKey)),
   )
+}
+
+export function assistProjectStoryApi(body: AssistStoryPayload) {
+  return unwrap<AssistStoryOut>(http.post('/projects/assist-story', body))
 }
 
 export function startRegenerateStory(projectId: string, feedback = '') {

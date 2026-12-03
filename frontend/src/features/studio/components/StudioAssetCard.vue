@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import type { Component } from 'vue'
+import { computed, type Component } from 'vue'
 import {
   AlertCircle,
   Check,
   Clock,
+  Eye,
   History,
   ImageIcon,
   ImageOff,
@@ -22,16 +23,19 @@ import {
   assetDisplayName,
   assetStateLabel,
   countAssetSceneViews,
+  SCENE_VIEW_KEYS,
+  SCENE_VIEW_LABELS,
   type StudioAsset,
 } from '../studio-assets'
 
-defineProps<{
+const props = defineProps<{
   root: StudioAsset
   items: StudioAsset[]
   active: StudioAsset
   groupIcon: Component
   groupImages: Array<{ src: string; title: string }>
   persisted: boolean
+  readOnly?: boolean
   extractBusy: boolean
   selectMode: boolean
   checked: boolean
@@ -41,6 +45,24 @@ defineProps<{
   isVariantGenerating: (asset: StudioAsset) => boolean
   hasVariantAlert: (asset: StudioAsset) => boolean
 }>()
+
+const sceneViewGallery = computed<Array<{ src: string; title: string }>>(() => {
+  if (props.active.kind !== 'scene') return []
+  const items: Array<{ src: string; title: string }> = []
+  if (props.active.imageUrl) {
+    items.push({ src: props.active.imageUrl, title: `${props.active.name} · ${SCENE_VIEW_LABELS.front}` })
+  }
+  const views = props.active.sceneViews?.views
+  if (views) {
+    for (const key of SCENE_VIEW_KEYS) {
+      const url = views[key]?.url?.trim()
+      if (url && /^https?:\/\//i.test(url)) {
+        items.push({ src: url, title: `${props.active.name} · ${SCENE_VIEW_LABELS[key]}` })
+      }
+    }
+  }
+  return items
+})
 
 defineEmits<{
   'toggle-check': [asset: StudioAsset]
@@ -129,7 +151,7 @@ defineEmits<{
             推荐多视角
           </UiBadge>
           <button
-            v-else-if="root.kind !== 'scene' && items.length === 1 && persisted && root.backendId && !selectMode"
+            v-else-if="!readOnly && root.kind !== 'scene' && items.length === 1 && persisted && root.backendId && !selectMode"
             type="button"
             class="studio-variant-add-inline"
             :disabled="extractBusy"
@@ -160,7 +182,7 @@ defineEmits<{
         <span>{{ assetStateLabel(variant) }}</span>
       </button>
       <button
-        v-if="persisted && root.backendId"
+        v-if="!readOnly && persisted && root.backendId"
         type="button"
         class="studio-variant-pill is-add"
         :disabled="extractBusy"
@@ -220,37 +242,52 @@ defineEmits<{
         <template v-else>{{ active.imageUrl ? '已有图片' : '暂无图片' }}</template>
       </span>
       <div class="studio-asset-buttons">
-        <UiButton
-          v-if="persisted && active.backendId && (active.imageHistory?.length ?? 0) >= 2"
-          variant="outline"
-          size="sm"
-          :disabled="generating"
-          :aria-label="`查看${assetDisplayName(active)}历史图片`"
-          @click="$emit('open-history', active)"
+        <ImagePreview
+          v-if="readOnly && sceneViewGallery.length > 1"
+          :src="sceneViewGallery[0]!.src"
+          :title="sceneViewGallery[0]!.title"
+          :items="sceneViewGallery"
         >
-          <template #leading><History :size="14" aria-hidden="true" /></template>
-          历史 · {{ active.imageHistory?.length }}
-        </UiButton>
-        <UiButton
-          variant="outline"
-          size="sm"
-          :disabled="extractBusy"
-          :aria-label="`编辑${assetDisplayName(active)}`"
-          @click="$emit('edit', active, $event)"
-        >
-          <template #leading><Pencil :size="14" aria-hidden="true" /></template>编辑
-        </UiButton>
-        <UiButton
-          class="studio-asset-delete"
-          variant="secondary"
-          size="sm"
-          :disabled="extractBusy || generating"
-          :aria-label="`删除${assetDisplayName(active)}`"
-          title="删除当前状态"
-          @click="$emit('delete', active)"
-        >
-          <template #leading><Trash2 :size="14" aria-hidden="true" /></template>
-        </UiButton>
+          <template #trigger>
+            <UiButton variant="outline" size="sm">
+              <template #leading><Eye :size="14" aria-hidden="true" /></template>
+              查看 {{ sceneViewGallery.length }} 视角
+            </UiButton>
+          </template>
+        </ImagePreview>
+        <template v-else-if="!readOnly">
+          <UiButton
+            v-if="persisted && active.backendId && (active.imageHistory?.length ?? 0) >= 2"
+            variant="outline"
+            size="sm"
+            :disabled="generating"
+            :aria-label="`查看${assetDisplayName(active)}历史图片`"
+            @click="$emit('open-history', active)"
+          >
+            <template #leading><History :size="14" aria-hidden="true" /></template>
+            历史 · {{ active.imageHistory?.length }}
+          </UiButton>
+          <UiButton
+            variant="outline"
+            size="sm"
+            :disabled="extractBusy"
+            :aria-label="`编辑${assetDisplayName(active)}`"
+            @click="$emit('edit', active, $event)"
+          >
+            <template #leading><Pencil :size="14" aria-hidden="true" /></template>编辑
+          </UiButton>
+          <UiButton
+            class="studio-asset-delete"
+            variant="secondary"
+            size="sm"
+            :disabled="extractBusy || generating"
+            :aria-label="`删除${assetDisplayName(active)}`"
+            title="删除当前状态"
+            @click="$emit('delete', active)"
+          >
+            <template #leading><Trash2 :size="14" aria-hidden="true" /></template>
+          </UiButton>
+        </template>
       </div>
     </div>
   </article>

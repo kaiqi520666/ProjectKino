@@ -33,6 +33,7 @@ const props = defineProps<{
   projectId: string
   projectName: string
   persisted: boolean
+  readOnly?: boolean
   episode: StudioEpisode | null
   episodeIndex: string
   episodeName: string
@@ -170,7 +171,7 @@ const nextTooltip = computed(() => {
         </VideoPreview>
       </template>
       <UiButton
-        v-if="hasStoryboard && clipCount && persisted"
+        v-if="!readOnly && hasStoryboard && clipCount && persisted"
         :variant="missingVideoCount > 0 ? 'primary' : 'outline'"
         size="sm"
         :disabled="episodeActionsLocked"
@@ -180,7 +181,7 @@ const nextTooltip = computed(() => {
         {{ missingVideoCount > 0 ? `批量生视频 (${missingVideoCount})` : '批量重新生成' }}
       </UiButton>
       <UiButton
-        v-if="hasStoryboard && clipCount && persisted"
+        v-if="!readOnly && hasStoryboard && clipCount && persisted"
         variant="outline"
         size="sm"
         :disabled="episodeActionsLocked"
@@ -190,7 +191,7 @@ const nextTooltip = computed(() => {
         导入本集到画布
       </UiButton>
       <UiButton
-        v-if="hasStoryboard"
+        v-if="!readOnly && hasStoryboard"
         variant="outline"
         size="sm"
         :loading="isSplitOrRegenRunning"
@@ -200,6 +201,7 @@ const nextTooltip = computed(() => {
         <template v-if="!isSplitOrRegenRunning" #leading><Sparkles :size="14" aria-hidden="true" /></template>重新生成分镜
       </UiButton>
       <UiButton
+        v-if="!readOnly"
         variant="primary"
         size="sm"
         :loading="isComposeRunning"

@@ -9,7 +9,11 @@ import UiPagination from '@/components/ui/UiPagination.vue'
 import PromoCarousel from '../components/PromoCarousel.vue'
 import ToolEntryCard from '../components/ToolEntryCard.vue'
 import ProjectCard from '@/features/projects/components/ProjectCard.vue'
+import ProjectEditDialog, {
+  type ProjectEditTarget,
+} from '@/features/projects/components/ProjectEditDialog.vue'
 import {
+  resolveProjectAutoCoverUrl,
   resolveProjectCoverUrl,
   resolveProjectProgress,
 } from '@/features/projects/project-progress'
@@ -22,9 +26,11 @@ import { createActionIdempotencyTracker } from '@/lib/http'
 import {
   archiveProjectApi,
   getProjectDetail,
+  listExampleProjects,
   listProjects,
   startGenerateProject,
 } from '@/features/studio/api'
+import type { ProjectSummaryOut } from '@/features/studio/api-types'
 import { useScriptJobStore } from '@/features/studio/script-job-store'
 import type { StudioProject } from '@/features/studio/studio-project'
 import { useStudioStore } from '@/features/studio/studio-store'
@@ -42,15 +48,19 @@ const createIdemTracker = createActionIdempotencyTracker()
 const deleteOpen = ref(false)
 const deleting = ref(false)
 const projectToDelete = ref<StudioProject>()
+const editOpen = ref(false)
+const projectToEdit = ref<ProjectEditTarget | null>(null)
 
 const projectPage = ref(1)
 const projectPageSize = ref(8)
+const exampleProjects = ref<ProjectSummaryOut[]>([])
 
-const projectCount = computed(() => studio.projects.length)
+const ownedProjects = computed(() => studio.projects.filter((item) => !item.readOnly))
+const projectCount = computed(() => ownedProjects.value.length)
 
 const pagedProjects = computed(() => {
   const start = (projectPage.value - 1) * projectPageSize.value
-  return studio.projects.slice(start, start + projectPageSize.value)
+  return ownedProjects.value.slice(start, start + projectPageSize.value)
 })
 
 function openCanvas() {
@@ -76,11 +86,15 @@ const canvasEntryImageUrl = computed(() => bannersStore.entryImages.canvas)
 
 onMounted(async () => {
   void bannersStore.ensureLoaded()
-  try {
-    const summaries = await listProjects()
-    studio.syncProjectSummaries(summaries)
-  } catch {
-    // Keep existing list on transient load failure.
+  const [summariesRes, examplesRes] = await Promise.allSettled([
+    listProjects(),
+    listExampleProjects(),
+  ])
+  if (summariesRes.status === 'fulfilled') {
+    studio.syncProjectSummaries(summariesRes.value)
+  }
+  if (examplesRes.status === 'fulfilled') {
+    exampleProjects.value = examplesRes.value
   }
 })
 
@@ -94,6 +108,20 @@ function selectPromo(slide: PromoSlide) {
   if (target.startsWith('/')) {
     void router.push(target)
   }
+}
+
+function openProjectEdit(project: StudioProject) {
+  projectToEdit.value = {
+    id: project.id,
+    name: project.creation.settings.name,
+    visualStyle: project.creation.settings.visualStyle,
+    coverUrl: project.coverUrl ?? null,
+    coverKey: project.coverKey ?? null,
+    autoCoverUrl: project.autoCoverUrl ?? null,
+    persisted: project.persisted,
+    assets: project.assets,
+  }
+  editOpen.value = true
 }
 
 function confirmProjectDeletion(project: StudioProject) {
@@ -127,10 +155,37 @@ function projectStyleLabel(style?: string): string {
 function recentProjectCoverUrl(project: StudioProject): string {
   return resolveProjectCoverUrl({
     coverUrl: project.coverUrl,
-    autoCoverUrl: project.autoCoverUrl,
+    autoCoverUrl: resolveProjectAutoCoverUrl({
+      autoCoverUrl: project.autoCoverUrl,
+      assets: project.assets,
+      storyboards: project.storyboards,
+    }),
     styleCoverUrl: artStylesStore.getCoverUrl(project.creation.settings.visualStyle),
     visualStyle: project.creation.settings.visualStyle,
   }).url
+}
+
+function exampleProjectCoverUrl(project: ProjectSummaryOut): string {
+  return resolveProjectCoverUrl({
+    coverUrl: project.coverUrl,
+    autoCoverUrl: project.autoCoverUrl,
+    styleCoverUrl: artStylesStore.getCoverUrl(project.settings.visualStyle),
+    visualStyle: project.settings.visualStyle,
+  }).url
+}
+
+function exampleProjectProgress(project: ProjectSummaryOut) {
+  return resolveProjectProgress({
+    scriptConfirmed: project.scriptConfirmed,
+    episodeCount: project.episodeCount,
+    plannedEpisodeCount: project.plannedEpisodeCount ?? project.settings.episodeCount,
+    assetCount: project.assetCount,
+    assetImageReadyCount: project.assetImageReadyCount,
+    storyboardEpisodeCount: project.storyboardEpisodeCount,
+    clipCount: project.clipCount,
+    clipVideoReadyCount: project.clipVideoReadyCount,
+    composedEpisodeCount: project.composedEpisodeCount,
+  })
 }
 
 function recentProjectProgress(project: StudioProject) {
@@ -201,6 +256,34 @@ async function createDrama(input: DramaCreation) {
       </div>
     </section>
 
+    <section v-if="exampleProjects.length" class="dashboard-projects" aria-labelledby="dashboard-examples-title">
+      <div class="dashboard-section-heading">
+        <div class="dashboard-section-title">
+          <h2 id="dashboard-examples-title">官方示例</h2>
+          <span class="dashboard-section-count">{{ exampleProjects.length }}</span>
+        </div>
+      </div>
+
+      <ul class="dashboard-projects-grid" aria-label="官方示例列表">
+        <ProjectCard
+          v-for="example in exampleProjects"
+          :key="example.id"
+          :id="example.id"
+          :name="example.name"
+          :cover-url="exampleProjectCoverUrl(example)"
+          :fallback-cover-url="projectFallbackCoverUrl(example.settings.visualStyle)"
+          :style-label="projectStyleLabel(example.settings.visualStyle)"
+          :ratio="example.settings.ratio || '16:9'"
+          :episode-count="example.plannedEpisodeCount ?? example.settings.episodeCount ?? example.episodeCount"
+          :asset-count="example.assetCount"
+          :updated-at="example.updatedAt"
+          :progress="exampleProjectProgress(example)"
+          highlight-badge="官方示例"
+          :show-delete="false"
+        />
+      </ul>
+    </section>
+
     <section class="dashboard-projects" aria-labelledby="dashboard-projects-title">
       <div class="dashboard-section-heading">
         <div class="dashboard-section-title">
@@ -225,6 +308,8 @@ async function createDrama(input: DramaCreation) {
             :asset-count="project.progressStats?.assetCount ?? (project.assets?.length ?? 0)"
             :updated-at="project.updatedAt"
             :progress="recentProjectProgress(project)"
+            show-edit
+            @edit="openProjectEdit(project)"
             @delete="confirmProjectDeletion(project)"
           />
         </ul>
@@ -243,6 +328,11 @@ async function createDrama(input: DramaCreation) {
         <template #icon><Clapperboard :size="26" :stroke-width="1.3" /></template>
       </EmptyState>
     </section>
+
+    <ProjectEditDialog
+      v-model:open="editOpen"
+      :project="projectToEdit"
+    />
 
     <UiDialog
       v-model:open="deleteOpen"

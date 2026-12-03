@@ -224,6 +224,7 @@ export interface ProjectSummaryOut {
   coverUrl?: string | null
   coverKey?: string | null
   autoCoverUrl?: string | null
+  isExample?: boolean
   scriptConfirmed: boolean
   episodeCount: number
   plannedEpisodeCount?: number
@@ -258,6 +259,17 @@ export interface ProjectMetaOut {
   coverUrl?: string | null
   coverKey?: string | null
   updatedAt: string
+}
+
+export interface AssistStoryPayload {
+  genres: string[]
+  visualStyle?: string
+  language?: string
+}
+
+export interface AssistStoryOut {
+  name: string
+  story: string
 }
 
 export interface PersistedEpisodeOut {
@@ -408,6 +420,8 @@ export interface ProjectDetailOut {
   settings: BackendSettings
   coverUrl?: string | null
   coverKey?: string | null
+  isExample?: boolean
+  readOnly?: boolean
   outline?: BackendOutline | null
   scriptConfirmed: boolean
   episodes: PersistedEpisodeOut[]

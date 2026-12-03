@@ -7,6 +7,7 @@ from pydantic import Field, model_validator
 
 from app.core.schemas import CamelModel
 from app.modules.jobs.schemas import JobOut
+from app.modules.llm_engine.story_assist import STORY_ASSIST_GENRE_SET
 
 MIN_EPISODE_SECONDS = 60
 MAX_EPISODE_SECONDS = 600
@@ -52,6 +53,38 @@ class GenerateProjectRequest(CamelModel):
         if len(self.text.encode("utf-8")) > MAX_UPLOAD_TEXT_BYTES:
             raise ValueError("上传的文本内容不能超过 2MB")
         return self
+
+
+class AssistStoryRequest(CamelModel):
+    genres: list[str] = Field(min_length=1, max_length=10)
+    visual_style: str = Field(default="", max_length=80)
+    language: Literal["zh-CN", "zh-TW", "en"] = "zh-CN"
+
+    @model_validator(mode="after")
+    def validate_genres(self) -> "AssistStoryRequest":
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        for raw in self.genres:
+            item = raw.strip()
+            if not item:
+                continue
+            if item not in STORY_ASSIST_GENRE_SET:
+                raise ValueError(f"不支持的题材类型：{item}")
+            if item not in seen:
+                seen.add(item)
+                cleaned.append(item)
+        if not cleaned:
+            raise ValueError("请至少选择 1 个题材类型")
+        if len(cleaned) > 3:
+            raise ValueError("最多只能选择 3 个题材类型")
+        self.genres = cleaned
+        self.visual_style = self.visual_style.strip()
+        return self
+
+
+class AssistStoryOut(CamelModel):
+    name: str
+    story: str
 
 
 class RegenerateStoryRequest(CamelModel):
@@ -386,6 +419,7 @@ class ProjectSummaryOut(CamelModel):
     cover_url: str | None = None
     cover_key: str | None = None
     auto_cover_url: str | None = None
+    is_example: bool = False
     script_confirmed: bool
     episode_count: int
     planned_episode_count: int = 0
@@ -407,6 +441,8 @@ class ProjectDetailOut(CamelModel):
     settings: dict[str, Any]
     cover_url: str | None = None
     cover_key: str | None = None
+    is_example: bool = False
+    read_only: bool = False
     outline: dict[str, Any] | None = None
     script_confirmed: bool
     episodes: list[EpisodeOut]

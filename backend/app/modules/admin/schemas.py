@@ -308,6 +308,8 @@ class AdminProjectItemOut(CamelModel):
     user_email: str
     name: str
     status: str
+    is_example: bool = False
+    example_sort: int = 0
     episode_count: int
     asset_count: int
     clip_count: int
@@ -315,6 +317,11 @@ class AdminProjectItemOut(CamelModel):
     active_job_count: int
     created_at: datetime
     updated_at: datetime
+
+
+class AdminProjectExampleUpdateRequest(CamelModel):
+    is_example: bool
+    example_sort: int = Field(default=0, ge=0, le=10000)
 
 
 class AdminProjectListOut(CamelModel):

@@ -9,7 +9,9 @@ import {
   formatDurationPresetLabel,
   initialDramaSettings,
   maxEpisodesForDuration,
+  maxStoryAssistGenres,
   resolveDramaSettings,
+  storyAssistGenres,
   videoRatios,
 } from '../src/features/studio/components/drama-creation.ts'
 import { defaultArtStyle } from '../src/features/studio/components/art-styles.ts'
@@ -89,9 +91,12 @@ test('short drama enforces episode duration 60-600s, 30-episode cap, and initial
   assert.equal(formatDurationLabel(3600), '60 分钟')
 })
 
-test('initial drama settings default to live-action and accept dynamic admin style codes', () => {
+test('initial drama settings default to 1 episode, live-action, and valid story assist genres', () => {
   assert.equal(defaultArtStyle, 'live-action')
   assert.equal(initialDramaSettings().visualStyle, defaultArtStyle)
+  assert.equal(initialDramaSettings().episodeCount, 1)
+  assert.equal(storyAssistGenres.length, 24)
+  assert.equal(maxStoryAssistGenres, 3)
   const draft = { ...initialDramaSettings(), name: 'Custom Style Drama', visualStyle: 'custom-oil-paint' }
   assert.equal(resolveDramaSettings(draft)?.visualStyle, 'custom-oil-paint')
   assert.equal(resolveDramaSettings({ ...draft, visualStyle: '   ' }), null)

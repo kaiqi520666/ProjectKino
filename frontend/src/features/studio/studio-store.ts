@@ -132,6 +132,8 @@ export const useStudioStore = defineStore('studio', () => {
         prev.coverUrl = summary.coverUrl ?? null
         prev.coverKey = summary.coverKey ?? null
         prev.autoCoverUrl = summary.autoCoverUrl ?? prev.autoCoverUrl ?? null
+        prev.isExample = summary.isExample ?? false
+        prev.readOnly = false
         prev.updatedAt = summary.updatedAt
         prev.progressStats = progressStats
         prev.persisted = true
@@ -146,6 +148,8 @@ export const useStudioStore = defineStore('studio', () => {
           coverUrl: summary.coverUrl ?? null,
           coverKey: summary.coverKey ?? null,
           autoCoverUrl: summary.autoCoverUrl ?? null,
+          isExample: summary.isExample ?? false,
+          readOnly: false,
           updatedAt: summary.updatedAt,
           progressStats,
           scriptConfirmed: summary.scriptConfirmed,
@@ -367,6 +371,9 @@ export const useStudioStore = defineStore('studio', () => {
       coverUrl: detail.coverUrl ?? null,
       coverKey: detail.coverKey ?? null,
       autoCoverUrl: autoCoverCandidate,
+      isExample: detail.isExample ?? false,
+      readOnly: detail.readOnly ?? false,
+      updatedAt: detail.updatedAt,
       progressStats,
       scriptConfirmed: detail.scriptConfirmed,
       scriptResult,
@@ -570,6 +577,7 @@ export const useStudioStore = defineStore('studio', () => {
     project.creation.settings = nextSettings
     project.coverUrl = meta.coverUrl ?? null
     project.coverKey = meta.coverKey ?? null
+    project.updatedAt = meta.updatedAt
     if (project.scriptResult) {
       project.scriptResult = {
         ...project.scriptResult,

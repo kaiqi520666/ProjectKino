@@ -236,7 +236,7 @@ function handleEditorGenerateSceneViews(
     />
 
     <div class="studio-assets-catalog" :class="{ 'is-empty': !project.assets?.length && !extractRunning }">
-      <div class="studio-assets-toolbar">
+      <div v-if="!project.readOnly" class="studio-assets-toolbar">
         <UiButton
           v-if="project.persisted && crud.hasExistingAssets.value"
           :variant="missingImageCount > 0 ? 'primary' : 'outline'"
@@ -277,7 +277,7 @@ function handleEditorGenerateSceneViews(
 
       <EmptyState v-if="!project.assets?.length && !extractRunning" class="studio-assets-empty" title="暂无资产">
         <template #icon><Boxes :size="25" :stroke-width="1.5" /></template>
-        <UiButton variant="primary" :loading="extractBusy" :disabled="extractBusy" @click="crud.handleRecognizeClick">
+        <UiButton v-if="!project.readOnly" variant="primary" :loading="extractBusy" :disabled="extractBusy" @click="crud.handleRecognizeClick">
           <template v-if="!extractBusy" #leading><ScanText :size="16" aria-hidden="true" /></template>从剧本识别
         </UiButton>
       </EmptyState>
@@ -292,6 +292,7 @@ function handleEditorGenerateSceneViews(
                 :group-icon="group.icon"
                 :group-images="group.images"
                 :persisted="Boolean(project.persisted)"
+                :read-only="Boolean(project.readOnly)"
                 :extract-busy="extractBusy"
                 :select-mode="selectMode"
                 :checked="!!card.active.backendId && checkedSet.has(card.active.backendId)"

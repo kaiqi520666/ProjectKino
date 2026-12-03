@@ -15,6 +15,34 @@ export const maxScriptUploadMb = 2
 export const contentLanguages = [
   { value: 'zh-CN', label: '简体中文' },
 ]
+export const storyAssistGenres = [
+  '玄幻',
+  '剧情',
+  '奇幻',
+  '科幻',
+  '冒险',
+  '动作',
+  '爱情',
+  '年代',
+  '传奇',
+  '成长',
+  '家庭',
+  '家族',
+  '萌宝',
+  '悬疑',
+  '惊悚',
+  '恐怖',
+  '志怪',
+  '古装',
+  '都市',
+  '青春',
+  '喜剧',
+  '灾难',
+  '战争',
+  '魔幻',
+] as const
+export type StoryAssistGenre = typeof storyAssistGenres[number]
+export const maxStoryAssistGenres = 3
 export type DramaImageTier = 'web' | '1k' | '2k' | '4k'
 
 export interface DramaSettings {
@@ -75,7 +103,7 @@ export function initialDramaSettings(): DramaSettingsDraft {
     ratio: '9:16',
     language: 'zh-CN',
     visualStyle: defaultArtStyle,
-    episodeCount: 5,
+    episodeCount: 1,
     maxSegmentDuration: defaultSegmentDuration,
     secondsPerEpisode: defaultEpisodeDuration,
     backgroundMusic: false,

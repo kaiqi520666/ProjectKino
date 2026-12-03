@@ -316,6 +316,8 @@ export interface AdminProjectItem {
   userEmail: string
   name: string
   status: 'active' | 'archived'
+  isExample?: boolean
+  exampleSort?: number
   episodeCount: number
   assetCount: number
   clipCount: number
@@ -484,6 +486,15 @@ export function listAdminProjects(params: {
   offset?: number
 } = {}) {
   return unwrap<AdminProjectList>(http.get('/admin/projects', { params }))
+}
+
+export function setAdminProjectExample(
+  projectId: string,
+  body: { isExample: boolean; exampleSort?: number },
+) {
+  return unwrap<{ id: string; isExample: boolean; exampleSort: number }>(
+    http.patch(`/admin/projects/${projectId}/example`, body),
+  )
 }
 
 export function restoreAdminProject(projectId: string) {

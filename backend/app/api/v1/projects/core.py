@@ -1,6 +1,7 @@
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header
+from pydantic_ai import RunUsage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +13,7 @@ from app.modules.auth.deps import get_current_user
 from app.modules.auth.models import User
 from app.modules.credits.service import (
     assert_llm_balance_positive,
+    charge_llm_usage,
 )
 from app.modules.jobs.dispatch import (
     enqueue_llm_job,
@@ -24,9 +26,13 @@ from app.modules.jobs.service import (
     create_job_with_status,
     find_job_by_idempotency_key,
 )
+from app.modules.llm_engine.provider import resolve_text_model
+from app.modules.llm_engine.story_assist import assist_story_idea
 from app.modules.studio.models import Episode, Project
 from app.modules.studio.schemas import (
     AppendEpisodeRequest,
+    AssistStoryOut,
+    AssistStoryRequest,
     EpisodeOut,
     ExtractAssetsRequest,
     GenerateProjectRequest,
@@ -40,8 +46,10 @@ from app.modules.studio.schemas import (
     UpdateProjectRequest,
 )
 from app.modules.studio.service import (
+    clone_example_project,
     get_owned_project,
     get_project_detail,
+    list_example_projects,
     list_user_projects,
     save_structured_episode,
     update_project_meta,
@@ -56,6 +64,15 @@ async def list_projects(
     session: AsyncSession = Depends(get_session),
 ) -> ApiResponse[list[ProjectSummaryOut]]:
     return ApiResponse(data=await list_user_projects(session, user_id=user.id))
+
+
+@router.get("/examples", response_model=ApiResponse[list[ProjectSummaryOut]])
+async def get_example_projects(
+    _user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ApiResponse[list[ProjectSummaryOut]]:
+    return ApiResponse(data=await list_example_projects(session))
+
 
 @router.get("/{project_id}", response_model=ApiResponse[ProjectDetailOut])
 async def get_project(
@@ -87,6 +104,18 @@ async def update_project(
         )
     )
 
+@router.post("/{project_id}/clone", response_model=ApiResponse[ProjectDetailOut], status_code=201)
+async def clone_example_project_endpoint(
+    project_id: UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ApiResponse[ProjectDetailOut]:
+    cloned = await clone_example_project(session, project_id=project_id, user_id=user.id)
+    await session.commit()
+    detail = await get_project_detail(session, project_id=cloned.id, user_id=user.id)
+    return ApiResponse(data=detail)
+
+
 @router.delete("/{project_id}", response_model=ApiResponse[dict])
 async def archive_project(
     project_id: UUID,
@@ -94,6 +123,12 @@ async def archive_project(
     session: AsyncSession = Depends(get_session),
 ) -> ApiResponse[dict]:
     project = await get_owned_project(session, project_id=project_id, user_id=user.id)
+    if project.is_example:
+        raise AppError(
+            409,
+            "project_is_example",
+            "该项目已被设为官方示例，请先在管理后台取消示例后再删除",
+        )
     active_job = await session.scalar(
         select(Job.id).where(
             Job.project_id == project.id,
@@ -109,6 +144,43 @@ async def archive_project(
     project.status = "archived"
     await session.commit()
     return ApiResponse(data={"id": str(project.id), "archived": True})
+
+@router.post("/assist-story", response_model=ApiResponse[AssistStoryOut])
+async def assist_project_story(
+    body: AssistStoryRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ApiResponse[AssistStoryOut]:
+    await assert_llm_balance_positive(session, user.id)
+    model, model_id = await resolve_text_model(session)
+    style_prompt = (
+        await resolve_art_style_prompt(session, body.visual_style)
+        if body.visual_style
+        else ""
+    )
+    usage = RunUsage()
+    idea = await assist_story_idea(
+        model,
+        genres=body.genres,
+        visual_style=body.visual_style,
+        visual_style_label=style_prompt,
+        language=body.language,
+        usage=usage,
+    )
+    await charge_llm_usage(
+        session,
+        user_id=user.id,
+        model_id=model_id,
+        job_id=None,
+        input_tokens=usage.input_tokens or 0,
+        cache_read_tokens=usage.cache_read_tokens or 0,
+        output_tokens=usage.output_tokens or 0,
+        idempotency_key=f"assist_story:{uuid4().hex}",
+        reason=f"AI 帮写短剧梗概 ({' · '.join(body.genres)})",
+    )
+    await session.commit()
+    return ApiResponse(data=AssistStoryOut(name=idea.name, story=idea.story))
+
 
 @router.post("/generate", response_model=ApiResponse[ProjectJobAcceptedOut], status_code=202)
 async def create_and_generate_project(

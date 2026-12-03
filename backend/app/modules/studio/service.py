@@ -1,9 +1,10 @@
 import re
+from copy import deepcopy
 from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
-from sqlalchemy import case, delete, desc, func, select
+from sqlalchemy import case, delete, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
@@ -539,14 +540,23 @@ async def get_owned_project(session: AsyncSession, *, project_id: UUID, user_id:
     return project
 
 
-async def list_user_projects(session: AsyncSession, *, user_id: int) -> list[ProjectSummaryOut]:
-    projects = list(
-        await session.scalars(
-            select(Project)
-            .where(Project.user_id == user_id, Project.status == "active")
-            .order_by(desc(Project.updated_at), desc(Project.id))
+async def get_readable_project(session: AsyncSession, *, project_id: UUID, user_id: int) -> Project:
+    project = await session.scalar(
+        select(Project).where(
+            Project.id == project_id,
+            Project.status == "active",
+            or_(Project.user_id == user_id, Project.is_example.is_(True)),
         )
     )
+    if project is None:
+        raise AppError(404, "project_not_found", "短剧项目不存在")
+    return project
+
+
+async def _build_project_summaries(
+    session: AsyncSession,
+    projects: list[Project],
+) -> list[ProjectSummaryOut]:
     if not projects:
         return []
     project_ids = [p.id for p in projects]
@@ -692,6 +702,7 @@ async def list_user_projects(session: AsyncSession, *, user_id: int) -> list[Pro
                 cover_url=p.cover_url,
                 cover_key=p.cover_key,
                 auto_cover_url=auto_covers.get(p.id),
+                is_example=bool(getattr(p, "is_example", False)),
                 script_confirmed=p.script_confirmed,
                 episode_count=ep_count,
                 planned_episode_count=planned_ep,
@@ -706,6 +717,28 @@ async def list_user_projects(session: AsyncSession, *, user_id: int) -> list[Pro
             )
         )
     return summaries
+
+
+async def list_user_projects(session: AsyncSession, *, user_id: int) -> list[ProjectSummaryOut]:
+    projects = list(
+        await session.scalars(
+            select(Project)
+            .where(Project.user_id == user_id, Project.status == "active")
+            .order_by(desc(Project.updated_at), desc(Project.id))
+        )
+    )
+    return await _build_project_summaries(session, projects)
+
+
+async def list_example_projects(session: AsyncSession) -> list[ProjectSummaryOut]:
+    projects = list(
+        await session.scalars(
+            select(Project)
+            .where(Project.is_example.is_(True), Project.status == "active")
+            .order_by(Project.example_sort.asc(), desc(Project.updated_at), desc(Project.id))
+        )
+    )
+    return await _build_project_summaries(session, projects)
 
 
 async def update_project_meta(
@@ -819,7 +852,8 @@ async def update_project_meta(
 
 
 async def get_project_detail(session: AsyncSession, *, project_id: UUID, user_id: int) -> ProjectDetailOut:
-    project = await get_owned_project(session, project_id=project_id, user_id=user_id)
+    project = await get_readable_project(session, project_id=project_id, user_id=user_id)
+    read_only = project.user_id != user_id
     episodes = list(
         await session.scalars(
             select(Episode).where(Episode.project_id == project.id).order_by(Episode.number)
@@ -839,22 +873,27 @@ async def get_project_detail(session: AsyncSession, *, project_id: UUID, user_id
             .order_by(StoryboardClip.clip_index)
         )
     )
-    active_jobs = list(
-        await session.scalars(
-            select(Job)
-            .where(Job.project_id == project.id, Job.status.in_(ACTIVE_JOB_STATUSES))
-            .order_by(desc(Job.created_at))
+    active_jobs = (
+        []
+        if read_only
+        else list(
+            await session.scalars(
+                select(Job)
+                .where(Job.project_id == project.id, Job.status.in_(ACTIVE_JOB_STATUSES))
+                .order_by(desc(Job.created_at))
+            )
         )
     )
 
     last_job_ids: set[UUID] = set()
-    for asset in assets:
-        if asset.last_job_id is not None:
-            last_job_ids.add(asset.last_job_id)
-    for clip in clips:
-        if clip.last_job_id is not None:
-            last_job_ids.add(clip.last_job_id)
-    jobs_by_id = await load_jobs_by_id(session, last_job_ids)
+    if not read_only:
+        for asset in assets:
+            if asset.last_job_id is not None:
+                last_job_ids.add(asset.last_job_id)
+        for clip in clips:
+            if clip.last_job_id is not None:
+                last_job_ids.add(clip.last_job_id)
+    jobs_by_id = await load_jobs_by_id(session, last_job_ids) if last_job_ids else {}
 
     ep_num_by_id = {ep.id: ep.number for ep in episodes}
     storyboards: dict[int, list[StoryboardClipOut]] = {}
@@ -873,7 +912,9 @@ async def get_project_detail(session: AsyncSession, *, project_id: UUID, user_id
         source_text=project.source_text,
         settings=project.settings,
         cover_url=project.cover_url,
-        cover_key=project.cover_key,
+        cover_key=None if read_only else project.cover_key,
+        is_example=bool(getattr(project, "is_example", False)),
+        read_only=read_only,
         outline=project.outline,
         script_confirmed=project.script_confirmed,
         episodes=[EpisodeOut.model_validate(ep) for ep in episodes],
@@ -890,6 +931,177 @@ async def get_project_detail(session: AsyncSession, *, project_id: UUID, user_id
         created_at=project.created_at,
         updated_at=project.updated_at,
     )
+
+
+def _strip_storage_keys(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            k: (
+                None
+                if (k == "key" or k.endswith("Key") or k.endswith("_key"))
+                else _strip_storage_keys(v)
+            )
+            for k, v in value.items()
+        }
+    if isinstance(value, list):
+        return [_strip_storage_keys(item) for item in value]
+    return deepcopy(value)
+
+
+def _cloned_media_status(raw_status: str, has_url: bool) -> str:
+    if raw_status == "generating":
+        return "ready" if has_url else "none"
+    return raw_status
+
+
+async def clone_example_project(
+    session: AsyncSession,
+    *,
+    project_id: UUID,
+    user_id: int,
+) -> Project:
+    """深拷贝官方示例项目到当前用户名下；置空所有共享 OSS object key，防止清理副本误删母版媒体。"""
+    source = await session.scalar(
+        select(Project).where(
+            Project.id == project_id,
+            Project.status == "active",
+            Project.is_example.is_(True),
+        )
+    )
+    if source is None:
+        raise AppError(404, "example_project_not_found", "该官方示例项目不存在或已下架")
+
+    base_name = source.name.strip()
+    suffix = "（副本）"
+    cloned_name = (base_name[: 120 - len(suffix)] + suffix) if base_name else "示例短剧（副本）"
+    cloned_settings = deepcopy(source.settings or {})
+    cloned_settings["name"] = cloned_name
+
+    cloned = Project(
+        id=uuid4(),
+        user_id=user_id,
+        name=cloned_name,
+        mode=source.mode,
+        source_text=source.source_text,
+        settings=cloned_settings,
+        outline=deepcopy(source.outline),
+        cover_key=None,
+        cover_url=source.cover_url,
+        script_confirmed=source.script_confirmed,
+        status="active",
+        is_example=False,
+        example_sort=0,
+    )
+    session.add(cloned)
+    await session.flush()
+
+    source_episodes = list(
+        await session.scalars(
+            select(Episode).where(Episode.project_id == source.id).order_by(Episode.number)
+        )
+    )
+    ep_id_map: dict[UUID, UUID] = {}
+    for ep in source_episodes:
+        new_ep_id = uuid4()
+        ep_id_map[ep.id] = new_ep_id
+        session.add(
+            Episode(
+                id=new_ep_id,
+                project_id=cloned.id,
+                number=ep.number,
+                title=ep.title,
+                summary=ep.summary,
+                target_seconds=ep.target_seconds,
+                seconds=ep.seconds,
+                hook=ep.hook,
+                cliff=ep.cliff,
+                hook_beat=deepcopy(ep.hook_beat),
+                scenes=deepcopy(ep.scenes),
+                script=ep.script,
+                warnings=deepcopy(ep.warnings),
+                composed_video_key=None,
+                composed_video_url=ep.composed_video_url,
+                composed_duration=ep.composed_duration,
+            )
+        )
+
+    source_assets = list(
+        await session.scalars(
+            select(ProjectAsset)
+            .where(ProjectAsset.project_id == source.id)
+            .order_by(ProjectAsset.created_at, ProjectAsset.asset_code)
+        )
+    )
+    asset_id_map: dict[UUID, UUID] = {a.id: uuid4() for a in source_assets}
+    # 先插主资产，再插变体，保证 parent_asset_id 外键始终有效
+    ordered_assets = [a for a in source_assets if a.parent_asset_id is None] + [
+        a for a in source_assets if a.parent_asset_id is not None
+    ]
+    for a in ordered_assets:
+        new_parent_id = asset_id_map.get(a.parent_asset_id) if a.parent_asset_id else None
+        session.add(
+            ProjectAsset(
+                id=asset_id_map[a.id],
+                project_id=cloned.id,
+                parent_asset_id=new_parent_id,
+                variant_label=a.variant_label,
+                asset_code=a.asset_code,
+                kind=a.kind,
+                name=a.name,
+                description=a.description,
+                prompt=a.prompt,
+                voice=a.voice,
+                episode_numbers=deepcopy(a.episode_numbers),
+                image_key=None,
+                image_url=a.image_url,
+                image_model_id=a.image_model_id,
+                image_tier=a.image_tier,
+                image_status=_cloned_media_status(a.image_status, bool(a.image_url)),
+                image_history=_strip_storage_keys(a.image_history or []),
+                scene_views=_strip_storage_keys(a.scene_views) if a.scene_views is not None else None,
+                last_job_id=None,
+            )
+        )
+    await session.flush()
+
+    source_clips = list(
+        await session.scalars(
+            select(StoryboardClip)
+            .where(StoryboardClip.project_id == source.id)
+            .order_by(StoryboardClip.clip_index)
+        )
+    )
+    for clip in source_clips:
+        new_ep_id = ep_id_map.get(clip.episode_id)
+        if new_ep_id is None:
+            continue
+        session.add(
+            StoryboardClip(
+                id=uuid4(),
+                project_id=cloned.id,
+                episode_id=new_ep_id,
+                clip_index=clip.clip_index,
+                duration_seconds=clip.duration_seconds,
+                prompt=clip.prompt,
+                prompt_customized=clip.prompt_customized,
+                references=deepcopy(clip.references),
+                grid_plan=_strip_storage_keys(clip.grid_plan) if clip.grid_plan is not None else None,
+                beats=deepcopy(clip.beats),
+                blocking=clip.blocking,
+                cuts=deepcopy(clip.cuts),
+                preview_key=None,
+                preview_url=clip.preview_url,
+                video_key=None,
+                video_url=clip.video_url,
+                video_model_id=clip.video_model_id,
+                video_status=_cloned_media_status(clip.video_status, bool(clip.video_url)),
+                video_history=_strip_storage_keys(clip.video_history or []),
+                last_job_id=None,
+            )
+        )
+
+    await session.flush()
+    return cloned
 
 
 async def build_script_result_from_db(session: AsyncSession, project: Project) -> ScriptResult:

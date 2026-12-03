@@ -16,11 +16,15 @@ const props = withDefaults(defineProps<{
   updatedAt?: string
   progress: ProjectProgressState
   showEdit?: boolean
+  showDelete?: boolean
+  highlightBadge?: string
 }>(), {
   ratio: '16:9',
   assetCount: 0,
   updatedAt: '',
   showEdit: false,
+  showDelete: true,
+  highlightBadge: '',
 })
 
 const emit = defineEmits<{
@@ -82,6 +86,7 @@ const compactTime = computed(() => {
           @error="handleCoverError"
         />
         <div class="kino-card-top-badges">
+          <span v-if="highlightBadge" class="kino-glass-chip is-gold">{{ highlightBadge }}</span>
           <span class="kino-glass-chip">{{ styleLabel }}</span>
           <span v-if="ratio" class="kino-glass-chip is-mono">{{ ratio }}</span>
         </div>
@@ -114,7 +119,7 @@ const compactTime = computed(() => {
       </div>
     </RouterLink>
 
-    <div class="kino-card-actions">
+    <div v-if="showEdit || showDelete" class="kino-card-actions">
       <button
         v-if="showEdit"
         type="button"
@@ -126,6 +131,7 @@ const compactTime = computed(() => {
         <Pencil :size="13" aria-hidden="true" />
       </button>
       <button
+        v-if="showDelete"
         type="button"
         class="kino-card-action is-danger"
         :aria-label="`删除项目 ${name}`"
@@ -216,6 +222,13 @@ const compactTime = computed(() => {
 .kino-glass-chip.is-mono {
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   color: rgb(231 228 222 / 82%);
+}
+
+.kino-glass-chip.is-gold {
+  border-color: var(--gold-border);
+  background: rgb(24 20 12 / 78%);
+  color: var(--color-gold-soft);
+  font-weight: 500;
 }
 
 .kino-card-bottom-bar {
