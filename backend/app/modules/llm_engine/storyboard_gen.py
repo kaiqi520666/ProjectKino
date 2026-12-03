@@ -343,7 +343,7 @@ class CutDesign(Record):
 
 class SegmentDesign(Record):
     id: int
-    references: Annotated[list[str], Field(min_length=1, max_length=10)]
+    references: Annotated[list[str], Field(default_factory=list, max_length=10)]
     sceneLayout: Text
     soundscape: str = ""
     music: str = ""
@@ -956,6 +956,8 @@ def verify_designs(ctx: RunContext[DesignContext], design: StoryboardDesign) -> 
         if sorted(got) != sorted(want) or len(set(got)) != len(got):
             _retry(f"第 {segment.id} 段的镜头编号必须与输入一致：{want}", meta)
         available = ctx.deps.available[segment.id]
+        if available and not segment.references:
+            _retry(f"第 {segment.id} 段至少需要选择 1 个参考资产，可选：{sorted(available)}", meta)
         unknown = [asset_id for asset_id in segment.references if asset_id not in available]
         if unknown:
             _retry(f"第 {segment.id} 段引用了本段没有的资产：{unknown}，可选：{sorted(available)}", meta)
@@ -982,7 +984,10 @@ def verify_designs(ctx: RunContext[DesignContext], design: StoryboardDesign) -> 
                     f"第 {segment.id} 段的 references 必须包含本段全部场景：{list(required_scenes)}。",
                     meta,
                 )
-        elif not any(
+        elif any(
+            ctx.deps.kind_by_id.get(asset_id, _asset_kind(asset_id)) == "scene"
+            for asset_id in available
+        ) and not any(
             ctx.deps.kind_by_id.get(asset_id, _asset_kind(asset_id)) == "scene"
             for asset_id in segment.references
         ):
@@ -1539,6 +1544,8 @@ async def write_designs(
         allowed: list[str] = []
         for root_id in segment_asset_ids(segment):
             root_asset = catalog.get(root_id)
+            if assets is not None and root_asset is None:
+                continue
             root_kind = _asset_kind(root_id, catalog)
             root_by_id.setdefault(root_id, root_id)
             kind_by_id.setdefault(root_id, root_kind)
@@ -1620,7 +1627,9 @@ async def write_designs(
         for segment in batch:
             seg_assets, seg_allowed = build_segment_asset_options(segment)
             batch_available[segment.index] = seg_allowed
-            batch_required_scenes[segment.index] = segment.distinct_scene_ids
+            batch_required_scenes[segment.index] = tuple(
+                sid for sid in segment.distinct_scene_ids if sid in seg_allowed
+            )
             for entry in seg_assets:
                 aid = str(entry.get("id") or "")
                 if aid and aid not in batch_allowed_union:
@@ -1852,10 +1861,16 @@ async def storyboard_episode(
     on_batch_ready: BatchReadyCallback | None = None,
 ) -> EpisodeStoryboard:
     catalog = {asset.id: asset for asset in assets.assets}
+    if not catalog:
+        raise ValueError(f"第 {episode.number} 集分镜生成失败：项目资产表为空，请先识别或新增资产。")
     used = episode_asset_ids(episode)
     missing = [asset_id for asset_id in used if asset_id not in catalog]
     if missing:
-        raise ValueError(f"第 {episode.number} 集引用了资产表里没有的编号：{missing}")
+        logger.info(
+            "storyboard_episode_skipped_missing_assets",
+            episode=episode.number,
+            missing=missing,
+        )
 
     names = {
         **{card.id: card.name for card in script.outline.characters},

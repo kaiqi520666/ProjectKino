@@ -43,6 +43,14 @@ export const storyAssistGenres = [
 ] as const
 export type StoryAssistGenre = typeof storyAssistGenres[number]
 export const maxStoryAssistGenres = 3
+export const storyAssistCharacterCounts = [1, 2, 3, 4] as const
+export const storyAssistSceneCounts = [1, 2, 3] as const
+export const storyAssistPropCounts = [0, 1, 2, 3] as const
+export const defaultStoryAssistCounts = {
+  characterCount: 2,
+  sceneCount: 2,
+  propCount: 2,
+} as const
 export type DramaImageTier = 'web' | '1k' | '2k' | '4k'
 
 export interface DramaSettings {

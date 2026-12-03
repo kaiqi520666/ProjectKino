@@ -130,6 +130,8 @@ def sanitize_user_job_error(
         return "云端存储服务暂未就绪，请稍后重试或联系客服"
     if error_code == "oss_transfer_failed":
         return f"{domain}已生成，但保存失败，系统将自动核对处理"
+    if error_code == "providerConnectFailed":
+        return f"{domain}生成服务网络连接失败，已自动退回积分，请稍后重试"
     if error_code == "submissionUnknown":
         if "超时" in msg or "中断" in msg:
             return f"{domain}生成请求超时，请勿重复提交，稍后查看结果"

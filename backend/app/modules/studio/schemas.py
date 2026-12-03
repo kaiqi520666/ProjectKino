@@ -7,7 +7,18 @@ from pydantic import Field, model_validator
 
 from app.core.schemas import CamelModel
 from app.modules.jobs.schemas import JobOut
-from app.modules.llm_engine.story_assist import STORY_ASSIST_GENRE_SET
+from app.modules.llm_engine.story_assist import (
+    STORY_ASSIST_DEFAULT_CHARACTERS,
+    STORY_ASSIST_DEFAULT_PROPS,
+    STORY_ASSIST_DEFAULT_SCENES,
+    STORY_ASSIST_GENRE_SET,
+    STORY_ASSIST_MAX_CHARACTERS,
+    STORY_ASSIST_MAX_PROPS,
+    STORY_ASSIST_MAX_SCENES,
+    STORY_ASSIST_MIN_CHARACTERS,
+    STORY_ASSIST_MIN_PROPS,
+    STORY_ASSIST_MIN_SCENES,
+)
 
 MIN_EPISODE_SECONDS = 60
 MAX_EPISODE_SECONDS = 600
@@ -59,6 +70,21 @@ class AssistStoryRequest(CamelModel):
     genres: list[str] = Field(min_length=1, max_length=10)
     visual_style: str = Field(default="", max_length=80)
     language: Literal["zh-CN", "zh-TW", "en"] = "zh-CN"
+    character_count: int = Field(
+        default=STORY_ASSIST_DEFAULT_CHARACTERS,
+        ge=STORY_ASSIST_MIN_CHARACTERS,
+        le=STORY_ASSIST_MAX_CHARACTERS,
+    )
+    scene_count: int = Field(
+        default=STORY_ASSIST_DEFAULT_SCENES,
+        ge=STORY_ASSIST_MIN_SCENES,
+        le=STORY_ASSIST_MAX_SCENES,
+    )
+    prop_count: int = Field(
+        default=STORY_ASSIST_DEFAULT_PROPS,
+        ge=STORY_ASSIST_MIN_PROPS,
+        le=STORY_ASSIST_MAX_PROPS,
+    )
 
     @model_validator(mode="after")
     def validate_genres(self) -> "AssistStoryRequest":

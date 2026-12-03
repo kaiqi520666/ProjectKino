@@ -26,6 +26,40 @@ _PROP_SCALE = re.compile(
     re.IGNORECASE,
 )
 _SILENT_CHARACTER_RE = re.compile(r"(?:聋哑|哑巴|失语|无台词|无对白|不会说话|不能说话)")
+_PROP_TERM_PREFIXES: tuple[str, ...] = (
+    "黄铜", "青铜", "白银", "纯银", "黄金", "纯金", "黑铁", "生铁", "精铁", "钢铁",
+    "旧式", "老式", "古旧", "破旧", "残破", "生锈", "磨亮", "停摆", "碎裂", "沾血",
+    "铜", "铁", "银", "金", "玉", "木", "石", "皮", "布", "纸", "旧", "新", "红", "黑", "白", "青",
+)
+
+
+def extract_prop_forbidden_terms(prop_names: Sequence[str]) -> tuple[tuple[str, str], ...]:
+    """
+    从本剧独立道具名提取需要从角色三视图提示词中隔离的禁用词，返回 `(匹配词, 原道具名)` 元组。
+    例如：「铜护手」-> 铜护手、护手；「停摆的怀表」-> 停摆的怀表、怀表。
+    只提取长度 >= 2 的核心器物名词，避免单字误伤普通服饰词汇。
+    """
+    pairs: list[tuple[str, str]] = []
+    seen: set[str] = set()
+
+    def _add(term: str, source: str) -> None:
+        cleaned = term.strip()
+        if len(cleaned) >= 2 and cleaned not in seen:
+            seen.add(cleaned)
+            pairs.append((cleaned, source))
+
+    for raw in prop_names:
+        name = raw.strip()
+        if not name:
+            continue
+        _add(name, name)
+        base = name.rsplit("的", 1)[-1].strip() if "的" in name else name
+        _add(base, name)
+        for prefix in _PROP_TERM_PREFIXES:
+            if base.startswith(prefix) and len(base) - len(prefix) >= 2:
+                _add(base[len(prefix) :], name)
+                break
+    return tuple(pairs)
 
 CHARACTER_SHEET_TEMPLATE = (
     "角色三视图设定图，横版构图，纯白无缝背景，影棚柔光均匀照明。"
@@ -88,6 +122,7 @@ class DesignContext:
     expected: tuple[str, ...]
     forbidden: tuple[str, ...]
     silent_ids: frozenset[str] = field(default_factory=frozenset)
+    prop_forbidden_terms: tuple[tuple[str, str], ...] = ()
 
 
 class VariantDesign(Record):
@@ -250,6 +285,13 @@ def verify_designs(ctx: RunContext[DesignContext], batch: DesignBatch) -> Design
             for name in ctx.deps.forbidden:
                 if name and name in design.prompt:
                     fail(f"资产 {design.id} 的生图提示词里出现了角色名「{name}」，请删掉。")
+        if ctx.deps.kind == "character":
+            for term, src_prop in ctx.deps.prop_forbidden_terms:
+                if term in design.prompt:
+                    fail(
+                        f"角色 {design.id} 的生图提示词里出现了独立道具「{src_prop}」相关词「{term}」。"
+                        "该道具已有独立道具资产，角色三视图必须保持干净素体、不得佩戴或携带独立道具，请删掉。"
+                    )
         voice = design.voice.strip()
         if ctx.deps.kind == "character":
             if not voice:
@@ -291,6 +333,14 @@ def verify_designs(ctx: RunContext[DesignContext], batch: DesignBatch) -> Design
                             f"资产 {design.id} 变体「{variant.label}」的生图提示词里出现了"
                             f"角色名「{name}」，请删掉。"
                         )
+            if ctx.deps.kind == "character":
+                for term, src_prop in ctx.deps.prop_forbidden_terms:
+                    if term in variant.prompt:
+                        fail(
+                            f"角色 {design.id} 变体「{variant.label}」的生图提示词里出现了"
+                            f"独立道具「{src_prop}」相关词「{term}」。该道具已有独立道具资产，"
+                            "角色变体同样必须保持干净素体，请删掉。"
+                        )
             if ctx.deps.kind == "scene" and not _SCENE_EMPTY.search(variant.prompt):
                 fail(f"场景 {design.id} 变体「{variant.label}」的生图提示词必须明确写出无人空景。")
             if ctx.deps.kind == "prop":
@@ -317,6 +367,7 @@ async def design_kind(
     settings_payload: dict,
     forbidden: list[str],
     *,
+    standalone_props: Sequence[InventoryItem] = (),
     usage: RunUsage | None = None,
 ) -> dict[str, AssetDesign]:
     if not items:
@@ -327,10 +378,23 @@ async def design_kind(
         output_type=PromptedOutput(DesignBatch),
         instructions=skill_instructions("analyze-assets"),
         model_settings=MODEL_SETTINGS,
-        retries=2,
+        retries=3,
     )
     agent.output_validator(verify_designs)
     forbidden_names = tuple(n for n in forbidden if n)
+    prop_forbidden_terms = (
+        extract_prop_forbidden_terms([prop.name for prop in standalone_props])
+        if kind == "character" and standalone_props
+        else ()
+    )
+    standalone_props_payload = (
+        [
+            {"id": prop.id, "name": prop.name, "role": prop.profile}
+            for prop in standalone_props
+        ]
+        if kind == "character" and standalone_props
+        else []
+    )
     chunks = [
         items[start : start + ASSET_DESIGN_BATCH_SIZE]
         for start in range(0, len(items), ASSET_DESIGN_BATCH_SIZE)
@@ -339,23 +403,24 @@ async def design_kind(
 
     async def run_chunk(chunk: list[InventoryItem]) -> dict[str, AssetDesign]:
         async with limiter:
-            result = await agent.run(
-                prompt(
+            chunk_payload: dict = {
+                "kind": kind,
+                "settings": settings_payload,
+                "assets": [
                     {
-                        "kind": kind,
-                        "settings": settings_payload,
-                        "assets": [
-                            {
-                                "id": item.id,
-                                "name": item.name,
-                                "episodes": list(item.episodes),
-                                "profile": item.profile,
-                                **({"scriptClues": list(item.clues)} if item.clues else {}),
-                            }
-                            for item in chunk
-                        ],
+                        "id": item.id,
+                        "name": item.name,
+                        "episodes": list(item.episodes),
+                        "profile": item.profile,
+                        **({"scriptClues": list(item.clues)} if item.clues else {}),
                     }
-                ),
+                    for item in chunk
+                ],
+            }
+            if standalone_props_payload:
+                chunk_payload["standaloneProps"] = standalone_props_payload
+            result = await agent.run(
+                prompt(chunk_payload),
                 deps=DesignContext(
                     kind,
                     tuple(item.id for item in chunk),
@@ -365,6 +430,7 @@ async def design_kind(
                         for item in chunk
                         if kind == "character" and _SILENT_CHARACTER_RE.search(item.profile)
                     ),
+                    prop_forbidden_terms=prop_forbidden_terms,
                 ),
                 usage=usage,
                 usage_limits=SHARED_USAGE_LIMITS,
@@ -390,7 +456,8 @@ _VARIANT_SUGGEST_INSTRUCTIONS = (
     "- description：1–2 句中文，说明该变体与主资产的外观差异及适用情景；\n"
     "- prompt：高质量中文生图提示词，要求：\n"
     "  * 若为角色：只写人物的新造型描述（服装、发型状态、表面痕迹与结尾画风句），"
-    "不写角色名，不写三视图/白底/站姿等版式词（程序会自动套模板并锁脸）；\n"
+    "不写角色名，不写三视图/白底/站姿等版式词（程序会自动套模板并锁脸），"
+    "严禁把独立道具或临时手持/背负物件（如兵器、护手、怀表、行李袋等）画在角色身上；\n"
     "  * 若为场景：必须包含「无人空景，画面中没有任何人物或剪影」，"
     "重点写清变化后的时间、光影、气候或陈设状态，不写角色名；\n"
     "  * 若为道具：必须包含「纯白背景」「无手」、影棚均匀柔光和尺度短语"
@@ -568,6 +635,7 @@ async def analyze_assets(
                 kind_to_design,
                 settings_payload,
                 names,
+                standalone_props=items_by_kind["prop"] if kind == "character" else (),
                 usage=usage,
             )
             return kind, batch

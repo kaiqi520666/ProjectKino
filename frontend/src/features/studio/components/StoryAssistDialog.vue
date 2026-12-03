@@ -4,13 +4,18 @@ import { Sparkles } from 'lucide-vue-next'
 import UiAlert from '@/components/ui/UiAlert.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
+import UiSegmented, { type UiSegmentedOption } from '@/components/ui/UiSegmented.vue'
 import { apiErrorMessage } from '@/lib/api-error'
 import { useUiStore } from '@/stores/ui'
 import { assistProjectStoryApi } from '../api'
 import type { AssistStoryOut } from '../api-types'
 import {
+  defaultStoryAssistCounts,
   maxStoryAssistGenres,
+  storyAssistCharacterCounts,
   storyAssistGenres,
+  storyAssistPropCounts,
+  storyAssistSceneCounts,
   type StoryAssistGenre,
 } from './drama-creation'
 
@@ -28,8 +33,33 @@ const emit = defineEmits<{
 
 const ui = useUiStore()
 const selectedGenres = ref<StoryAssistGenre[]>([])
+const characterCount = ref(String(defaultStoryAssistCounts.characterCount))
+const sceneCount = ref(String(defaultStoryAssistCounts.sceneCount))
+const propCount = ref(String(defaultStoryAssistCounts.propCount))
 const generating = ref(false)
 let requestSeq = 0
+
+const characterOptions = computed<UiSegmentedOption[]>(() =>
+  storyAssistCharacterCounts.map((n) => ({
+    value: String(n),
+    label: String(n),
+    disabled: generating.value,
+  })),
+)
+const sceneOptions = computed<UiSegmentedOption[]>(() =>
+  storyAssistSceneCounts.map((n) => ({
+    value: String(n),
+    label: String(n),
+    disabled: generating.value,
+  })),
+)
+const propOptions = computed<UiSegmentedOption[]>(() =>
+  storyAssistPropCounts.map((n) => ({
+    value: String(n),
+    label: n === 0 ? '无' : String(n),
+    disabled: generating.value,
+  })),
+)
 
 watch(open, (isOpen) => {
   if (!isOpen) {
@@ -68,6 +98,9 @@ async function generate() {
       genres: [...selectedGenres.value],
       visualStyle: props.visualStyle,
       language: props.language,
+      characterCount: Number(characterCount.value),
+      sceneCount: Number(sceneCount.value),
+      propCount: Number(propCount.value),
     })
     if (seq !== requestSeq || !open.value) return
     emit('generated', result)
@@ -123,6 +156,21 @@ async function generate() {
           {{ genre }}
         </button>
       </div>
+
+      <div class="story-assist-counts">
+        <div class="story-assist-count-field">
+          <span class="ui-label">角色数</span>
+          <UiSegmented v-model="characterCount" :options="characterOptions" size="sm" aria-label="角色数量" />
+        </div>
+        <div class="story-assist-count-field">
+          <span class="ui-label">场景数</span>
+          <UiSegmented v-model="sceneCount" :options="sceneOptions" size="sm" aria-label="场景数量" />
+        </div>
+        <div class="story-assist-count-field">
+          <span class="ui-label">物品数</span>
+          <UiSegmented v-model="propCount" :options="propOptions" size="sm" aria-label="物品数量" />
+        </div>
+      </div>
     </div>
 
     <template #footer>
@@ -168,6 +216,21 @@ async function generate() {
 .story-assist-grid {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.story-assist-counts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding-top: 2px;
+}
+
+.story-assist-count-field {
+  display: inline-flex;
+  align-items: center;
   gap: 8px;
 }
 

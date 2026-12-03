@@ -127,7 +127,7 @@ async def download_public_media(
     url: str,
     *,
     max_bytes: int = 200 * 1024 * 1024,
-    timeout_seconds: float = 120.0,
+    timeout_seconds: float = 300.0,
     retries: int = 3,
     http_client: httpx.AsyncClient | None = None,
 ) -> bytes:
@@ -169,6 +169,14 @@ async def download_public_media(
                 raise ValueError("媒体下载地址重定向次数过多")
         except (TimeoutError, httpx.TransportError, IncompleteMediaDownloadError) as exc:
             last_exc = exc
+            logger.warning(
+                "media_download_attempt_failed",
+                attempt=attempt,
+                attempts=attempts,
+                exc_type=type(exc).__name__,
+                error=str(exc),
+                url=url[:200],
+            )
             if attempt >= attempts:
                 raise
             await asyncio.sleep(min(4.0, 1.0 * attempt))
@@ -181,7 +189,7 @@ async def download_to_file(
     dest: Path,
     *,
     max_bytes: int = 500 * 1024 * 1024,
-    timeout_seconds: float = 180.0,
+    timeout_seconds: float = 360.0,
     retries: int = 3,
     http_client: httpx.AsyncClient | None = None,
 ) -> int:
@@ -225,6 +233,14 @@ async def download_to_file(
                 raise ValueError("媒体下载地址重定向次数过多")
         except (TimeoutError, httpx.TransportError, IncompleteMediaDownloadError) as exc:
             last_exc = exc
+            logger.warning(
+                "media_download_to_file_attempt_failed",
+                attempt=attempt,
+                attempts=attempts,
+                exc_type=type(exc).__name__,
+                error=str(exc),
+                url=url[:200],
+            )
             await asyncio.to_thread(dest.unlink, missing_ok=True)
             if attempt >= attempts:
                 raise

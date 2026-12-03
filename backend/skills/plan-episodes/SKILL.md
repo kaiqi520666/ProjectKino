@@ -10,7 +10,9 @@ description: 把小说、故事梗概或剧本原稿规划成帧剧分集大纲�
 ## 输入
 
 - `settings`：项目名、画幅、语言、画风、集数、单集秒数。
-- `scaleGuide`：按全剧总时长计算的软参考规模（`compact` 短体量 / `medium` 中体量 / `long` 长体量）。资产数量服从剧情真实需要并参考 `scaleGuide`：短体量保持紧凑不注水，长体量/长单集按需充分展开合理配角、独立空间与线索道具。
+- `scaleGuide`：按全剧总时长计算的参考规模（`compact` / `medium` / `long` / `user_locked`）。
+  - 若 `scaleGuide.strict` 为 `true`（带有 `explicitRoster`），说明用户原文已显式指定角色、场景与物品清单，**必须最高优先级严格按 `explicitRoster` 的数量与主体建卡**，严禁擅自增删角色、拆分额外过渡场景或补建多余道具（若 `explicitRoster.props` 为 `[]`，大纲 `props` 与各集 `propIds` 必须为空数组 `[]`）。
+  - 其他情况按剧情真实需要并参考 `scaleGuide` 规划：短体量紧凑不注水，长体量按需展开合理配角、独立空间与线索道具。
 - `source`：故事梗概或原稿全文（可能没有）。
 - `digest`：长篇小说分段摘要，每块带 `lines` 原稿行号（可能没有）。
 

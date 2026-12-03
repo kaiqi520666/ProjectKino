@@ -76,6 +76,30 @@ from app.workers.task_utils import (
 logger = structlog.get_logger(__name__)
 
 
+def _resolve_recorded_image_ratio(
+    asset: ProjectAsset,
+    source_url: str,
+    supported_ratios: list[str],
+) -> str | None:
+    """优先从 asset.image_history 读取当前主图已记录的画幅比例，避免白下几 MB 原图只为量宽高。"""
+    target = source_url.strip()
+    if not target:
+        return None
+    allowed = {r.strip() for r in supported_ratios if r and r.strip() and r.strip() != "auto"}
+    raw_history = asset.image_history if isinstance(asset.image_history, list) else []
+    for item in reversed(raw_history):
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("url") or "").strip() != target:
+            continue
+        ratio = str(item.get("ratio") or "").strip()
+        if not ratio or ratio == "auto":
+            continue
+        if not allowed or ratio in allowed:
+            return ratio
+    return None
+
+
 async def run_asset_image_job_core(
     *,
     sessions: async_sessionmaker[AsyncSession],
@@ -295,18 +319,29 @@ async def _execute_asset_image_under_slot(
                         "scene_main_image_required", "场景主图缺失，无法生成多视角", rejected=True
                     )
                 fallback_ratio = str(payload_in.get("ratio") or proj_settings.get("ratio") or "16:9")
-
-            detected_ratio = fallback_ratio
-            try:
-                main_bytes = await downloader(source_image_url)
-                detected_ratio, _, _ = await asyncio.to_thread(
-                    detect_image_aspect_ratio,
-                    main_bytes,
-                    supported_ratios,
-                    fallback=fallback_ratio,
+                recorded_ratio = _resolve_recorded_image_ratio(
+                    db_asset, source_image_url, supported_ratios
                 )
-            except Exception:
-                logger.warning("scene_views_ratio_detect_fallback", job_id=str(job_id))
+
+            if recorded_ratio:
+                detected_ratio = recorded_ratio
+            else:
+                detected_ratio = fallback_ratio
+                try:
+                    main_bytes = await downloader(source_image_url)
+                    detected_ratio, _, _ = await asyncio.to_thread(
+                        detect_image_aspect_ratio,
+                        main_bytes,
+                        supported_ratios,
+                        fallback=fallback_ratio,
+                    )
+                except Exception as ratio_exc:
+                    logger.warning(
+                        "scene_views_ratio_detect_fallback",
+                        job_id=str(job_id),
+                        exc_type=type(ratio_exc).__name__,
+                        error=str(ratio_exc),
+                    )
 
             payload_in = {
                 **payload_in,
@@ -517,15 +552,20 @@ async def _execute_asset_image_under_slot(
                 crop_result = await asyncio.to_thread(crop_2x2_scene_views, image_bytes)
                 scene_crop_detected = crop_result.detected
                 if crop_result.detected:
-                    for vk, tile in crop_result.tiles.items():
+                    async def _upload_tile(vk: str, tile: Any) -> tuple[str, dict[str, Any]]:
                         tile_key = storage.make_key(job.user_id, "images", f"{job.id}_{vk}.png")
                         await asyncio.to_thread(storage.put_bytes, tile_key, tile.png_bytes, "image/png")
-                        cropped_views_payload[vk] = {
+                        return vk, {
                             "url": storage.public_url(tile_key),
                             "key": tile_key,
                             "width": tile.width,
                             "height": tile.height,
                         }
+
+                    uploaded_tiles = await asyncio.gather(
+                        *(_upload_tile(vk, tile) for vk, tile in crop_result.tiles.items())
+                    )
+                    cropped_views_payload = dict(uploaded_tiles)
         except Exception as transfer_exc:
             async with sessions() as session:
                 db_job = await session.scalar(select(Job).where(Job.id == job_id))

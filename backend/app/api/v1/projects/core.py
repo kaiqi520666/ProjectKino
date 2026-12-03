@@ -165,6 +165,9 @@ async def assist_project_story(
         visual_style=body.visual_style,
         visual_style_label=style_prompt,
         language=body.language,
+        character_count=body.character_count,
+        scene_count=body.scene_count,
+        prop_count=body.prop_count,
         usage=usage,
     )
     await charge_llm_usage(

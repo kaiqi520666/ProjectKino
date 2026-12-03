@@ -130,10 +130,77 @@ class Source:
         return "\n".join(f"{i}: {self.lines[i - 1]}" for i in range(start, end + 1))
 
 
+_EXPLICIT_ROSTER_SEP_RE = re.compile(r"[、,，/／;；]+")
+_EXPLICIT_EMPTY_PROP_MARKERS: frozenset[str] = frozenset(
+    {"无", "没有", "暂无", "无物品", "无道具", "none", "null", "n/a", "-"}
+)
+
+
+@dataclass(frozen=True)
+class ExplicitStoryRoster:
+    characters: tuple[str, ...]
+    scenes: tuple[str, ...]
+    props: tuple[str, ...] | None = None
+
+
+def parse_explicit_story_roster(source: Source) -> ExplicitStoryRoster | None:
+    """
+    识别 story 原文顶部的显式结构化清单头（例如 AI 帮写或用户手动填写的：
+    角色：A、B / 场景：X、Y / 物品：无 或 物品：M、N / 故事：...）。
+    仅在同时声明了「角色」与「场景」时生效；普通自由故事或 upload 长文返回 None。
+    """
+    if source.mode != "story":
+        return None
+
+    chars: list[str] | None = None
+    scenes: list[str] | None = None
+    props: list[str] | None = None
+
+    def _split_items(raw: str) -> list[str]:
+        items: list[str] = []
+        seen: set[str] = set()
+        for part in _EXPLICIT_ROSTER_SEP_RE.split(raw.strip()):
+            cleaned = part.strip()
+            if cleaned and cleaned not in seen:
+                seen.add(cleaned)
+                items.append(cleaned)
+        return items
+
+    scanned = 0
+    for raw_line in source.lines:
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith(("故事：", "故事:", "故事梗概：", "故事梗概:")):
+            break
+        scanned += 1
+        if scanned > 6:
+            break
+        if line.startswith(("角色：", "角色:")):
+            val = line.split("：", 1)[1] if "：" in line else line.split(":", 1)[1]
+            chars = _split_items(val)
+        elif line.startswith(("场景：", "场景:")):
+            val = line.split("：", 1)[1] if "：" in line else line.split(":", 1)[1]
+            scenes = _split_items(val)
+        elif line.startswith(("物品：", "物品:", "道具：", "道具:")):
+            val = line.split("：", 1)[1] if "：" in line else line.split(":", 1)[1]
+            raw_items = _split_items(val)
+            props = [item for item in raw_items if item.lower() not in _EXPLICIT_EMPTY_PROP_MARKERS]
+
+    if not chars or not scenes:
+        return None
+    return ExplicitStoryRoster(
+        characters=tuple(chars),
+        scenes=tuple(scenes),
+        props=tuple(props) if props is not None else None,
+    )
+
+
 @dataclass(frozen=True)
 class OutlineContext:
     settings: ProjectSettings
     source: Source
+    roster: ExplicitStoryRoster | None = None
 
 
 @dataclass(frozen=True)
@@ -340,6 +407,34 @@ def verify_outline(ctx: RunContext[OutlineContext], outline: Outline) -> Outline
         problems.extend(
             f"第 {plan.number} 集引用了不存在的道具 {v}。" for v in plan.propIds if v not in prop_ids
         )
+
+    roster = ctx.deps.roster
+    if roster is not None and count == 1:
+        if len(outline.characters) != len(roster.characters):
+            problems.append(
+                f"用户原文明确指定了 {len(roster.characters)} 位角色 {list(roster.characters)}，"
+                f"大纲角色表必须严格保持 {len(roster.characters)} 位，当前为 {len(outline.characters)} 位"
+                f"（{[c.name for c in outline.characters]}），请按用户清单修正、勿擅自增删角色。"
+            )
+        if len(outline.scenes) != len(roster.scenes):
+            problems.append(
+                f"用户原文明确指定了 {len(roster.scenes)} 个场景 {list(roster.scenes)}，"
+                f"大纲场景表必须严格保持 {len(roster.scenes)} 个，当前为 {len(outline.scenes)} 个"
+                f"（{[s.name for s in outline.scenes]}），请按用户清单修正、勿擅自拆分或遗漏场景。"
+            )
+        if roster.props is not None and len(outline.props) != len(roster.props):
+            if len(roster.props) == 0:
+                problems.append(
+                    "用户原文明确指定「物品：无」，大纲 props 必须为空数组 [] 且各集 propIds 必须为 []，"
+                    f"当前擅自建了 {len(outline.props)} 件道具"
+                    f"（{[p.name for p in outline.props]}），请全部移除。"
+                )
+            else:
+                problems.append(
+                    f"用户原文明确指定了 {len(roster.props)} 件物品 {list(roster.props)}，"
+                    f"大纲道具表必须严格保持 {len(roster.props)} 件，当前为 {len(outline.props)} 件"
+                    f"（{[p.name for p in outline.props]}），请按用户清单修正、勿擅自增删道具。"
+                )
 
     source = ctx.deps.source
     if source.mode == "upload" and not any(plan.sourceLines for plan in outline.episodes):
@@ -1160,9 +1255,46 @@ async def _write_episode_unified(
     return finalize(draft, outline, target)
 
 
-def _outline_scale_guide(settings: ProjectSettings, mode: Literal["story", "upload"]) -> dict:
+def _outline_scale_guide(
+    settings: ProjectSettings,
+    mode: Literal["story", "upload"],
+    *,
+    roster: ExplicitStoryRoster | None = None,
+) -> dict:
     total_seconds = settings.episodeCount * settings.secondsPerEpisode
     total_minutes = round(total_seconds / 60, 1)
+    if roster is not None and settings.episodeCount == 1:
+        explicit_roster: dict[str, object] = {
+            "characters": list(roster.characters),
+            "scenes": list(roster.scenes),
+        }
+        rec_counts: dict[str, str] = {
+            "characters": str(len(roster.characters)),
+            "scenes": str(len(roster.scenes)),
+        }
+        if roster.props is not None:
+            explicit_roster["props"] = list(roster.props)
+            rec_counts["props"] = str(len(roster.props))
+        prop_note = (
+            "用户明确指定「物品：无」，props 与第 1 集 propIds 必须严格为空数组 []，不得擅自补建任何道具。"
+            if roster.props == ()
+            else "道具同样严格按 explicitRoster.props 建卡，不得擅自增删。"
+            if roster.props is not None
+            else ""
+        )
+        return {
+            "tier": "user_locked",
+            "strict": True,
+            "totalMinutes": total_minutes,
+            "explicitRoster": explicit_roster,
+            "recommendedCounts": rec_counts,
+            "note": (
+                "用户原文已明确指定本剧的角色、场景与物品清单，最高优先级严格按 explicitRoster 建卡，"
+                "严禁为了凑数或扩充擅自增加角色、拆分额外场景或补建多余道具。"
+                + prop_note
+            ),
+        }
+
     if total_seconds <= 900:
         guide: dict = {
             "tier": "compact",
@@ -1208,6 +1340,16 @@ def _outline_scale_guide(settings: ProjectSettings, mode: Literal["story", "uplo
         guide["scenesPerEpisodeHint"] = (
             "单集达到 5 分钟以上，每集建议安排 3–6 个独立场次切换与多轮冲突递进，避免整集困在单一房间纯对话。"
         )
+    if roster is not None:
+        guide["userRosterHint"] = {
+            "characters": list(roster.characters),
+            "scenes": list(roster.scenes),
+            **({"props": list(roster.props)} if roster.props is not None else {}),
+            "note": (
+                "原文顶部列出了核心初始清单，多集扩写时请优先保留并复用这些核心设定，"
+                "避免随意堆砌无关杂项。"
+            ),
+        }
     return guide
 
 
@@ -1240,11 +1382,12 @@ async def plan_script_outline(
     )
     planner.output_validator(verify_outline)
 
+    roster = parse_explicit_story_roster(source)
     plan_payload: dict = {
         "settings": settings.llm_dump(),
         "mode": source.mode,
         "episodeSeconds": target,
-        "scaleGuide": _outline_scale_guide(settings, source.mode),
+        "scaleGuide": _outline_scale_guide(settings, source.mode, roster=roster),
         "source": source.excerpt(1, len(source.lines)) if digest is None else None,
         "digest": digest,
     }
@@ -1256,7 +1399,7 @@ async def plan_script_outline(
     )
     draft = await planner.run(
         prompt(plan_payload),
-        deps=OutlineContext(settings, source),
+        deps=OutlineContext(settings, source, roster=roster),
         usage=usage,
         usage_limits=SHARED_USAGE_LIMITS,
     )

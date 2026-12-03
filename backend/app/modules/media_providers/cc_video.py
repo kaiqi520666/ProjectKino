@@ -5,12 +5,16 @@ from typing import Any
 from urllib.parse import quote, urlsplit
 
 import httpx
+import structlog
 
 from app.modules.media_providers.cangyuan_image import (
+    PRE_SEND_TRANSPORT_ERRORS,
     MediaProviderError,
     _extract_error,
     build_provider_http_error,
 )
+
+logger = structlog.get_logger(__name__)
 
 
 @dataclass(frozen=True)
@@ -155,7 +159,24 @@ class CcVideoAdapter:
                         response = await client.request(
                             method, endpoint, json=payload, headers=headers
                         )
-        except (httpx.HTTPError, TimeoutError):
+        except (httpx.HTTPError, TimeoutError) as exc:
+            is_pre_send = isinstance(exc, PRE_SEND_TRANSPORT_ERRORS)
+            logger.warning(
+                "cc_video_request_failed",
+                method=method,
+                task_id=task_id,
+                exc_type=type(exc).__name__,
+                error=str(exc),
+                is_submit=payload is not None,
+                is_pre_send=is_pre_send,
+            )
+            if payload is not None and is_pre_send:
+                raise MediaProviderError(
+                    "providerConnectFailed",
+                    f"无法连接视频供应商（{type(exc).__name__}），请求未提交",
+                    rejected=True,
+                    uncertain=False,
+                ) from None
             raise MediaProviderError(
                 "submissionUnknown" if payload is not None else "queryFailed",
                 "视频供应商网络请求超时或中断，请勿重复提交",

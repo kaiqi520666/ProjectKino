@@ -265,6 +265,9 @@ export interface AssistStoryPayload {
   genres: string[]
   visualStyle?: string
   language?: string
+  characterCount?: number
+  sceneCount?: number
+  propCount?: number
 }
 
 export interface AssistStoryOut {

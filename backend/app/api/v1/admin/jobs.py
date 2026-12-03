@@ -29,6 +29,7 @@ from app.modules.credits.service import (
     settle_media_credits,
 )
 from app.modules.jobs.models import Job
+from app.modules.media.scene_view_cropper import crop_2x2_scene_views
 from app.modules.storage.media import (
     detect_image_format,
     download_and_probe_video,
@@ -269,33 +270,97 @@ async def admin_rescue_job_media(
         asset = await session.scalar(select(ProjectAsset).where(ProjectAsset.id == target_uuid))
         if asset is None:
             raise AppError(404, "asset_not_found", "关联资产不存在")
+        input_payload = job.input_payload or {}
+        is_scene_views = str(input_payload.get("action") or "").strip() == "scene_views_2x2"
+        cropped_views_payload: dict[str, dict[str, Any]] = {}
+        scene_crop_detected = False
         try:
             image_bytes = await download_public_media(media_url, http_client=http_client)
             ext, mime_type = detect_image_format(image_bytes)
             key = storage.make_key(job.user_id, "images", f"{job.id}.{ext}")
             await asyncio.to_thread(storage.put_bytes, key, image_bytes, mime_type)
             public_url = storage.public_url(key)
+            if is_scene_views:
+                crop_result = await asyncio.to_thread(crop_2x2_scene_views, image_bytes)
+                scene_crop_detected = crop_result.detected
+                if crop_result.detected:
+                    async def _upload_tile(vk: str, tile: Any) -> tuple[str, dict[str, Any]]:
+                        tile_key = storage.make_key(job.user_id, "images", f"{job.id}_{vk}.png")
+                        await asyncio.to_thread(storage.put_bytes, tile_key, tile.png_bytes, "image/png")
+                        return vk, {
+                            "url": storage.public_url(tile_key),
+                            "key": tile_key,
+                            "width": tile.width,
+                            "height": tile.height,
+                        }
+
+                    uploaded_tiles = await asyncio.gather(
+                        *(_upload_tile(vk, tile) for vk, tile in crop_result.tiles.items())
+                    )
+                    cropped_views_payload = dict(uploaded_tiles)
         except Exception as exc:
             raise AppError(
                 400, "rescue_download_failed", f"下载或转存图片失败：{format_exception_detail(exc)}"
             ) from None
 
-        input_payload = job.input_payload or {}
-        asset.image_key = key
-        asset.image_url = public_url
-        asset.image_status = "ready"
-        asset.last_job_id = job.id
-        append_asset_image_history(
-            asset,
-            url=public_url,
-            key=key,
-            source="rescue",
-            job_id=job.id,
-            model_id=str(input_payload.get("modelId") or asset.image_model_id or "") or None,
-            tier=str(input_payload.get("tier") or asset.image_tier or "") or None,
-            ratio=str(input_payload.get("ratio") or "") or None,
-        )
-        extra = {"assetId": str(asset.id), "imageUrl": public_url, "imageKey": key}
+        if is_scene_views:
+            src_url = str(input_payload.get("sourceImageUrl") or asset.image_url or "").strip()
+            now_iso = datetime.now(UTC).isoformat()
+            model_id_val = str(input_payload.get("modelId") or "")
+            tier_val = str(input_payload.get("tier") or "")
+            ratio_val = str(input_payload.get("ratio") or "16:9")
+            if scene_crop_detected and cropped_views_payload:
+                asset.scene_views = {
+                    "sourceImageUrl": src_url,
+                    "sheetImageUrl": public_url,
+                    "sheetImageKey": key,
+                    "modelId": model_id_val,
+                    "tier": tier_val,
+                    "ratio": ratio_val,
+                    "status": "ready",
+                    "warning": "",
+                    "updatedAt": now_iso,
+                    "views": cropped_views_payload,
+                }
+            else:
+                prev_sv = dict(asset.scene_views) if isinstance(asset.scene_views, dict) else {}
+                asset.scene_views = {
+                    **prev_sv,
+                    "sourceImageUrl": str(prev_sv.get("sourceImageUrl") or src_url),
+                    "sheetImageUrl": public_url,
+                    "sheetImageKey": key,
+                    "modelId": model_id_val,
+                    "tier": tier_val,
+                    "ratio": ratio_val,
+                    "status": "failed_crop",
+                    "warning": "本次未成功生成 2×2 分屏，请重新生成",
+                    "updatedAt": now_iso,
+                }
+            asset.last_job_id = job.id
+            extra = {
+                "assetId": str(asset.id),
+                "action": "scene_views_2x2",
+                "sheetImageUrl": public_url,
+                "sheetImageKey": key,
+                "sceneViewsCount": len(cropped_views_payload),
+                "cropDetected": scene_crop_detected,
+            }
+        else:
+            asset.image_key = key
+            asset.image_url = public_url
+            asset.image_status = "ready"
+            asset.last_job_id = job.id
+            append_asset_image_history(
+                asset,
+                url=public_url,
+                key=key,
+                source="rescue",
+                job_id=job.id,
+                model_id=str(input_payload.get("modelId") or asset.image_model_id or "") or None,
+                tier=str(input_payload.get("tier") or asset.image_tier or "") or None,
+                ratio=str(input_payload.get("ratio") or "") or None,
+            )
+            extra = {"assetId": str(asset.id), "imageUrl": public_url, "imageKey": key}
         btype = "image"
     elif job.job_type == "clip_video":
         target_uuid = UUID(job.target_id)

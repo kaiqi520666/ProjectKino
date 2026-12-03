@@ -4,6 +4,17 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
+import structlog
+
+logger = structlog.get_logger(__name__)
+
+# 这些异常发生在 TCP / 代理 / 连接池建立阶段，HTTP 请求体 100% 尚未发出，可安全判拒并自动退还冻结积分。
+PRE_SEND_TRANSPORT_ERRORS = (
+    httpx.ConnectError,
+    httpx.ConnectTimeout,
+    httpx.ProxyError,
+    httpx.PoolTimeout,
+)
 
 
 class MediaProviderError(Exception):
@@ -258,7 +269,24 @@ class CangyuanImageAdapter:
                         response = await client.request(
                             method, url, json=payload, headers=headers
                         )
-        except (httpx.HTTPError, TimeoutError):
+        except (httpx.HTTPError, TimeoutError) as exc:
+            is_pre_send = isinstance(exc, PRE_SEND_TRANSPORT_ERRORS)
+            logger.warning(
+                "cangyuan_image_request_failed",
+                method=method,
+                endpoint=endpoint,
+                exc_type=type(exc).__name__,
+                error=str(exc),
+                is_submit=payload is not None,
+                is_pre_send=is_pre_send,
+            )
+            if payload is not None and is_pre_send:
+                raise MediaProviderError(
+                    "providerConnectFailed",
+                    f"无法连接图片供应商（{type(exc).__name__}），请求未提交",
+                    rejected=True,
+                    uncertain=False,
+                ) from None
             raise MediaProviderError(
                 "submissionUnknown" if payload is not None else "queryFailed",
                 "图片供应商网络请求超时或中断，请勿重复提交",

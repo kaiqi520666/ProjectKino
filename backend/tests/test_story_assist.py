@@ -9,6 +9,14 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from app.api.v1.projects import core as projects_core
+from app.modules.llm_engine.schema import Outline, ProjectSettings, PropCard
+from app.modules.llm_engine.script_gen import (
+    OutlineContext,
+    Source,
+    _outline_scale_guide,
+    parse_explicit_story_roster,
+    verify_outline,
+)
 from app.modules.llm_engine.story_assist import (
     STORY_ASSIST_GENRES,
     STORY_ASSIST_MODEL_SETTINGS,
@@ -158,3 +166,165 @@ async def test_assist_project_story_endpoint_checks_balance_and_charges(
     assert calls[2][1]["model_id"] == "deepseek-chat"
     assert calls[2][1]["user_id"] == 42
     assert "科幻 · 悬疑" in calls[2][1]["reason"]
+
+
+def test_assist_story_request_validates_asset_count_bounds() -> None:
+    default_req = AssistStoryRequest(genres=["悬疑"])
+    assert (default_req.character_count, default_req.scene_count, default_req.prop_count) == (2, 2, 2)
+
+    custom_req = AssistStoryRequest(
+        genres=["悬疑"],
+        characterCount=1,
+        sceneCount=1,
+        propCount=0,
+    )
+    assert (custom_req.character_count, custom_req.scene_count, custom_req.prop_count) == (1, 1, 0)
+
+    max_req = AssistStoryRequest(
+        genres=["悬疑"],
+        characterCount=4,
+        sceneCount=3,
+        propCount=3,
+    )
+    assert (max_req.character_count, max_req.scene_count, max_req.prop_count) == (4, 3, 3)
+
+    for bad_kwargs in (
+        {"characterCount": 0},
+        {"characterCount": 5},
+        {"sceneCount": 0},
+        {"sceneCount": 4},
+        {"propCount": -1},
+        {"propCount": 4},
+    ):
+        with pytest.raises(ValidationError):
+            AssistStoryRequest(genres=["悬疑"], **bad_kwargs)
+
+
+@pytest.mark.asyncio
+async def test_assist_story_idea_supports_solo_zero_prop_mode() -> None:
+    calls = 0
+    seen_payloads: list[dict] = []
+    solo_story = (
+        "暴雪夜的极地观测站内，红光应急灯不断闪烁，气象员林深独自站在结霜的落地玻璃前，"
+        "听着钢架被狂风吹出低沉呜咽。暖气彻底停摆，他呼出的白雾在玻璃上迅速凝冰，"
+        "忽然外墙传来三声规律敲击，林深屏住呼吸贴近冰冷玻璃望向漆黑风雪，应急灯骤然熄灭。"
+        "黑暗降临的一瞬，玻璃内侧缓缓浮现出一行尚未干透的水汽痕迹，林深僵在原地久久未动。"
+    )
+
+    def responder(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            seen_payloads.append(json.loads(str(messages[0].parts[0].content)))  # type: ignore[attr-defined]
+            # 第一次故意多带一件道具，验证 validator 打回
+            payload = {
+                "characters": ["林深"],
+                "scenes": ["暴雪极地观测站"],
+                "props": ["破旧手电筒"],
+                "name": "雪夜孤站",
+                "story": solo_story,
+            }
+        else:
+            payload = {
+                "characters": ["林深"],
+                "scenes": ["暴雪极地观测站"],
+                "props": [],
+                "name": "雪夜孤站",
+                "story": solo_story,
+            }
+        return ModelResponse(parts=[TextPart(json.dumps(payload, ensure_ascii=False))])
+
+    idea = await assist_story_idea(
+        FunctionModel(responder),
+        genres=["悬疑", "惊悚"],
+        character_count=1,
+        scene_count=1,
+        prop_count=0,
+    )
+    assert calls == 2
+    assert seen_payloads[0]["targetCounts"] == {"characters": 1, "scenes": 1, "props": 0}
+    assert idea.name == "雪夜孤站"
+    assert idea.story.startswith("角色：林深\n场景：暴雪极地观测站\n物品：无\n故事：暴雪夜的极地观测站内")
+
+
+def test_parse_explicit_story_roster_and_outline_strict_locking() -> None:
+    from pydantic_ai import ModelRetry
+
+    text = "角色：林深\n场景：暴雪观测站\n物品：无\n故事：暴雪夜里林深独自守在观测站中，听见玻璃外传来异响。"
+    src = Source.from_text("story", text)
+    roster = parse_explicit_story_roster(src)
+    assert roster is not None
+    assert roster.characters == ("林深",)
+    assert roster.scenes == ("暴雪观测站",)
+    assert roster.props == ()
+
+    # 普通自由故事与 upload 长文不触发显式清单锁定
+    assert parse_explicit_story_roster(Source.from_text("story", "一个暴雨夜里，男人走进老茶馆。")) is None
+    assert parse_explicit_story_roster(Source.from_text("upload", text)) is None
+
+    ep1_settings = ProjectSettings(
+        name="雪夜孤站",
+        ratio="9:16",
+        language="zh-CN",
+        visualStyle="live-action",
+        episodeCount=1,
+        secondsPerEpisode=60,
+        maxSegmentDuration=30,
+    )
+    locked_guide = _outline_scale_guide(ep1_settings, "story", roster=roster)
+    assert locked_guide["tier"] == "user_locked"
+    assert locked_guide["strict"] is True
+    assert locked_guide["explicitRoster"] == {
+        "characters": ["林深"],
+        "scenes": ["暴雪观测站"],
+        "props": [],
+    }
+
+    # 多集项目不强锁单集清单，保留多集参考规模 + userRosterHint
+    ep3_settings = ep1_settings.model_copy(update={"episodeCount": 3})
+    multi_guide = _outline_scale_guide(ep3_settings, "story", roster=roster)
+    assert multi_guide["tier"] == "compact"
+    assert "userRosterHint" in multi_guide
+
+    ctx = SimpleNamespace(deps=OutlineContext(ep1_settings, src, roster=roster))
+    valid_outline = Outline.model_validate(
+        {
+            "continuity": "单集独角戏",
+            "world": {
+                "kind": "modern",
+                "era": "当代冬季极地科考站",
+                "baseline": "钢架观测室、防风玻璃、应急红灯；无科幻悬浮屏",
+            },
+            "characters": [
+                {"id": "C01", "name": "林深", "role": "值守气象员", "gender": "男", "age": "32岁"}
+            ],
+            "scenes": [
+                {"id": "S01", "name": "暴雪观测站", "kind": "内景", "time": "夜", "note": "应急红灯闪烁"}
+            ],
+            "props": [],
+            "episodes": [
+                {
+                    "number": 1,
+                    "title": "雪夜孤站",
+                    "summary": "林深在观测站听见异响",
+                    "hook": "玻璃传出三声敲击",
+                    "suspense": "门外是什么",
+                    "ending": "灯灭后玻璃浮现水汽痕",
+                    "characterIds": ["C01"],
+                    "sceneIds": ["S01"],
+                    "propIds": [],
+                }
+            ],
+        }
+    )
+    assert verify_outline(ctx, valid_outline) is valid_outline  # type: ignore[arg-type]
+
+    # 如果 AI 擅自多建了道具 P01，必须被 verify_outline 打回
+    bad_prop_outline = valid_outline.model_copy(
+        deep=True,
+        update={
+            "props": [PropCard(id="P01", name="旧手电筒", role="照明")],
+        },
+    )
+    with pytest.raises(ModelRetry, match="物品：无"):
+        verify_outline(ctx, bad_prop_outline)  # type: ignore[arg-type]
