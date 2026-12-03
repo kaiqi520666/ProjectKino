@@ -27,6 +27,76 @@ export interface ProjectCoverInput {
   visualStyle?: string | null
 }
 
+export interface ProjectAutoCoverAssetCandidate {
+  kind: string
+  parentAssetId?: string | null
+  imageUrl?: string | null
+}
+
+export interface ProjectAutoCoverStoryboardCandidate {
+  clips: ReadonlyArray<{ previewUrl?: string | null }>
+}
+
+function autoCoverAssetKindRank(kind: string): number {
+  if (kind === 'scene') return 0
+  if (kind === 'character') return 1
+  return 2
+}
+
+/**
+ * 与后端 `list_user_projects` 一致的自动封面推导逻辑：
+ * 1. 优先有图资产：主图 > 变体图，场景 > 角色 > 道具，保留原有顺序
+ * 2. 若无资产图，再取首个有 previewUrl 的分镜片段
+ * 3. 未加载详情时回退到服务端摘要中的 autoCoverUrl
+ */
+export function resolveProjectAutoCoverUrl(input: {
+  autoCoverUrl?: string | null
+  assets?: readonly ProjectAutoCoverAssetCandidate[]
+  storyboards?: Partial<Record<number, ProjectAutoCoverStoryboardCandidate>>
+}): string | null {
+  if (input.assets?.length) {
+    let bestUrl: string | null = null
+    let bestVariantRank = Number.POSITIVE_INFINITY
+    let bestKindRank = Number.POSITIVE_INFINITY
+
+    for (const asset of input.assets) {
+      const url = asset.imageUrl?.trim()
+      if (!url) continue
+      const variantRank = asset.parentAssetId ? 1 : 0
+      const kindRank = autoCoverAssetKindRank(asset.kind)
+      if (
+        variantRank < bestVariantRank
+        || (variantRank === bestVariantRank && kindRank < bestKindRank)
+      ) {
+        bestUrl = url
+        bestVariantRank = variantRank
+        bestKindRank = kindRank
+        if (bestVariantRank === 0 && bestKindRank === 0) break
+      }
+    }
+    if (bestUrl) return bestUrl
+  }
+
+  if (input.storyboards) {
+    const episodeNumbers = Object.keys(input.storyboards)
+      .map(Number)
+      .filter((num) => Number.isSafeInteger(num))
+      .sort((a, b) => a - b)
+
+    for (const epNum of episodeNumbers) {
+      const board = input.storyboards[epNum]
+      if (!board?.clips.length) continue
+      for (const clip of board.clips) {
+        const preview = clip.previewUrl?.trim()
+        if (preview) return preview
+      }
+    }
+  }
+
+  const summaryAuto = input.autoCoverUrl?.trim()
+  return summaryAuto || null
+}
+
 export function resolveProjectCoverUrl(project: ProjectCoverInput): {
   url: string
   isCustom: boolean

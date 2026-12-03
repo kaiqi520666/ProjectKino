@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createPinia, setActivePinia } from 'pinia'
 import {
+  resolveProjectAutoCoverUrl,
   resolveProjectCoverUrl,
   resolveProjectProgress,
 } from '../src/features/projects/project-progress.ts'
@@ -45,6 +46,53 @@ test('resolveProjectCoverUrl follows custom > auto > style priority', () => {
     isCustom: false,
     isAuto: false,
   })
+})
+
+test('resolveProjectAutoCoverUrl matches backend priority (primary scene > character > prop > variant > storyboard > summary)', () => {
+  // 主图场景优先于角色、道具与变体
+  assert.equal(
+    resolveProjectAutoCoverUrl({
+      autoCoverUrl: 'https://cdn.example.com/summary.png',
+      assets: [
+        { kind: 'prop', imageUrl: 'https://cdn.example.com/prop.png' },
+        { kind: 'scene', parentAssetId: 'S01', imageUrl: 'https://cdn.example.com/scene-variant.png' },
+        { kind: 'character', imageUrl: 'https://cdn.example.com/char.png' },
+        { kind: 'scene', imageUrl: 'https://cdn.example.com/scene-main.png' },
+      ],
+    }),
+    'https://cdn.example.com/scene-main.png',
+  )
+
+  // 无场景主图时选角色主图，优先于场景变体图
+  assert.equal(
+    resolveProjectAutoCoverUrl({
+      assets: [
+        { kind: 'scene', parentAssetId: 'S01', imageUrl: 'https://cdn.example.com/scene-variant.png' },
+        { kind: 'character', imageUrl: 'https://cdn.example.com/char.png' },
+      ],
+    }),
+    'https://cdn.example.com/char.png',
+  )
+
+  // 资产均无图时回退到首个有 previewUrl 的分镜
+  assert.equal(
+    resolveProjectAutoCoverUrl({
+      assets: [{ kind: 'scene', imageUrl: '' }],
+      storyboards: {
+        2: { clips: [{ previewUrl: 'https://cdn.example.com/ep2-c1.png' }] },
+        1: { clips: [{ previewUrl: '' }, { previewUrl: 'https://cdn.example.com/ep1-c2.png' }] },
+      },
+    }),
+    'https://cdn.example.com/ep1-c2.png',
+  )
+
+  // 未加载详情时直接回退到服务端摘要的 autoCoverUrl
+  assert.equal(
+    resolveProjectAutoCoverUrl({
+      autoCoverUrl: 'https://cdn.example.com/summary.png',
+    }),
+    'https://cdn.example.com/summary.png',
+  )
 })
 
 test('resolveProjectProgress covers all production stages and target routes', () => {

@@ -23,6 +23,8 @@ import {
 } from '../model-defaults'
 import type { StudioProject } from '../studio-project'
 import { useArtStylesStore } from '@/features/art-styles/art-styles-store'
+import ProjectCoverField from '@/features/projects/components/ProjectCoverField.vue'
+import { resolveProjectAutoCoverUrl } from '@/features/projects/project-progress'
 import { useStudioStore } from '../studio-store'
 import ArtStylePicker from './ArtStylePicker.vue'
 import {
@@ -50,7 +52,10 @@ const { ensureLoaded: ensureModelCatalog } = modelCatalog
 const id = useId()
 const formId = `${id}-form`
 const saving = ref(false)
+const uploadingCover = ref(false)
 
+const coverUrl = ref<string | null>(null)
+const coverKey = ref<string | null>(null)
 const visualStyle = ref('')
 const ratio = ref<ImageAspectRatio>('16:9')
 const maxSegmentDuration = ref<SegmentDuration>(defaultSegmentDuration)
@@ -68,8 +73,20 @@ const imageTierChoices = computed(() => {
   return IMAGE_TIER_OPTIONS.filter((opt) => allowed.includes(opt.value))
 })
 
+const effectiveAutoCoverUrl = computed(() =>
+  resolveProjectAutoCoverUrl({
+    autoCoverUrl: props.project.autoCoverUrl,
+    assets: props.project.assets,
+    storyboards: props.project.storyboards,
+  }),
+)
+
+const styleCoverUrl = computed(() => artStylesStore.getCoverUrl(visualStyle.value))
+
 function syncDraftFromProject() {
   const settings = props.project.creation.settings
+  coverUrl.value = props.project.coverUrl ?? null
+  coverKey.value = props.project.coverKey ?? null
   visualStyle.value = settings.visualStyle
   ratio.value = settings.ratio
   maxSegmentDuration.value = settings.maxSegmentDuration ?? defaultSegmentDuration
@@ -117,7 +134,9 @@ watch(selectedImageModelId, () => {
 const hasChanges = computed(() => {
   const s = props.project.creation.settings
   return (
-    visualStyle.value !== s.visualStyle
+    (coverUrl.value ?? null) !== (props.project.coverUrl ?? null)
+    || (coverKey.value ?? null) !== (props.project.coverKey ?? null)
+    || visualStyle.value !== s.visualStyle
     || ratio.value !== s.ratio
     || maxSegmentDuration.value !== (s.maxSegmentDuration ?? defaultSegmentDuration)
     || backgroundMusic.value !== (s.backgroundMusic ?? true)
@@ -128,8 +147,10 @@ const hasChanges = computed(() => {
 })
 
 async function submit() {
-  if (saving.value) return
+  if (saving.value || uploadingCover.value) return
   if (!props.project.persisted) {
+    props.project.coverUrl = coverUrl.value
+    props.project.coverKey = coverKey.value
     props.project.creation.settings = {
       ...props.project.creation.settings,
       visualStyle: visualStyle.value,
@@ -147,6 +168,8 @@ async function submit() {
 
   const stylePrompt = artStylesStore.getPrompt(visualStyle.value)
   const payload: ProjectMetaUpdatePayload = {
+    coverUrl: coverUrl.value,
+    coverKey: coverKey.value,
     visualStyle: visualStyle.value,
     visualStyleLabel: stylePrompt || null,
     ratio: ratio.value,
@@ -181,6 +204,17 @@ async function submit() {
       <UiAlert
         tone="info"
         title="修改仅对后续新建或重绘的资产、分镜与视频生效，不会改动已生成的成片与素材。"
+      />
+
+      <ProjectCoverField
+        v-model:cover-url="coverUrl"
+        v-model:cover-key="coverKey"
+        v-model:uploading="uploadingCover"
+        :auto-cover-url="effectiveAutoCoverUrl"
+        :style-cover-url="styleCoverUrl"
+        :visual-style="visualStyle"
+        :project-assets="project.assets ?? []"
+        :disabled="saving"
       />
 
       <ArtStylePicker v-model="visualStyle" />
@@ -280,7 +314,7 @@ async function submit() {
         :form="formId"
         variant="primary"
         :loading="saving"
-        :disabled="saving || !hasChanges"
+        :disabled="saving || uploadingCover || !hasChanges"
       >
         <template v-if="!saving" #leading><Save :size="14" aria-hidden="true" /></template>
         保存配置
