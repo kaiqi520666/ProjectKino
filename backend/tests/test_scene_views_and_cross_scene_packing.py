@@ -506,3 +506,176 @@ def test_universal_scene_views_prompt_and_defaults():
     assert req.model_id == "gpt-image-2.6-sunburst"
     assert req.tier == "2k"
 
+
+def test_split_episode_snaps_to_clean_scene_boundary_instead_of_pulling_next_scene():
+    """复现《最后一式》：S01 约 29s + S02 约 35s，应按换场边界拆段。"""
+    ep = Episode.model_validate(
+        {
+            "number": 1,
+            "title": "最后一式",
+            "summary": "车间交手后转天台雨夜。",
+            "targetSeconds": 60,
+            "seconds": 64.3,
+            "script": "测试剧本",
+            "hook": "拍桌起势。",
+            "cliff": "天台灯灭。",
+            "hookBeat": [1, 1],
+            "scenes": [
+                {
+                    "sceneId": "S01",
+                    "lighting": "昏黄白炽灯",
+                    "characters": ["C01", "C02"],
+                    "props": ["P01"],
+                    "flow": [
+                        {"action": "陈九把磨得发亮的铜护手重重拍在锈桌上。"},
+                        {"speaker": "C01", "delivery": "沙哑", "line": "戴上。打完最后一场，你走。"},
+                        {"action": "阿棠把脚边的帆布行李往肩上一提。"},
+                        {"speaker": "C02", "delivery": "语速快", "line": "师父，拳头换不来车票。"},
+                        {"speaker": "C01", "delivery": "压着火", "line": "车票买得到，功夫丢了捡不回。"},
+                    ],
+                },
+                {
+                    "sceneId": "S01",
+                    "lighting": "铁架交错暗影",
+                    "characters": ["C01", "C02"],
+                    "props": ["P01"],
+                    "flow": [
+                        {"action": "陈九侧身一步堵在铁架通道口，朝她勾了勾手指。"},
+                        {"speaker": "C01", "delivery": "硬声", "line": "想过这道门，先接我一招。"},
+                        {"action": "阿棠放下行李迎上去，两人在断梭间短促交手。"},
+                        {"speaker": "C01", "delivery": "粗喘", "line": "手抬高，腰别塌，就学这点？"},
+                        {"speaker": "C02", "delivery": "压低声音", "line": "师父，你手在抖。"},
+                        {"action": "阿棠收力扶住他胳膊，转身冲进车间门外的雨里。"},
+                    ],
+                },
+                {
+                    "sceneId": "S02",
+                    "lighting": "雨夜霓虹冷光",
+                    "characters": ["C01", "C02"],
+                    "props": ["P02"],
+                    "flow": [
+                        {"action": "陈九踩着天台积水走出来，雨水顺着下巴往下淌。"},
+                        {"action": "他抓起阿棠的手，把停摆的怀表塞进她掌心。"},
+                        {"speaker": "C01", "delivery": "喘着说", "line": "表针停在二十年前，我失手那一秒。"},
+                        {"speaker": "C02", "delivery": "声音发紧", "line": "你留着它，罚自己一辈子？"},
+                        {
+                            "speaker": "C01",
+                            "delivery": "低下去",
+                            "line": "我不拦你。出手前先想清楚要不要收。",
+                        },
+                        {"action": "阿棠低头看着表盘，拇指在裂开的表壳上捏紧。"},
+                    ],
+                },
+                {
+                    "sceneId": "S02",
+                    "lighting": "白炽灯忽明忽暗",
+                    "characters": ["C01", "C02"],
+                    "props": ["P01"],
+                    "flow": [
+                        {"action": "阿棠把铜护手推回陈九手里。"},
+                        {"speaker": "C02", "delivery": "硬撑", "line": "这个你收着。走前再陪你一站。"},
+                        {"action": "她退后三步，在积水里摆出他教的第一式。"},
+                        {"speaker": "C01", "delivery": "笑了一下", "line": "架子还是老样子，一步没挪。"},
+                        {"action": "两人在积水里对了一招，水花溅起。"},
+                        {"action": "远处招工车喇叭响了三声。"},
+                        {"action": "天台灯忽地灭了，阿棠仍站在积水里摆着那一式。"},
+                    ],
+                },
+            ],
+        }
+    )
+
+    segs_30 = split_episode(ep, 30)
+    assert len(segs_30) == 2
+    assert segs_30[0].distinct_scene_ids == ("S01",)
+    assert segs_30[1].distinct_scene_ids == ("S02",)
+
+    segs_15 = split_episode(ep, 15)
+    assert len(segs_15) in (4, 5)
+    assert all(len(seg.distinct_scene_ids) == 1 for seg in segs_15)
+    assert segs_15[0].distinct_scene_ids == ("S01",)
+    assert segs_15[-1].distinct_scene_ids == ("S02",)
+
+
+def test_compose_seedance_aligns_high_view_camera_and_skips_high_on_closeups():
+    script, assets = _sample_script_and_assets(max_dur=30)
+    s01_only_ep = Episode.model_validate(
+        {
+            "number": 1,
+            "title": "单场测试",
+            "summary": "团部对峙。",
+            "targetSeconds": 60,
+            "seconds": 30.0,
+            "script": "测试剧本",
+            "hook": "开场。",
+            "cliff": "收尾。",
+            "hookBeat": [1, 1],
+            "scenes": [
+                {
+                    "sceneId": "S01",
+                    "lighting": "煤油灯暖光",
+                    "characters": ["C01", "C02"],
+                    "props": ["P01"],
+                    "flow": [
+                        {"action": "李云龙站在作战地图前。"},
+                        {"speaker": "C01", "delivery": "果断", "line": "今晚正面撕开口子。"},
+                    ],
+                }
+            ],
+        }
+    )
+    segs = split_episode(s01_only_ep, 30)
+    seg = segs[0]
+    cuts = [
+        CutDesign(
+            index=1,
+            shotSize="全景",
+            camera="平稳横移",
+            lens="35mm 广角",
+            sceneViewKey="high",
+            shot="平视机位，李云龙站在通道中央。",
+            framePrompt="全景",
+            sfx="脚步声",
+        ),
+        CutDesign(
+            index=2,
+            shotSize="特写",
+            camera="缓慢推镜",
+            lens="85mm 浅景深",
+            sceneViewKey="high",
+            shot="平视机位，李云龙手指压在作战地图上。",
+            framePrompt="特写",
+            sfx="纸张摩擦声",
+        ),
+    ]
+    for extra_idx in range(3, len(seg.cuts) + 1):
+        cuts.append(
+            CutDesign(
+                index=extra_idx,
+                shotSize="中景",
+                camera="固定镜头",
+                lens="50mm 标准",
+                sceneViewKey="front",
+                shot="平视机位，赵刚点头回应。",
+                framePrompt="中景",
+                sfx="",
+            )
+        )
+    design = SegmentDesign(
+        id=seg.index,
+        references=["C01", "C02", "S01", "P01"],
+        sceneLayout="独立团团部全景布局。",
+        soundscape="煤油灯轻微滋滋声",
+        music="",
+        cuts=cuts,
+    )
+    rendered = compose_seedance(seg, design, script, assets)
+    lines = [line for line in rendered.splitlines() if line.startswith("[")]
+    # 第 1 镜为全景 + high：保留俯拍全景槽位，并自动把冲突的「平视机位」修正为「高机位俯拍」
+    assert "俯拍全景" in lines[0]
+    assert "高机位俯拍" in lines[0]
+    assert "平视机位" not in lines[0]
+    # 第 2 镜为特写 + high：自动退回主视角，不强套「俯拍全景」
+    assert "俯拍全景" not in lines[1]
+
+

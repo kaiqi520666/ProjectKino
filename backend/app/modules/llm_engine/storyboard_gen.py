@@ -684,6 +684,15 @@ def _format_style_and_scene_line(style: str, scene_anchor: str) -> str:
     return f"视觉风格与场景基调：{'。'.join(parts)}。"
 
 
+_HIGH_VIEW_CONFLICT_CAMERA_RE = re.compile(
+    r"(平视(?:侧面|正面|背面)?机位|平视角|仰视(?:侧面|正面)?机位|低机位仰拍|低角度仰拍)"
+)
+
+
+def _align_high_view_camera(text: str) -> str:
+    return _HIGH_VIEW_CONFLICT_CAMERA_RE.sub("高机位俯拍", text)
+
+
 def _format_cut_line(
     start_s: int,
     end_s: int,
@@ -853,6 +862,9 @@ def compose_seedance(
     ):
         cut_scene_id = cut.scene_id or segment.scene.sceneId
         desired_vk = shot.sceneViewKey or "front"
+        # 俯拍全景不应用于特写/近景，避免广角高空环境图与紧景别互相打架
+        if desired_vk == "high" and shot.shotSize in ("特写", "近景"):
+            desired_vk = "front"
         chosen_slot_num = slot_num_by_scene_view.get(
             (cut_scene_id, desired_vk)
         ) or slot_num_by_scene_view.get((cut_scene_id, "front"))
@@ -874,6 +886,8 @@ def compose_seedance(
             )
 
         bound_shot = _bind_slot_tokens(shot.shot, cut_name_to_slot)
+        if effective_vk == "high":
+            bound_shot = _align_high_view_camera(bound_shot)
         cut_prefix = ""
         if prev_scene_id and cut_scene_id != prev_scene_id:
             target_name = names.get(cut_scene_id, cut_scene_id)
@@ -1323,8 +1337,11 @@ def split_episode(episode: Episode, cap: int) -> list[Segment]:
         n_buckets += 1
     ideal = total / n_buckets
     hard_max = cap * 1.15
+    suffix_dur: list[float] = [0.0] * (len(items) + 1)
+    for k in range(len(items) - 1, -1, -1):
+        suffix_dur[k] = suffix_dur[k + 1] + items[k].seconds
 
-    # 1) 顺序均衡装箱（受限于每桶最多 2 个不同 sceneId 与时长上限）
+    # 1) 顺序均衡装箱（受限于每桶最多 2 个不同 sceneId、时长上限，并优先吸附到自然换场边界）
     buckets: list[list[_EpisodeBeatItem]] = []
     cur: list[_EpisodeBeatItem] = []
     cur_dur = 0.0
@@ -1335,14 +1352,25 @@ def split_episode(episode: Episode, cap: int) -> list[Segment]:
         remaining_after = len(items) - idx - 1
         would_exceed_scenes = len(cur_scene_ids | {sid}) > MAX_SCENES_PER_SEGMENT
         need_more_buckets = len(buckets) + 1 < n_buckets
-        would_exceed_hard = cur_dur + item.seconds > hard_max
+        effective_hard_max = hard_max if need_more_buckets else cap * 1.25
+        would_exceed_hard = cur_dur + item.seconds > effective_hard_max
+        is_scene_change = bool(cur) and sid != cur[-1].scene.sceneId
+        remaining_buckets = n_buckets - len(buckets) - 1
+        remaining_dur = suffix_dur[idx]
+        snap_at_scene_boundary = (
+            is_scene_change
+            and need_more_buckets
+            and cur_dur >= cap * 0.72
+            and remaining_dur >= remaining_buckets * cap * 0.55
+            and remaining_dur <= remaining_buckets * cap * 1.25
+        )
         reached_ideal = (
             need_more_buckets
             and cur_dur >= ideal * 0.90
             and cur_dur + item.seconds > ideal * 1.06
             and remaining_after >= 0
         )
-        if cur and (would_exceed_scenes or would_exceed_hard or reached_ideal):
+        if cur and (would_exceed_scenes or would_exceed_hard or snap_at_scene_boundary or reached_ideal):
             buckets.append(cur)
             cur = []
             cur_dur = 0.0
