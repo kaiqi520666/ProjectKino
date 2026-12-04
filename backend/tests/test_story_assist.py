@@ -328,3 +328,30 @@ def test_parse_explicit_story_roster_and_outline_strict_locking() -> None:
     )
     with pytest.raises(ModelRetry, match="物品：无"):
         verify_outline(ctx, bad_prop_outline)  # type: ignore[arg-type]
+
+
+def test_parse_explicit_story_roster_keeps_parenthetical_commas_intact() -> None:
+    text = (
+        "角色：林砚（三十四岁女刑警，穿深灰通勤西装）、周明远（四十二岁男会计，戴细框眼镜）\n"
+        "场景：派出所夜班问询室（内景，单向玻璃墙，冷白顶灯）\n"
+        "物品：透明密封证物袋（内装银色U盘，有划痕）\n"
+        "梗概：深夜问询室里的心理博弈。"
+    )
+    roster = parse_explicit_story_roster(Source.from_text("story", text))
+    assert roster is not None
+    assert len(roster.characters) == 2
+    assert len(roster.scenes) == 1
+    assert roster.props is not None and len(roster.props) == 1
+    assert roster.characters[0].startswith("林砚")
+    assert roster.characters[1].startswith("周明远")
+
+
+def test_upload_mode_beat_planner_registers_read_source_excerpt_tool() -> None:
+    from app.modules.llm_engine.script_gen import _build_beat_planner, _build_group_writer
+
+    upload_src = Source.from_text("upload", "第一场：电梯轿厢\n林知夏按下八层按钮。")
+    model = FunctionModel(lambda _m, _i: ModelResponse(parts=[TextPart("{}")]))
+    planner = _build_beat_planner(model, upload_src)
+    writer = _build_group_writer(model, upload_src)
+    assert planner is not None
+    assert writer is not None

@@ -39,6 +39,8 @@ from app.modules.llm_engine.script_gen import (
 )
 from app.modules.llm_engine.storyboard_gen import (
     DESIGN_BATCH_SEGMENTS,
+    extract_clip_scene_codes,
+    extract_prompt_boundary_cuts,
     generate_new_clip_storyboard,
     regenerate_clip_storyboard,
     split_episode,
@@ -668,11 +670,17 @@ async def _run_assets_extract_job(
 def _clip_neighbor_context(row: StoryboardClip | None) -> dict[str, Any] | None:
     if row is None:
         return None
-    return {
+    boundary = extract_prompt_boundary_cuts(row.prompt or "", row.references)
+    scene_codes = extract_clip_scene_codes(row.references)
+    ctx: dict[str, Any] = {
         "clipIndex": row.clip_index,
         "blocking": row.blocking or "",
-        "promptExcerpt": (row.prompt or "")[:360],
+        "firstCut": boundary["firstCut"],
+        "lastCut": boundary["lastCut"],
     }
+    if scene_codes:
+        ctx["sceneCodes"] = scene_codes
+    return ctx
 
 async def _run_storyboard_job(
     *,

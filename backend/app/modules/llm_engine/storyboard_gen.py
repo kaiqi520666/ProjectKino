@@ -176,11 +176,52 @@ _SHOT_PROTOCOL_POLLUTION = re.compile(
     r"(?:@\[?图片\d+\]?|<Picture\s*\d+>|【镜头\s*\d*】|\[Shot\s*\d+\])",
     re.IGNORECASE,
 )
+SeamType = Literal["opening", "same_scene_continuous", "same_scene_time_jump", "scene_cut"]
+
 _CROSS_CLIP_REF_POLLUTION = re.compile(
     r"(?:承接上[一段镜场幕]|紧接上[一段镜场幕]|延续上[一段镜场幕]|衔接上[一段镜场幕]|接续上[一段镜场幕]|"
     r"承接前[一段镜场幕]|紧接前[一段镜场幕]|延续前[一段镜场幕]|"
     r"上一段|前一段|上一镜|前一镜|上一场|前一场|刚才|此前|先前|原本所在)"
 )
+_SHOT_CROSS_CLIP_META_RE = re.compile(
+    r"(?:承接上[一段镜场幕]|紧接上[一段镜场幕]|延续上[一段镜场幕]|衔接上[一段镜场幕]|接续上[一段镜场幕]|"
+    r"承接前[一段镜场幕]|紧接前[一段镜场幕]|延续前[一段镜场幕]|衔接前[一段镜场幕]|"
+    r"上一段|前一段|上一片段|前一片段|上一镜|前一镜|上一场|前一场)"
+)
+_TIME_JUMP_CUE_RE = re.compile(
+    r"(?:次日|翌日|隔日|第二天|次晨|翌晨|当晚|次夜|隔夜|"
+    r"[\d一二两三四五六七八九十半几数多]+(?:分钟|小时|个?时辰|天|日|周|个?月|年)(?:之)?后|"
+    r"一炷香后|良久后|许久后|许久之后|片刻后|天色已暗|夜幕降临|入夜后|深夜时分|天亮后|黎明时分|破晓时分|"
+    r"转眼间|转眼已|不知过了多久|"
+    r"\b(?:next\s+(?:day|morning|night)|(?:hours?|days?|weeks?|months?|years?)\s+later)\b)",
+    re.IGNORECASE,
+)
+_NEGATED_NIGHT_LIGHT_RE = re.compile(
+    r"(?:无|没有|未点|熄灭|不见)(?:灯火|烛火|灯光|火光|霓虹|路灯)"
+)
+_DAY_LIGHTING_RE = re.compile(
+    r"(?:日间|白天|清晨|晨光|正午|午后|天光|日光|阳光|烈日|雪光|晴空|"
+    r"\b(?:morning|daylight|sunlight|daytime|noon|afternoon)\b)",
+    re.IGNORECASE,
+)
+_DUSK_LIGHTING_RE = re.compile(
+    r"(?:黄昏|傍晚|夕阳|晚霞|暮色|残阳|\b(?:dusk|twilight|sunset|evening|golden\s+hour)\b)",
+    re.IGNORECASE,
+)
+_NIGHT_LIGHTING_RE = re.compile(
+    r"(?:夜间|夜晚|深夜|入夜|夜色|月光|夜幕|子夜|午夜|烛火|灯火|霓虹|路灯|夜灯|星光|星空|"
+    r"\b(?:night|midnight|moonlight|neon|streetlight)\b)",
+    re.IGNORECASE,
+)
+_EMPTY_SFX_RE = re.compile(r"^(?:无|无音效|没有|暂无|空白|none|null|n/?a|-+|—+)$", re.IGNORECASE)
+_SLOT_TOKEN_RE = re.compile(r"@\[图片(\d+)\]")
+_REVERSE_LOCOMOTION_RE = re.compile(
+    r"(?:走[向进出到回近开]|跑[向进出到回开]|奔[向赴跑]|冲[向进出到]|迈步|移步|上前|后退|退[至到向回]|行至|"
+    r"起身|站起|坐下|上车|下车|跃[起向入]|飞身|转身|推门|拉开门|进门|出门|踏入|离开|跨出|跨入|"
+    r"\b(?:walk(?:s|ing)?|run(?:s|ning)?|step(?:s|ping)?|leave(?:s|ing)?|enter(?:s|ing)?|stand\s+up|turn\s+around)\b)",
+    re.IGNORECASE,
+)
+_TIMELINE_CUT_LINE_RE = re.compile(r"^\[\d+-\d+s\]\s+.+$")
 _TIMELINE_TRANSITION_POLLUTION = re.compile(
     r"(?:随后|紧接着|接着|然后|片刻后|一会儿后|不久后|转眼|上课后|下课后|散场后|之后(?:又|再)?)"
 )
@@ -194,6 +235,10 @@ _LAZY_FILLER_SHOT_RE = re.compile(r"(?:原地发呆|静止不动|毫无变化|�
 _GENERIC_PERSON_RE = re.compile(
     r"(?:男人|女人|男子|女子|男性|女性|中年男|中年女|年轻男|年轻女|老人|老汉|老妇|老头|老太太|老奶奶)"
 )
+_UNCAST_EXTRA_PREFIX_RE = re.compile(
+    r"(?:陌生|路过|围观|过路|旁观|无名|一群|几[名个位]|数[名个位]|多[名个位]|"
+    r"[两三四五六七八九十][名个位]|背景[里中]的|远处[的]?)(?:[\u4e00-\u9fff]{0,3})$"
+)
 _GROUP_LABEL_BY_KIND: tuple[tuple[str, str], ...] = (
     ("character", "角色外观参考"),
     ("scene", "场景环境参考"),
@@ -204,19 +249,35 @@ _GROUP_LABEL_BY_KIND: tuple[tuple[str, str], ...] = (
 )
 
 
-def _find_generic_person_ref(text: str, bound_names: Sequence[str]) -> str | None:
+def _find_generic_person_ref(
+    text: str,
+    bound_names: Sequence[str],
+    *,
+    allowed_source_text: str = "",
+) -> str | None:
     cleaned = (text or "").strip()
     if not cleaned:
         return None
     for name in sorted({n.strip() for n in bound_names if n and n.strip()}, key=len, reverse=True):
         cleaned = cleaned.replace(name, " ")
-    match = _GENERIC_PERSON_RE.search(cleaned)
-    return match.group(0) if match else None
+    for match in _GENERIC_PERSON_RE.finditer(cleaned):
+        word = match.group(0)
+        if allowed_source_text and word in allowed_source_text:
+            continue
+        prefix = cleaned[max(0, match.start() - 8) : match.start()]
+        if _UNCAST_EXTRA_PREFIX_RE.search(prefix):
+            continue
+        return word
+    return None
 
 
 def _render_spatial_composition(scene_layout: str) -> str:
     layout = scene_layout.strip().rstrip("。；; ")
-    return f"{layout}。" if layout else ""
+    if not layout:
+        return ""
+    if layout.endswith((".", "!", "?", "！", "？")):
+        return layout
+    return f"{layout}。"
 
 
 def _extract_scene_layout_anchor(raw_blocking: str) -> str:
@@ -225,6 +286,85 @@ def _extract_scene_layout_anchor(raw_blocking: str) -> str:
         return ""
     first_sentence = cleaned.split("。", 1)[0].strip().rstrip("；; ")
     return first_sentence
+
+
+def _resolve_slot_tokens_to_names(text: str, references: Sequence[dict] | None) -> str:
+    """将邻段提示词中的 @[图片N] 还原为真实资产名，避免跨段槽位编号错位。"""
+    if not text or not references:
+        return text
+    index_to_name: dict[str, str] = {}
+    for pos, ref in enumerate(references, 1):
+        if not isinstance(ref, dict):
+            continue
+        idx = str(ref.get("index") or pos)
+        raw_name = str(ref.get("name") or "").strip()
+        if not raw_name:
+            continue
+        # 去掉多视角后缀（如 "荒寺大殿 · 反打视角" -> "荒寺大殿"）
+        clean_name = raw_name.split(" · ", 1)[0].strip()
+        if clean_name:
+            index_to_name[idx] = clean_name
+    if not index_to_name:
+        return text
+    return _SLOT_TOKEN_RE.sub(
+        lambda m: index_to_name.get(m.group(1), m.group(0)),
+        text,
+    )
+
+
+def extract_prompt_boundary_cuts(
+    prompt_text: str,
+    references: Sequence[dict] | None = None,
+) -> dict[str, str]:
+    """从分镜提示词的「分镜时间轴：」中精确解析首镜与末镜原文，兼容手改提示词与存量旧数据。"""
+    lines = [line.strip() for line in (prompt_text or "").splitlines() if line.strip()]
+    cut_lines = [line for line in lines if _TIMELINE_CUT_LINE_RE.match(line)]
+    if cut_lines:
+        return {
+            "firstCut": _clip_text(_resolve_slot_tokens_to_names(cut_lines[0], references), 260),
+            "lastCut": _clip_text(_resolve_slot_tokens_to_names(cut_lines[-1], references), 260),
+        }
+    compact = _resolve_slot_tokens_to_names(" ".join(lines), references)
+    if not compact:
+        return {"firstCut": "", "lastCut": ""}
+    return {
+        "firstCut": _clip_text(compact, 220),
+        "lastCut": _clip_text(compact[-220:], 220),
+    }
+
+
+def extract_clip_scene_codes(references: Sequence[dict] | None) -> list[str]:
+    """按参考顺序提取片段引用的去重场景编号（如 ['S01', 'S02']）。"""
+    codes: list[str] = []
+    for ref in references or ():
+        if not isinstance(ref, dict):
+            continue
+        if ref.get("kind") != "scene":
+            continue
+        code = str(ref.get("assetCode") or ref.get("assetId") or "").strip()
+        if code and code not in codes:
+            codes.append(code)
+    return codes
+
+
+def _lighting_time_period(lighting: str) -> str:
+    cleaned = _NEGATED_NIGHT_LIGHT_RE.sub("", (lighting or "").strip())
+    if not cleaned:
+        return ""
+    if _NIGHT_LIGHTING_RE.search(cleaned):
+        return "night"
+    if _DUSK_LIGHTING_RE.search(cleaned):
+        return "dusk"
+    if _DAY_LIGHTING_RE.search(cleaned):
+        return "day"
+    return ""
+
+
+def _cut_has_locomotion(cut: "Cut") -> bool:
+    for beat in cut.beats:
+        if beat.action and _REVERSE_LOCOMOTION_RE.search(beat.action):
+            return True
+    return False
 
 
 def _validate_static_spatial_fields(
@@ -280,10 +420,15 @@ class Segment:
     seconds: float
     beat_range: tuple[int, int]
     scenes: tuple[Scene, ...] = ()
+    incoming_seam: SeamType = "opening"
 
     @property
     def all_scenes(self) -> tuple[Scene, ...]:
         return self.scenes if self.scenes else (self.scene,)
+
+    @property
+    def ending_scene(self) -> Scene:
+        return self.all_scenes[-1]
 
     @property
     def distinct_scene_ids(self) -> tuple[str, ...]:
@@ -313,6 +458,7 @@ class DesignContext:
     world: World | None = None
     visual_cut_indices: dict[int, frozenset[int]] = field(default_factory=dict)
     name_by_id: dict[str, str] = field(default_factory=dict)
+    cut_source_texts: dict[tuple[int, int], str] = field(default_factory=dict)
 
 
 def _clip_text(text: str, limit: int = 100) -> str:
@@ -606,12 +752,105 @@ def _format_grouped_slot_headers(entries: Sequence[tuple[str, str]]) -> list[str
     return lines
 
 
+_PROP_MODIFIER_PREFIX_RE = re.compile(
+    r"^(?:透明|密封|折叠|原版|原始|泛黄|破旧|老旧|陈旧|生锈|掉漆|带血|带划痕|古老|老式|复古|旧式|"
+    r"金属|木质|塑料|玻璃|青铜|黄铜|纯银|青花|黑色|白色|银色|金色|红色|蓝色|绿色|灰色|深灰|暗红|"
+    r"旧|新|小|大|工程|建筑|结构|应急|航行|加密|警报|激光|波形监测)"
+)
+_AMBIGUOUS_PROP_ALIASES: frozenset[str] = frozenset(
+    {
+        "物品",
+        "道具",
+        "东西",
+        "物件",
+        "工具",
+        "设备",
+        "材料",
+        "文件",
+        "纸张",
+        "盒子",
+        "袋子",
+        "瓶子",
+        "卡片",
+        "照片",
+        "金属",
+        "木头",
+        "图纸",
+    }
+)
+
+
+def _extract_prop_short_aliases(raw_name: str) -> list[str]:
+    """为带长定语/括号的道具名推导安全的简称别名（如「透明密封证物袋（...）」->「证物袋」）。"""
+    base = (raw_name or "").strip()
+    if not base:
+        return []
+    for sep in ("（", "("):
+        if sep in base:
+            base = base.split(sep, 1)[0].strip()
+    if not base:
+        return []
+
+    aliases: list[str] = []
+
+    def _add(term: str) -> None:
+        cleaned = term.strip()
+        if (
+            len(cleaned) >= 2
+            and cleaned != raw_name.strip()
+            and cleaned not in _AMBIGUOUS_PROP_ALIASES
+            and cleaned not in aliases
+        ):
+            aliases.append(cleaned)
+
+    _add(base)
+    core = base.rsplit("的", 1)[-1].strip() if "的" in base else base
+    _add(core)
+
+    cur = core
+    for _ in range(4):
+        nxt = _PROP_MODIFIER_PREFIX_RE.sub("", cur, count=1).strip()
+        if not nxt or nxt == cur or len(nxt) < 2:
+            break
+        _add(nxt)
+        cur = nxt
+
+    # 仅对偶数长度复合中文名词（如「日志铁盒」「煤油提灯」）补充末两字器物名（「铁盒」「提灯」），
+    # 避免把三字专名（如「蓝图卷」「手电筒」）从中截断成「蓝@[图片N]」
+    if (
+        len(cur) >= 4
+        and len(cur) % 2 == 0
+        and all("\u4e00" <= ch <= "\u9fff" for ch in cur[-2:])
+    ):
+        _add(cur[-2:])
+    return aliases
+
+
+def _register_unambiguous_prop_aliases(
+    slot_map: dict[str, str],
+    prop_candidates: Sequence[tuple[str, str, str]],
+) -> None:
+    """仅注入在当前片段内无歧义（不与已有精确名或其它道具冲突）的道具简称。"""
+    alias_owners: dict[str, set[str]] = {}
+    alias_token: dict[str, str] = {}
+    for root_id, raw_name, token in prop_candidates:
+        for alias in _extract_prop_short_aliases(raw_name):
+            if alias in slot_map:
+                continue
+            alias_owners.setdefault(alias, set()).add(root_id)
+            alias_token[alias] = token
+    for alias, owners in alias_owners.items():
+        if len(owners) == 1:
+            slot_map[alias] = alias_token[alias]
+
+
 def _build_slot_name_map(
     ordered_asset_ids: Sequence[str],
     catalog: dict[str, Asset],
     outline_names: dict[str, str],
 ) -> list[tuple[str, str]]:
     mapping: dict[str, str] = {}
+    prop_candidates: list[tuple[str, str, str]] = []
     for number, asset_id in enumerate(ordered_asset_ids, 1):
         token = f"@[图片{number}]"
         asset = catalog.get(asset_id)
@@ -626,6 +865,11 @@ def _build_slot_name_map(
             cleaned = (cand or "").strip()
             if len(cleaned) >= 2:
                 mapping.setdefault(cleaned, token)
+        if _asset_kind(asset_id, catalog) == "prop":
+            for src_name in (base_name, raw_name):
+                if src_name:
+                    prop_candidates.append((root_id, src_name, token))
+    _register_unambiguous_prop_aliases(mapping, prop_candidates)
     return sorted(mapping.items(), key=lambda pair: len(pair[0]), reverse=True)
 
 
@@ -681,16 +925,56 @@ def _format_style_and_scene_line(style: str, scene_anchor: str) -> str:
     parts = [part for part in (style_clean, anchor_clean) if part]
     if not parts:
         return "视觉风格与场景基调："
-    return f"视觉风格与场景基调：{'。'.join(parts)}。"
+    joined = "。".join(parts)
+    if joined.endswith((".", "!", "?", "！", "？")):
+        return f"视觉风格与场景基调：{joined}"
+    return f"视觉风格与场景基调：{joined}。"
 
 
 _HIGH_VIEW_CONFLICT_CAMERA_RE = re.compile(
-    r"(平视(?:侧面|正面|背面)?机位|平视角|仰视(?:侧面|正面)?机位|低机位仰拍|低角度仰拍)"
+    r"(?:"
+    r"平视(?:侧面|正面|背面)?(?:机位|视角|镜头)|"
+    r"平视(?:高机位|高角度)?(?=俯拍)|"
+    r"平视角|"
+    r"平拍(?:侧面|正面|背面)?(?:机位|视角|镜头)?|"
+    r"仰视(?:侧面|正面|背面)?(?:机位|视角|镜头)|"
+    r"仰拍(?:侧面|正面|背面)?(?:机位|视角|镜头)?|"
+    r"仰角(?:侧面|正面|背面)?(?:机位|视角|镜头)?|"
+    r"低机位(?:仰拍|仰视|平拍|侧面|正面|背面)?|"
+    r"低角度(?:仰拍|仰视|平拍|侧面|正面|背面)?"
+    r")"
 )
+_DUP_HIGH_CAMERA_SUFFIX_RE = re.compile(r"高机位俯拍(?:俯拍)+")
+_DUP_HIGH_CAMERA_REPEAT_RE = re.compile(r"(?:高机位俯拍\s*){2,}")
 
 
 def _align_high_view_camera(text: str) -> str:
-    return _HIGH_VIEW_CONFLICT_CAMERA_RE.sub("高机位俯拍", text)
+    aligned = _HIGH_VIEW_CONFLICT_CAMERA_RE.sub("高机位俯拍", text)
+    aligned = _DUP_HIGH_CAMERA_SUFFIX_RE.sub("高机位俯拍", aligned)
+    return _DUP_HIGH_CAMERA_REPEAT_RE.sub("高机位俯拍", aligned)
+
+
+def _strip_redundant_scene_cut_lead(
+    bound_shot: str, target_name: str, slot_num: int | None
+) -> str:
+    tokens: list[str] = []
+    if slot_num is not None:
+        tokens.append(re.escape(f"@[图片{slot_num}]"))
+    if target_name:
+        if slot_num is not None:
+            tokens.append(
+                rf"{re.escape(target_name)}\s*[（(]{re.escape(f'@[图片{slot_num}]')}[）)]"
+            )
+        tokens.append(re.escape(target_name))
+    if not tokens:
+        return bound_shot
+    pattern = re.compile(
+        r"^(?:画面)?(?:硬)?(?:切[至到]|切回|转场[至到])\s*(?:"
+        + "|".join(tokens)
+        + r")(?:[内中里])?[，,。；;：:\s]*"
+    )
+    stripped = pattern.sub("", bound_shot, count=1).strip()
+    return stripped or bound_shot
 
 
 def _format_cut_line(
@@ -708,8 +992,15 @@ def _format_cut_line(
     lens_clean = (lens or "").strip().rstrip("，,。；; ")
     head = f"{shot_size}，{lens_clean}，{camera}" if lens_clean else f"{shot_size}，{camera}"
     body = (bound_shot or "").strip().rstrip("。；; ")
-    body_text = f"{body}。" if body else ""
+    if not body:
+        body_text = ""
+    elif body.endswith((".", "!", "?", "！", "？")):
+        body_text = f"{body} " if body[-1] in ".!?" else body
+    else:
+        body_text = f"{body}。"
     sfx_clean = (sfx or "").strip().strip("<>《》").rstrip("。；; ")
+    if _EMPTY_SFX_RE.match(sfx_clean):
+        sfx_clean = ""
     sfx_part = f"<{sfx_clean}>" if sfx_clean else ""
     lead = f"{prefix}{head}" if prefix else head
     return f"[{start_s}-{end_s}s] {lead}。{body_text}{dialogue_segment}{sfx_part}"
@@ -756,9 +1047,15 @@ def compose_seedance(
                 f"@[图片{num}]（{s.view_label or SCENE_VIEW_LABELS.get(s.view_key or 'front', '主视角')}）"
                 for num, s in entries
             ]
+            has_reverse = any(s.view_key == "reverse" for _, s in entries)
+            reverse_guard = (
+                "；反打视角仅表示机位转至对侧拍摄，人物保持原有区域站位不瞬移"
+                if has_reverse
+                else ""
+            )
             blocks.append(
                 f"场景环境参考（{s_name}）：{'、'.join(view_parts)}"
-                f"——以上几张图共同定义「{s_name}」同一空间的不同机位，绝非不同房间"
+                f"——以上几张图共同定义「{s_name}」同一空间的不同机位，绝非不同房间{reverse_guard}"
             )
         else:
             num, _ = entries[0]
@@ -769,15 +1066,21 @@ def compose_seedance(
     if prop_tokens:
         blocks.append(f"关键道具参考：{'、'.join(prop_tokens)}")
 
-    # 跨场人物归属隔离声明，杜绝不同场景角色串台同框
+    # 跨场人物与道具归属隔离声明，杜绝不同场景角色/道具串台同框
     if is_cross_scene:
         scene_char_groups: list[str] = []
         chars_by_scene: dict[str, list[str]] = {}
+        props_by_scene: dict[str, list[str]] = {}
         for sc in segment.all_scenes:
             bucket = chars_by_scene.setdefault(sc.sceneId, [])
             for cid in sc.characters:
                 if cid not in bucket:
                     bucket.append(cid)
+            p_bucket = props_by_scene.setdefault(sc.sceneId, [])
+            for pid in sc.props:
+                if pid not in p_bucket:
+                    p_bucket.append(pid)
+        has_any_scene_props = False
         for sid in segment.distinct_scene_ids:
             s_name = names.get(sid, sid)
             s_slots = [f"@[图片{num}]" for num, _ in scene_slots_by_root.get(sid, [])]
@@ -787,18 +1090,37 @@ def compose_seedance(
                 for cid in chars_by_scene.get(sid, [])
                 if cid in ordered_slot_by_root
             ]
-            if c_tokens:
+            p_tokens = [
+                f"@[图片{ordered_slot_by_root[pid][0]}]"
+                for pid in props_by_scene.get(sid, [])
+                if pid in ordered_slot_by_root
+            ]
+            if p_tokens:
+                has_any_scene_props = True
+            if c_tokens and p_tokens:
+                scene_char_groups.append(
+                    f"场景「{s_name}」（{s_ref}）仅出现 {'、'.join(c_tokens)} 与道具 {'、'.join(p_tokens)}"
+                )
+            elif c_tokens:
                 scene_char_groups.append(f"场景「{s_name}」（{s_ref}）仅出现 {'、'.join(c_tokens)}")
+            elif p_tokens:
+                scene_char_groups.append(
+                    f"场景「{s_name}」（{s_ref}）仅出现道具 {'、'.join(p_tokens)}"
+                )
             else:
                 scene_char_groups.append(f"场景「{s_name}」（{s_ref}）为空镜")
         if scene_char_groups:
-            blocks.append(
-                f"场景与人物归属隔离：{'；'.join(scene_char_groups)}，严禁跨场景人物同框串台。"
+            guard_tail = (
+                "严禁跨场景人物或道具同框串台。"
+                if has_any_scene_props
+                else "严禁跨场景人物同框串台。"
             )
+            blocks.append(f"场景与人物归属隔离：{'；'.join(scene_char_groups)}，{guard_tail}")
 
     # 构建基础名称 -> 槽位映射（按首个出现槽位，即角色/道具/场景主视角）
     primary_ordered_ids: list[str] = []
     primary_slot_map: dict[str, str] = {}
+    primary_prop_candidates: list[tuple[str, str, str]] = []
     for number, slot in enumerate(expanded, 1):
         if slot.kind == "scene" and slot.view_key and slot.view_key != "front":
             continue
@@ -817,6 +1139,11 @@ def compose_seedance(
             cleaned = (cand or "").strip()
             if len(cleaned) >= 2:
                 primary_slot_map.setdefault(cleaned, token)
+        if slot.kind == "prop":
+            for src_name in (base_name, raw_name):
+                if src_name:
+                    primary_prop_candidates.append((root_id, src_name, token))
+    _register_unambiguous_prop_aliases(primary_slot_map, primary_prop_candidates)
     name_to_slot = sorted(primary_slot_map.items(), key=lambda pair: len(pair[0]), reverse=True)
 
     style = script.settings.visualStyleLabel or script.settings.visualStyle
@@ -862,8 +1189,8 @@ def compose_seedance(
     ):
         cut_scene_id = cut.scene_id or segment.scene.sceneId
         desired_vk = shot.sceneViewKey or "front"
-        # 俯拍全景不应用于特写/近景，避免广角高空环境图与紧景别互相打架
-        if desired_vk == "high" and shot.shotSize in ("特写", "近景"):
+        # 俯拍全景仅用于全景/远景，避免广角高空环境图与中近景/特写互相打架
+        if desired_vk == "high" and shot.shotSize not in ("全景", "远景"):
             desired_vk = "front"
         chosen_slot_num = slot_num_by_scene_view.get(
             (cut_scene_id, desired_vk)
@@ -895,6 +1222,20 @@ def compose_seedance(
                 cut_prefix = f"硬切至{target_name}（@[图片{chosen_slot_num}]），"
             else:
                 cut_prefix = f"硬切至{target_name}，"
+            bound_shot = _strip_redundant_scene_cut_lead(
+                bound_shot, target_name, chosen_slot_num
+            )
+        elif chosen_slot_num is not None and effective_vk == "reverse":
+            stay_in_place = (
+                shot.shotSize in ("全景", "远景")
+                and not _cut_has_locomotion(cut)
+                and not _REVERSE_LOCOMOTION_RE.search(shot.shot or "")
+            )
+            v_label = SCENE_VIEW_LABELS.get(effective_vk, effective_vk)
+            if stay_in_place:
+                cut_prefix = f"（{v_label} @[图片{chosen_slot_num}]，机位转至对侧、人物保持原位）"
+            elif f"@[图片{chosen_slot_num}]" not in bound_shot:
+                cut_prefix = f"（{v_label} @[图片{chosen_slot_num}]）"
         elif (
             chosen_slot_num is not None
             and effective_vk != "front"
@@ -921,11 +1262,11 @@ def compose_seedance(
     tail_lines: list[str] = []
     if design.soundscape.strip():
         sound_clean = design.soundscape.strip().strip("<>《》").rstrip("。；; ")
-        if sound_clean:
+        if sound_clean and not _EMPTY_SFX_RE.match(sound_clean):
             tail_lines.append(f"环境声：<{sound_clean}>")
     if design.music.strip() and script.settings.backgroundMusic:
         music_clean = design.music.strip().strip("()（）").rstrip("。；; ")
-        if music_clean:
+        if music_clean and not _EMPTY_SFX_RE.match(music_clean):
             tail_lines.append(f"背景音乐：({music_clean})")
     world = script.outline.world
     constraints = list(CONSTRAINTS)
@@ -1036,8 +1377,20 @@ def verify_designs(ctx: RunContext[DesignContext], design: StoryboardDesign) -> 
                     bound_char_names.append(bound_name)
 
         for cut in segment.cuts:
+            bad_shot_meta = _SHOT_CROSS_CLIP_META_RE.search(cut.shot)
+            if bad_shot_meta:
+                _retry(
+                    f"第 {segment.id} 段镜头 {cut.index} 的「画面」出现了跨段元指代"
+                    f"「{bad_shot_meta.group(0)}」。视频模型看不到上一段画面，"
+                    "请删除该词，改为直接用具体写实画面描述人物当前的左右屏位、朝向与尾姿。",
+                    meta,
+                )
             if has_character and bound_char_names:
-                bad_generic = _find_generic_person_ref(cut.shot, bound_all_names)
+                bad_generic = _find_generic_person_ref(
+                    cut.shot,
+                    bound_all_names,
+                    allowed_source_text=ctx.deps.cut_source_texts.get((segment.id, cut.index), ""),
+                )
                 if bad_generic:
                     _retry(
                         f"第 {segment.id} 段镜头 {cut.index} 的「画面」使用了泛称「{bad_generic}」，"
@@ -1138,7 +1491,12 @@ def _resolve_segment_target_seconds(_real_total: float, cap: int) -> int:
     return max(MIN_SEGMENT_SECONDS, int(cap))
 
 
-def _pad_cuts_to_cap(cuts: tuple[Cut, ...], cap: int) -> tuple[Cut, ...]:
+def _pad_cuts_to_cap(
+    cuts: tuple[Cut, ...],
+    cap: int,
+    *,
+    incoming_seam: SeamType = "opening",
+) -> tuple[Cut, ...]:
     """当单段节拍不足目标满时长时，按所属场景插入无台词视觉补镜配齐完整生成时长。"""
     items = list(cuts)
     if not items or cap <= 0:
@@ -1166,13 +1524,14 @@ def _pad_cuts_to_cap(cuts: tuple[Cut, ...], cap: int) -> tuple[Cut, ...]:
                     beat_range=anchor.beat_range,
                     visual_beat=(
                         "无台词视觉补镜（情绪反应与悬念余韵）：承接前一镜动作或对白，"
-                        "给主体反应特写、关键道具细节或环境余韵定格，严禁原地发呆。"
+                        "给主体反应特写、关键道具细节或环境余韵定格，严禁原地发呆，"
+                        "也严禁提前演出下一段节拍动作。"
                     ),
                     scene_id=anchor.scene_id,
                     scene_entry_index=anchor.scene_entry_index,
                 )
             )
-        elif pad_count == 1:
+        elif pad_count == 1 and incoming_seam != "same_scene_continuous":
             anchor = items[0]
             items.insert(
                 0,
@@ -1190,7 +1549,7 @@ def _pad_cuts_to_cap(cuts: tuple[Cut, ...], cap: int) -> tuple[Cut, ...]:
                 )
             )
         else:
-            mid = len(items) // 2
+            mid = max(1, len(items) // 2)
             anchor = items[max(0, mid - 1)]
             items.insert(
                 mid,
@@ -1243,7 +1602,34 @@ def _bucket_scene_runs(bucket: list[_EpisodeBeatItem]) -> list[list[_EpisodeBeat
     return runs
 
 
-def _build_segment_from_bucket(bucket: list[_EpisodeBeatItem], index: int, cap: int) -> Segment:
+def _classify_incoming_seam(
+    prev_bucket: list[_EpisodeBeatItem] | None,
+    cur_bucket: list[_EpisodeBeatItem],
+) -> SeamType:
+    """确定性判定相邻两段之间的入段接缝类型。"""
+    if not prev_bucket or not cur_bucket:
+        return "opening"
+    prev_last = prev_bucket[-1]
+    cur_first = cur_bucket[0]
+    if prev_last.scene.sceneId != cur_first.scene.sceneId:
+        return "scene_cut"
+    if cur_first.beat.action and _TIME_JUMP_CUE_RE.search(cur_first.beat.action):
+        return "same_scene_time_jump"
+    if prev_last.scene_entry_index != cur_first.scene_entry_index:
+        prev_period = _lighting_time_period(prev_last.scene.lighting)
+        cur_period = _lighting_time_period(cur_first.scene.lighting)
+        if prev_period and cur_period and prev_period != cur_period:
+            return "same_scene_time_jump"
+    return "same_scene_continuous"
+
+
+def _build_segment_from_bucket(
+    bucket: list[_EpisodeBeatItem],
+    index: int,
+    cap: int,
+    *,
+    incoming_seam: SeamType = "opening",
+) -> Segment:
     target_sec = _resolve_segment_target_seconds(sum(x.seconds for x in bucket), cap)
     runs = _bucket_scene_runs(bucket)
     max_total_cuts = 5 if target_sec <= 15 else 7
@@ -1301,7 +1687,7 @@ def _build_segment_from_bucket(bucket: list[_EpisodeBeatItem], index: int, cap: 
         )
         for idx, c in enumerate(raw_cuts, 1)
     )
-    cuts = _pad_cuts_to_cap(reindexed, target_sec)
+    cuts = _pad_cuts_to_cap(reindexed, target_sec, incoming_seam=incoming_seam)
     ordered_scenes = tuple(run[0].scene for run in runs)
     return Segment(
         index=index,
@@ -1310,6 +1696,7 @@ def _build_segment_from_bucket(bucket: list[_EpisodeBeatItem], index: int, cap: 
         cuts=cuts,
         seconds=target_sec,
         beat_range=(bucket[0].number, bucket[-1].number),
+        incoming_seam=incoming_seam,
     )
 
 
@@ -1360,14 +1747,30 @@ def split_episode(episode: Episode, cap: int) -> list[Segment]:
         effective_hard_max = hard_max if need_more_buckets else cap * 1.25
         would_exceed_hard = cur_dur + item.seconds > effective_hard_max
         is_scene_change = bool(cur) and sid != cur[-1].scene.sceneId
+        is_time_jump_boundary = False
+        if cur and not is_scene_change:
+            if item.beat.action and _TIME_JUMP_CUE_RE.search(item.beat.action):
+                is_time_jump_boundary = True
+            elif item.scene_entry_index != cur[-1].scene_entry_index:
+                prev_period = _lighting_time_period(cur[-1].scene.lighting)
+                cur_period = _lighting_time_period(item.scene.lighting)
+                if prev_period and cur_period and prev_period != cur_period:
+                    is_time_jump_boundary = True
+        is_natural_boundary = is_scene_change or is_time_jump_boundary
         remaining_buckets = n_buckets - len(buckets) - 1
         remaining_dur = suffix_dur[idx]
+        will_overflow_later = cur_dur + remaining_dur > effective_hard_max
         snap_at_scene_boundary = (
-            is_scene_change
-            and need_more_buckets
-            and cur_dur >= cap * 0.72
-            and remaining_dur >= remaining_buckets * cap * 0.55
-            and remaining_dur <= remaining_buckets * cap * 1.25
+            is_natural_boundary
+            and (need_more_buckets or (is_time_jump_boundary and will_overflow_later))
+            and cur_dur >= cap * (0.25 if is_time_jump_boundary else 0.72)
+            and (
+                is_time_jump_boundary
+                or (
+                    remaining_dur >= remaining_buckets * cap * 0.55
+                    and remaining_dur <= remaining_buckets * cap * 1.25
+                )
+            )
         )
         reached_ideal = (
             need_more_buckets
@@ -1375,7 +1778,36 @@ def split_episode(episode: Episode, cap: int) -> list[Segment]:
             and cur_dur + item.seconds > ideal * 1.06
             and remaining_after >= 0
         )
-        if cur and (would_exceed_scenes or would_exceed_hard or snap_at_scene_boundary or reached_ideal):
+        # 场内切段优先落在对白收尾处（不干扰换场或时间跳跃边界）
+        snap_after_dialogue = (
+            bool(cur)
+            and not is_natural_boundary
+            and need_more_buckets
+            and cur[-1].beat.line is not None
+            and cur_dur >= ideal * 0.84
+            and cur_dur + item.seconds > ideal * 1.03
+            and remaining_after >= 1
+        )
+        defer_for_dialogue_finish = (
+            bool(cur)
+            and not is_natural_boundary
+            and reached_ideal
+            and not would_exceed_scenes
+            and not would_exceed_hard
+            and not snap_at_scene_boundary
+            and cur[-1].beat.line is None
+            and item.beat.line is not None
+            and cur_dur + item.seconds <= min(effective_hard_max, ideal * 1.15)
+            and remaining_after >= 1
+        )
+        should_split = (
+            would_exceed_scenes
+            or would_exceed_hard
+            or snap_at_scene_boundary
+            or snap_after_dialogue
+            or (reached_ideal and not defer_for_dialogue_finish)
+        )
+        if cur and should_split:
             buckets.append(cur)
             cur = []
             cur_dur = 0.0
@@ -1435,7 +1867,18 @@ def split_episode(episode: Episode, cap: int) -> list[Segment]:
         i += 1
 
     buckets = [b for b in buckets if b]
-    return [_build_segment_from_bucket(bucket, idx, cap) for idx, bucket in enumerate(buckets, 1)]
+    return [
+        _build_segment_from_bucket(
+            bucket,
+            idx,
+            cap,
+            incoming_seam=_classify_incoming_seam(
+                buckets[idx - 2] if idx >= 2 else None,
+                bucket,
+            ),
+        )
+        for idx, bucket in enumerate(buckets, 1)
+    ]
 
 
 def segment_asset_ids(segment: Segment) -> list[str]:
@@ -1503,6 +1946,13 @@ def _build_storyboard_clips(
     return clips
 
 
+def _beat_preview_text(beat: Beat, names: dict[str, str]) -> str:
+    if beat.action is not None:
+        return _clip_text(beat.action, 80)
+    speaker = "画外音" if beat.speaker == "VO" else names.get(beat.speaker or "", beat.speaker or "")
+    return _clip_text(f"{speaker}：{beat.line or ''}", 80)
+
+
 async def write_designs(
     model: Model,
     episode: Episode,
@@ -1512,6 +1962,7 @@ async def write_designs(
     assets: AssetResult | None = None,
     feedback: str = "",
     initial_blocking: dict | None = None,
+    next_clip_preview: dict | None = None,
     start_batch_index: int = 1,
     usage: RunUsage | None = None,
     on_progress: ProgressCallback | None = None,
@@ -1596,14 +2047,29 @@ async def write_designs(
 
     designs: dict[int, SegmentDesign] = {}
     previous_blocking: dict | None = initial_blocking
-    history: list[ModelMessage] = []
-    sent_image_keys: set[tuple[str, str]] = set()
+    # 滑动窗口最多保留最近 1 批对话（含该批已发送的多模态图片），避免 3+ 批长集上下文滚雪球爆 token
+    max_history_batches = 1
+    history_turns: list[tuple[list[ModelMessage], set[tuple[str, str]]]] = []
+    history_trimmed = False
     vision_disabled = False
     active_variants: dict[str, str] = {}
-    if isinstance(initial_blocking, dict) and isinstance(initial_blocking.get("activeVariants"), dict):
-        for root_k, var_v in initial_blocking["activeVariants"].items():
-            if isinstance(root_k, str) and isinstance(var_v, str) and var_v in catalog:
-                active_variants[root_k] = var_v
+    scene_layouts_by_id: dict[str, str] = {}
+    if isinstance(initial_blocking, dict):
+        if isinstance(initial_blocking.get("activeVariants"), dict):
+            for root_k, var_v in initial_blocking["activeVariants"].items():
+                if isinstance(root_k, str) and isinstance(var_v, str) and var_v in catalog:
+                    active_variants[root_k] = var_v
+        if isinstance(initial_blocking.get("sceneLayoutsBySceneId"), dict):
+            for sid_k, layout_v in initial_blocking["sceneLayoutsBySceneId"].items():
+                if isinstance(sid_k, str) and isinstance(layout_v, str) and layout_v.strip():
+                    scene_layouts_by_id[sid_k] = layout_v.strip()
+        init_sid = str(initial_blocking.get("sceneId") or "").strip()
+        init_layout = str(
+            initial_blocking.get("sceneLayout")
+            or _extract_scene_layout_anchor(str(initial_blocking.get("blocking") or ""))
+        ).strip()
+        if init_sid and init_layout and init_sid not in scene_layouts_by_id:
+            scene_layouts_by_id[init_sid] = init_layout
     total_batches = (len(segments) + DESIGN_BATCH_SEGMENTS - 1) // DESIGN_BATCH_SEGMENTS
     for batch_idx, start in enumerate(range(0, len(segments), DESIGN_BATCH_SEGMENTS), 1):
         if batch_idx < start_batch_index:
@@ -1622,6 +2088,7 @@ async def write_designs(
         batch_required_speakers: dict[int, tuple[str, ...]] = {}
         batch_required_scenes: dict[int, tuple[str, ...]] = {}
         batch_visual_cut_indices: dict[int, frozenset[int]] = {}
+        batch_cut_source_texts: dict[tuple[int, int], str] = {}
         batch_allowed_union: set[str] = set()
         batch_allowed_order: list[str] = []
         for segment in batch:
@@ -1642,6 +2109,11 @@ async def write_designs(
             for cut in segment.cuts:
                 if cut.visual_beat:
                     visual_indices.append(cut.index)
+                action_src = " ".join(
+                    beat.action.strip() for beat in cut.beats if beat.action and beat.action.strip()
+                )
+                if action_src:
+                    batch_cut_source_texts[(segment.index, cut.index)] = action_src
                 for beat in cut.beats:
                     if (
                         beat.line is not None
@@ -1700,6 +2172,8 @@ async def write_designs(
             seg_payload: dict = {
                 "id": segment.index,
                 "sceneId": segment.scene.sceneId,
+                "endingSceneId": segment.ending_scene.sceneId,
+                "incomingSeam": segment.incoming_seam,
                 "durationSeconds": segment.seconds,
                 "scene": scene_names.get(segment.scene.sceneId, segment.scene.sceneId),
                 "scenes": scenes_meta,
@@ -1711,9 +2185,34 @@ async def write_designs(
             }
             if segment.scene.lighting and segment.scene.lighting.strip():
                 seg_payload["lighting"] = segment.scene.lighting.strip()
+            seg_global_pos = start + len(batch_segments_payload)
+            if seg_global_pos + 1 < len(segments):
+                next_seg = segments[seg_global_pos + 1]
+                first_real_cut = next((c for c in next_seg.cuts if c.beats), None)
+                if first_real_cut is not None:
+                    next_previews = [
+                        _beat_preview_text(b, names) for b in first_real_cut.beats[:2]
+                    ]
+                    seg_payload["nextSegmentDoNotAdvance"] = {
+                        "nextSegmentId": next_seg.index,
+                        "firstCutBeats": next_previews,
+                        "rule": "以下节拍属于下一段第 1 镜，本段（尤其是尾镜与视觉补镜）严禁提前演出",
+                    }
+            elif next_clip_preview is not None and seg_global_pos == len(segments) - 1:
+                next_first_cut = str(next_clip_preview.get("firstCut") or "").strip()
+                if next_first_cut:
+                    seg_payload["nextSegmentDoNotAdvance"] = {
+                        "nextSegmentId": next_clip_preview.get("clipIndex"),
+                        "firstCut": next_first_cut,
+                        "rule": "以下画面属于后一段第 1 镜，本段尾镜请自然留出衔接空间，严禁提前偷跑演出",
+                    }
             batch_segments_payload.append(seg_payload)
 
-        if not history:
+        history: list[ModelMessage] = [m for turn_msgs, _ in history_turns for m in turn_msgs]
+        sent_image_keys: set[tuple[str, str]] = (
+            set().union(*(keys for _, keys in history_turns)) if history_turns else set()
+        )
+        if not history or history_trimmed:
             payload: dict = {
                 "episode": episode.number,
                 "batchIndex": batch_idx,
@@ -1742,12 +2241,25 @@ async def write_designs(
                 previous_blocking.get("sceneLayout")
                 or _extract_scene_layout_anchor(str(previous_blocking.get("blocking") or ""))
             ).strip()
-            if prev_layout:
-                payload["previousSceneLayout"] = {
+            prev_last_cut = str(previous_blocking.get("lastCutShot") or "").strip()
+            if prev_layout or prev_last_cut:
+                prev_block_payload: dict[str, Any] = {
                     "sceneId": previous_blocking.get("sceneId", ""),
                     "scene": previous_blocking.get("scene", ""),
-                    "sceneLayout": prev_layout,
                 }
+                if prev_layout:
+                    prev_block_payload["sceneLayout"] = prev_layout
+                if prev_last_cut:
+                    prev_block_payload["lastCutShot"] = prev_last_cut
+                batch_scene_ids = {sid for seg in batch for sid in seg.distinct_scene_ids}
+                cached_layouts = {
+                    sid: scene_layouts_by_id[sid]
+                    for sid in batch_scene_ids
+                    if sid in scene_layouts_by_id
+                }
+                if cached_layouts:
+                    prev_block_payload["sceneLayoutsBySceneId"] = cached_layouts
+                payload["previousSceneLayout"] = prev_block_payload
         if active_variants:
             relevant_variants = {
                 root_k: var_v
@@ -1803,24 +2315,29 @@ async def write_designs(
                 world=script.outline.world,
                 visual_cut_indices=batch_visual_cut_indices,
                 name_by_id=outline_names,
+                cut_source_texts=batch_cut_source_texts,
             ),
             message_history=history or None,
             usage=usage,
         )
+        batch_sent_keys: set[tuple[str, str]] = set()
         if fell_back:
             vision_disabled = True
         else:
             for key_id, _label, url in selected_visuals:
-                sent_image_keys.add((key_id, url))
+                batch_sent_keys.add((key_id, url))
         new_msgs = result.new_messages()
         if len(new_msgs) == 2:
-            history = list(result.all_messages())
+            turn_msgs = list(new_msgs)
         else:
-            history = [
-                *history,
+            turn_msgs = [
                 ModelRequest(parts=[UserPromptPart(content=effective_input)]),
                 ModelResponse(parts=[TextPart(content=result.output.model_dump_json())]),
             ]
+        history_turns.append((turn_msgs, batch_sent_keys))
+        if len(history_turns) > max_history_batches:
+            history_turns = history_turns[-max_history_batches:]
+            history_trimmed = True
 
         batch_designs = {segment.id: segment for segment in result.output.segments}
         designs.update(batch_designs)
@@ -1831,13 +2348,26 @@ async def write_designs(
                     active_variants[root] = aid
                 else:
                     active_variants.pop(root, None)
+        for seg_in_batch in batch:
+            seg_d = batch_designs.get(seg_in_batch.index)
+            if seg_d is None:
+                continue
+            if len(seg_in_batch.distinct_scene_ids) == 1 and seg_d.sceneLayout.strip():
+                scene_layouts_by_id[seg_in_batch.scene.sceneId] = seg_d.sceneLayout.strip()
         last_segment = batch[-1]
+        ending_scene = last_segment.ending_scene
         last_design = designs[last_segment.index]
+        last_cut_obj = max(last_design.cuts, key=lambda c: c.index) if last_design.cuts else None
+        ending_layout = scene_layouts_by_id.get(ending_scene.sceneId) or last_design.sceneLayout
+        if ending_scene.sceneId not in scene_layouts_by_id and last_design.sceneLayout.strip():
+            scene_layouts_by_id[ending_scene.sceneId] = last_design.sceneLayout.strip()
         previous_blocking = {
             "segmentId": last_segment.index,
-            "sceneId": last_segment.scene.sceneId,
-            "scene": scene_names.get(last_segment.scene.sceneId, last_segment.scene.sceneId),
-            "sceneLayout": last_design.sceneLayout,
+            "sceneId": ending_scene.sceneId,
+            "scene": scene_names.get(ending_scene.sceneId, ending_scene.sceneId),
+            "sceneLayout": ending_layout,
+            "lastCutShot": _clip_text(last_cut_obj.shot, 240) if last_cut_obj else "",
+            "sceneLayoutsBySceneId": dict(scene_layouts_by_id),
             "activeVariants": dict(active_variants),
         }
         if on_batch_complete is not None:
@@ -2038,8 +2568,10 @@ _FREEFORM_CLIP_INSTRUCTIONS = (
     "- 若本镜有对白，在 dialogue 填「角色 情绪：{对白内容}」（无情绪写「角色：{对白内容}」，"
     "画外音写「画外音，情绪：{对白内容}」）；"
     "无对白则 dialogue 留空字符串；sfx 填简洁动作音效（不带 <>）；soundscape 填整段环境声（不带 <>）。\n"
-    "- 若存在 prevClip / nextClip，仅用于参考同场景的固定空间朝向"
-    "（如门窗与主光方向不镜像翻转）及保持剧情走向连贯，绝不在输出文本中提及前后片段。\n"
+    "- 若存在 prevClip / nextClip：同场景连续时，本段第 1 镜必须用具体写实画面承接 prevClip.lastCut "
+    "的 180° 左右屏位、人物朝向与尾姿，并沿用相同的固定空间朝向（门窗与主光方向不镜像翻转）；"
+    "尾镜自然为 nextClip.firstCut 留出衔接且严禁提前偷跑后段动作。"
+    "绝不在 sceneLayout 或 shot 中出现「承接上段/延续上一镜/上一段/上一镜」等跨段元指代。\n"
     "- 若本次同时传入了场景/角色/道具的实际参考图，则实图为最高视觉权威："
     "sceneLayout 与各镜头的左右布局、门窗陈设、材质色调、主光源方向、"
     "角色服装及道具外观必须 100% 忠实于实图。\n"
@@ -2088,6 +2620,12 @@ def _verify_freeform_clip(
         bound_all_names = list(ctx.deps.locked_bound_names)
 
     for cut in design.cuts:
+        bad_shot_meta = _SHOT_CROSS_CLIP_META_RE.search(cut.shot)
+        if bad_shot_meta:
+            raise ModelRetry(
+                f"镜头 {cut.index} 的「画面」出现了跨段元指代「{bad_shot_meta.group(0)}」。"
+                "视频模型看不到前后片段画面，请删掉该词，改用具体写实画面描述当前站位与尾姿。"
+            )
         if bound_char_names:
             bad_generic = _find_generic_person_ref(cut.shot, bound_all_names)
             if bad_generic:
@@ -2161,28 +2699,59 @@ def _compose_freeform_seedance(
     blocks: list[str] = list(slot_headers)
 
     slot_mapping: dict[str, str] = {}
+    freeform_prop_candidates: list[tuple[str, str, str]] = []
     for idx, aid in pairs:
-        for name, _token in _build_slot_name_map([aid], catalog, names):
-            slot_mapping.setdefault(name, f"@[图片{idx}]")
+        token = f"@[图片{idx}]"
+        asset = catalog.get(aid)
+        root_id = _root_id(aid, catalog)
+        display = _display_asset_name(aid, catalog, names)
+        base_name = names.get(root_id) or (asset.name if asset else "")
+        raw_name = asset.name if asset else ""
+        candidates = [display, base_name, raw_name]
+        if raw_name and "（" in raw_name:
+            candidates.append(raw_name.split("（", 1)[0])
+        for cand in candidates:
+            cleaned = (cand or "").strip()
+            if len(cleaned) >= 2:
+                slot_mapping.setdefault(cleaned, token)
+        if _asset_kind(aid, catalog) == "prop":
+            for src_name in (base_name, raw_name):
+                if src_name:
+                    freeform_prop_candidates.append((root_id, src_name, token))
     for name, token in extra_name_to_slot:
         if len(name.strip()) >= 2:
             slot_mapping.setdefault(name.strip(), token)
+    _register_unambiguous_prop_aliases(slot_mapping, freeform_prop_candidates)
     name_to_slot = sorted(slot_mapping.items(), key=lambda pair: len(pair[0]), reverse=True)
 
     style = script.settings.visualStyleLabel or script.settings.visualStyle
     scene_anchor = _bind_slot_tokens(design.blocking, name_to_slot)
     blocks.extend(["", _format_style_and_scene_line(style, scene_anchor)])
 
+    dialogue_lines = [
+        (shot.dialogue or "").strip()
+        for shot in design.cuts
+        if (shot.dialogue or "").strip()
+        and (shot.dialogue or "").strip().rstrip("。") != "无台词"
+    ]
+    joined_dialogue = "\n".join(dialogue_lines)
     voiced: list[str] = []
-    seen_voice_roots: set[str] = set()
-    for idx, aid in pairs:
-        root_id = _root_id(aid, catalog)
-        if _asset_kind(aid, catalog) != "character" or root_id in seen_voice_roots:
-            continue
-        voice_text = voices.get(aid) or voices.get(root_id)
-        if voice_text:
-            seen_voice_roots.add(root_id)
-            voiced.append(f"@[图片{idx}]：{voice_text}")
+    if dialogue_lines:
+        seen_voice_roots: set[str] = set()
+        all_char_voiced: list[tuple[str, str]] = []
+        for idx, aid in pairs:
+            root_id = _root_id(aid, catalog)
+            if _asset_kind(aid, catalog) != "character" or root_id in seen_voice_roots:
+                continue
+            voice_text = voices.get(aid) or voices.get(root_id)
+            if voice_text:
+                seen_voice_roots.add(root_id)
+                char_name = names.get(root_id) or (catalog[aid].name if aid in catalog else "")
+                all_char_voiced.append((char_name, f"@[图片{idx}]：{voice_text}"))
+        matched_voiced = [
+            line for char_name, line in all_char_voiced if char_name and char_name in joined_dialogue
+        ]
+        voiced = matched_voiced or [line for _, line in all_char_voiced]
     if voiced:
         blocks.extend(["", "角色音色：", *voiced])
 
@@ -2210,11 +2779,11 @@ def _compose_freeform_seedance(
     tail_lines: list[str] = []
     if design.soundscape.strip():
         sound_clean = design.soundscape.strip().strip("<>《》").rstrip("。；; ")
-        if sound_clean:
+        if sound_clean and not _EMPTY_SFX_RE.match(sound_clean):
             tail_lines.append(f"环境声：<{sound_clean}>")
     if design.music.strip() and script.settings.backgroundMusic:
         music_clean = design.music.strip().strip("()（）").rstrip("。；; ")
-        if music_clean:
+        if music_clean and not _EMPTY_SFX_RE.match(music_clean):
             tail_lines.append(f"背景音乐：({music_clean})")
 
     world = script.outline.world
@@ -2401,22 +2970,39 @@ async def _run_freeform_clip_agent(
         aid: _asset_kind(aid, catalog) for aid in catalog
     }
 
-    def _neighbor_payload(clip_ctx: dict) -> dict:
-        out = {k: v for k, v in clip_ctx.items() if k != "blocking"}
+    def _neighbor_payload(clip_ctx: dict, *, role: Literal["prev", "next"]) -> dict:
+        out: dict[str, Any] = {}
+        if clip_ctx.get("clipIndex") is not None:
+            out["clipIndex"] = clip_ctx["clipIndex"]
+        scene_codes = clip_ctx.get("sceneCodes")
+        if isinstance(scene_codes, list) and scene_codes:
+            out["sceneCodes"] = scene_codes
         layout = str(
             clip_ctx.get("sceneLayout")
             or _extract_scene_layout_anchor(str(clip_ctx.get("blocking") or ""))
         ).strip()
         if layout:
             out["sceneLayout"] = layout
+        if role == "prev":
+            last_cut = str(clip_ctx.get("lastCut") or "").strip()
+            if last_cut:
+                out["lastCut"] = last_cut
+        else:
+            first_cut = str(clip_ctx.get("firstCut") or "").strip()
+            if first_cut:
+                out["firstCut"] = first_cut
+        if not out.get("lastCut") and not out.get("firstCut"):
+            excerpt_text = str(clip_ctx.get("promptExcerpt") or "").strip()
+            if excerpt_text:
+                out["promptExcerpt"] = excerpt_text
         return out
 
     if current_prompt.strip():
         payload["currentPrompt"] = current_prompt.strip()
     if prev_clip:
-        payload["prevClip"] = _neighbor_payload(prev_clip)
+        payload["prevClip"] = _neighbor_payload(prev_clip, role="prev")
     if next_clip:
-        payload["nextClip"] = _neighbor_payload(next_clip)
+        payload["nextClip"] = _neighbor_payload(next_clip, role="next")
     if feedback.strip():
         payload["directorFeedback"] = feedback.strip()
 
@@ -2549,14 +3135,24 @@ async def regenerate_clip_storyboard(
             if prev_clip
             else ""
         )
+        prev_last_cut = str(prev_clip.get("lastCut") or "").strip() if prev_clip else ""
+        prev_scene_codes = (
+            [str(s) for s in prev_clip.get("sceneCodes", []) if str(s).strip()]
+            if isinstance(prev_clip, dict) and isinstance(prev_clip.get("sceneCodes"), list)
+            else []
+        )
+        prev_ending_scene_id = (
+            prev_scene_codes[-1] if prev_scene_codes else matched_segment.scene.sceneId
+        )
         initial_blocking = (
             {
                 "segmentId": max(1, matched_segment.index - 1),
-                "sceneId": matched_segment.scene.sceneId,
-                "scene": names.get(matched_segment.scene.sceneId, matched_segment.scene.sceneId),
+                "sceneId": prev_ending_scene_id,
+                "scene": names.get(prev_ending_scene_id, prev_ending_scene_id),
                 "sceneLayout": prev_layout_anchor,
+                "lastCutShot": prev_last_cut,
             }
-            if prev_layout_anchor
+            if (prev_layout_anchor or prev_last_cut)
             else None
         )
         designs = await write_designs(
@@ -2567,6 +3163,7 @@ async def regenerate_clip_storyboard(
             assets=assets,
             feedback=feedback,
             initial_blocking=initial_blocking,
+            next_clip_preview=next_clip,
             usage=usage,
         )
         design = designs[matched_segment.index]

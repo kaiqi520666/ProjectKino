@@ -14,10 +14,14 @@ _ZH_HALF_PUNCT_MAP = {
 }
 _ZH_HALF_PUNCT_RE = re.compile(r"([\u4e00-\u9fff》」』）】”’])([,;?!])")
 
-_BASELINE_SPLIT_RE = re.compile(r"[；;。]")
-_BASELINE_NEG_PREFIX_RE = re.compile(r"^(?:并)?(?:绝对|严禁|严格)?(?:无|没有|禁|禁止|不得出现|不可出现)\s*")
-_BASELINE_NEG_TRIGGER_RE = re.compile(r"(?:无|没有|禁|禁止|不得出现|不可出现)")
-_BASELINE_ITEM_SPLIT_RE = re.compile(r"[、，,和及与/]+")
+_BASELINE_SPLIT_RE = re.compile(r"[；;。，,]")
+_BASELINE_NEG_PREFIX_RE = re.compile(
+    r"^(?:并)?(?:绝对|严禁|严格)?(?:无|没有|禁|禁止|不得出现|不可出现|不许出现|不要出现|不得|不可|不许|不要)\s*"
+)
+_BASELINE_NEG_TRIGGER_RE = re.compile(
+    r"(?:严禁|禁止|不得出现|不可出现|不许出现|不要出现|没有|不得|不可|不许|不要|无|禁)"
+)
+_BASELINE_ITEM_SPLIT_RE = re.compile(r"[、和及与/]+")
 _GENERIC_BASELINE_WORDS = frozenset(
     {
         "现代",
@@ -130,12 +134,18 @@ def normalize_zh_punctuation(text: str) -> str:
 
 
 def _baseline_forbidden_terms(baseline: str) -> list[str]:
+    """仅从世界观 baseline 的否定子句中提取违禁物件，绝不把前面的肯定描写误判为违禁词。"""
     terms: list[str] = []
     for clause in _BASELINE_SPLIT_RE.split(baseline or ""):
         clause = clause.strip()
-        if not clause or not _BASELINE_NEG_TRIGGER_RE.search(clause):
+        if not clause:
             continue
-        cleaned = _BASELINE_NEG_PREFIX_RE.sub("", clause)
+        trigger = _BASELINE_NEG_TRIGGER_RE.search(clause)
+        if not trigger:
+            continue
+        # 仅截取否定触发词之后的内容（如「走廊无窗、无自然光」->「无窗、无自然光」）
+        neg_segment = clause[trigger.start() :].strip()
+        cleaned = _BASELINE_NEG_PREFIX_RE.sub("", neg_segment)
         for part in _BASELINE_ITEM_SPLIT_RE.split(cleaned):
             term = _BASELINE_NEG_PREFIX_RE.sub("", part.strip()).strip()
             if 2 <= len(term) <= 6 and term not in _GENERIC_BASELINE_WORDS:

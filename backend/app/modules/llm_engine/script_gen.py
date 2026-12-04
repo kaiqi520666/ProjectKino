@@ -130,7 +130,6 @@ class Source:
         return "\n".join(f"{i}: {self.lines[i - 1]}" for i in range(start, end + 1))
 
 
-_EXPLICIT_ROSTER_SEP_RE = re.compile(r"[、,，/／;；]+")
 _EXPLICIT_EMPTY_PROP_MARKERS: frozenset[str] = frozenset(
     {"无", "没有", "暂无", "无物品", "无道具", "none", "null", "n/a", "-"}
 )
@@ -157,9 +156,28 @@ def parse_explicit_story_roster(source: Source) -> ExplicitStoryRoster | None:
     props: list[str] | None = None
 
     def _split_items(raw: str) -> list[str]:
+        # 仅在括号层级为 0 时按分隔符切分，避免把「林砚（女刑警，穿深灰西装）」拆成多个实体
+        parts: list[str] = []
+        buf: list[str] = []
+        depth = 0
+        for ch in raw.strip():
+            if ch in "（([【《":
+                depth += 1
+                buf.append(ch)
+            elif ch in "）)]】》":
+                depth = max(0, depth - 1)
+                buf.append(ch)
+            elif depth == 0 and ch in "、,，/／;；":
+                parts.append("".join(buf))
+                buf = []
+            else:
+                buf.append(ch)
+        if buf:
+            parts.append("".join(buf))
+
         items: list[str] = []
         seen: set[str] = set()
-        for part in _EXPLICIT_ROSTER_SEP_RE.split(raw.strip()):
+        for part in parts:
             cleaned = part.strip()
             if cleaned and cleaned not in seen:
                 seen.add(cleaned)
@@ -171,7 +189,7 @@ def parse_explicit_story_roster(source: Source) -> ExplicitStoryRoster | None:
         line = raw_line.strip()
         if not line:
             continue
-        if line.startswith(("故事：", "故事:", "故事梗概：", "故事梗概:")):
+        if line.startswith(("故事：", "故事:", "故事梗概：", "故事梗概:", "梗概：", "梗概:")):
             break
         scanned += 1
         if scanned > 6:
@@ -503,7 +521,7 @@ def verify_episode(ctx: RunContext[EpisodeContext], episode: EpisodeDraft) -> Ep
 
 
 def read_source_excerpt(
-    ctx: RunContext[EpisodeContext] | RunContext[BeatSheetContext] | RunContext[SceneGroupContext],
+    ctx: RunContext[EpisodeContext | BeatSheetContext | SceneGroupContext],
     start_line: int,
     end_line: int,
 ) -> str:
