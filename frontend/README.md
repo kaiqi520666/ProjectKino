@@ -1,4 +1,4 @@
-# FrameDrama Frontend
+# ProjectKino Frontend
 
 Vue 3 + TypeScript + Vite + Tailwind CSS v4 的黑金短剧创作前端工程，已完整接入正式后端（`backend`）的认证鉴权、项目持久化、剧本生成、资产库与批量生图、分镜与批量生视频、本集 FFmpeg 免费合成、积分账单与卡密兑换、系统公告、轮播图与风格配置以及管理后台。
 
