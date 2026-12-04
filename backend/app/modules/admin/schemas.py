@@ -152,12 +152,14 @@ class AdminTextPriceInOut(CamelModel):
 class AdminImagePriceInOut(CamelModel):
     tier: Literal["web", "1k", "2k", "4k"]
     credit_price: Decimal = Field(ge=Decimal("0"))
+    price_adjustment: Decimal = Field(default=Decimal("0"))
 
 
 class AdminVideoPriceInOut(CamelModel):
     rule_key: str = Field(min_length=1, max_length=64)
     unit: Literal["second", "call"] = "second"
     credit_price: Decimal = Field(ge=Decimal("0"))
+    price_adjustment: Decimal = Field(default=Decimal("0"))
 
 
 class AdminModelItemOut(CamelModel):
@@ -223,7 +225,7 @@ class AdminModelSyncLogOut(CamelModel):
     provider_key: str
     model_id: str
     upstream_model_id: str
-    event_type: Literal["offline", "restored"]
+    event_type: Literal["offline", "restored", "price_changed"]
     summary: str
     created_at: datetime
 

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { CloudDownload, Pencil, Plus, RefreshCw, Server, Trash2 } from 'lucide-vue-next'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiDataTable, { type DataTableColumn } from '@/components/ui/UiDataTable.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
+import UiInput from '@/components/ui/UiInput.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
 import WorkspacePageHeader from '@/components/workspace/WorkspacePageHeader.vue'
 import {
@@ -14,10 +15,13 @@ import {
   reorderAdminModels,
   syncAdminModels,
   updateAdminModel,
+  type AdminImagePrice,
   type AdminModelItem,
   type AdminModelSyncLog,
   type AdminProvider,
+  type AdminVideoPrice,
 } from '@/features/admin/api'
+import { computeEffectiveSalePrice, formatEditableDecimal } from '@/features/admin/components/admin-model-form'
 import AdminModelFormDialog from '@/features/admin/components/AdminModelFormDialog.vue'
 import AdminProviderEditDialog from '@/features/admin/components/AdminProviderEditDialog.vue'
 import { extractErrorMessage, formatCredits, formatDateTime } from '@/lib/format'
@@ -30,6 +34,8 @@ const loading = ref(false)
 const syncing = ref(false)
 const reordering = ref(false)
 const togglingId = ref<string | null>(null)
+const savingPriceKey = ref<string | null>(null)
+const draftAdjustments = reactive<Record<string, string>>({})
 const providers = ref<AdminProvider[]>([])
 const models = ref<AdminModelItem[]>([])
 
@@ -66,7 +72,7 @@ const modelColumns: DataTableColumn[] = [
   { key: 'upstreamModelId', label: '上游 ID' },
   { key: 'specs', label: '规格' },
   { key: 'limits', label: '上限' },
-  { key: 'price', label: '计费 / 售价' },
+  { key: 'price', label: '成本 / 调价积分 / 售价' },
   { key: 'enabled', label: '开关', width: '74px' },
   { key: 'upstream', label: '上游', width: '74px' },
   { key: 'actions', label: '操作', align: 'right', width: '118px', stickyRight: true },
@@ -135,12 +141,113 @@ const createDefaultMediaType = computed<'text' | 'image' | 'video'>(() =>
   mediaFilter.value === 'image' || mediaFilter.value === 'text' ? mediaFilter.value : 'video',
 )
 
+function syncAdjustmentDrafts(list: AdminModelItem[]) {
+  for (const m of list) {
+    for (const vp of m.videoPrices) {
+      draftAdjustments[`${m.id}:${vp.ruleKey}`] = formatEditableDecimal(vp.priceAdjustment, '0')
+    }
+    for (const ip of m.imagePrices) {
+      draftAdjustments[`${m.id}:${ip.tier}`] = formatEditableDecimal(ip.priceAdjustment, '0')
+    }
+  }
+}
+
+function getAdjDraft(modelId: string, priceKey: string, saved?: string): string {
+  const key = `${modelId}:${priceKey}`
+  if (draftAdjustments[key] === undefined) {
+    draftAdjustments[key] = formatEditableDecimal(saved, '0')
+  }
+  return draftAdjustments[key]
+}
+
+function setAdjDraft(modelId: string, priceKey: string, value: string) {
+  draftAdjustments[`${modelId}:${priceKey}`] = value
+}
+
+async function commitVideoAdjustment(m: AdminModelItem, vp: AdminVideoPrice) {
+  const key = `${m.id}:${vp.ruleKey}`
+  if (savingPriceKey.value === key) return
+  const raw = (draftAdjustments[key] ?? '').trim() || '0'
+  const parsed = Number(raw)
+  if (!Number.isFinite(parsed)) {
+    draftAdjustments[key] = formatEditableDecimal(vp.priceAdjustment, '0')
+    ui.notify('调价积分须为有效数字', 'error')
+    return
+  }
+  const savedNum = Number(vp.priceAdjustment ?? '0')
+  if (Math.abs(parsed - (Number.isFinite(savedNum) ? savedNum : 0)) < 1e-6) {
+    draftAdjustments[key] = formatEditableDecimal(vp.priceAdjustment, '0')
+    return
+  }
+  const normalized = formatEditableDecimal(parsed, '0')
+  savingPriceKey.value = key
+  try {
+    const updated = await updateAdminModel(m.id, {
+      videoPrices: m.videoPrices.map((item) =>
+        item.ruleKey === vp.ruleKey
+          ? { ruleKey: item.ruleKey, unit: item.unit, creditPrice: item.creditPrice, priceAdjustment: normalized }
+          : {
+              ruleKey: item.ruleKey,
+              unit: item.unit,
+              creditPrice: item.creditPrice,
+              priceAdjustment: item.priceAdjustment ?? '0',
+            },
+      ),
+    })
+    m.videoPrices = updated.videoPrices
+    syncAdjustmentDrafts([m])
+    ui.notify(`已更新 ${m.displayName} 调价积分`, 'success')
+  } catch (err) {
+    draftAdjustments[key] = formatEditableDecimal(vp.priceAdjustment, '0')
+    ui.notify(extractErrorMessage(err, '保存调价积分失败'), 'error')
+  } finally {
+    savingPriceKey.value = null
+  }
+}
+
+async function commitImageAdjustment(m: AdminModelItem, ip: AdminImagePrice) {
+  const key = `${m.id}:${ip.tier}`
+  if (savingPriceKey.value === key) return
+  const raw = (draftAdjustments[key] ?? '').trim() || '0'
+  const parsed = Number(raw)
+  if (!Number.isFinite(parsed)) {
+    draftAdjustments[key] = formatEditableDecimal(ip.priceAdjustment, '0')
+    ui.notify('调价积分须为有效数字', 'error')
+    return
+  }
+  const savedNum = Number(ip.priceAdjustment ?? '0')
+  if (Math.abs(parsed - (Number.isFinite(savedNum) ? savedNum : 0)) < 1e-6) {
+    draftAdjustments[key] = formatEditableDecimal(ip.priceAdjustment, '0')
+    return
+  }
+  const normalized = formatEditableDecimal(parsed, '0')
+  savingPriceKey.value = key
+  try {
+    const updated = await updateAdminModel(m.id, {
+      imagePrices: m.imagePrices.map((item) =>
+        item.tier === ip.tier
+          ? { tier: item.tier, creditPrice: item.creditPrice, priceAdjustment: normalized }
+          : { tier: item.tier, creditPrice: item.creditPrice, priceAdjustment: item.priceAdjustment ?? '0' },
+      ),
+    })
+    m.imagePrices = updated.imagePrices
+    syncAdjustmentDrafts([m])
+    ui.notify(`已更新 ${m.displayName}（${ip.tier.toUpperCase()}）调价积分`, 'success')
+  } catch (err) {
+    draftAdjustments[key] = formatEditableDecimal(ip.priceAdjustment, '0')
+    ui.notify(extractErrorMessage(err, '保存调价积分失败'), 'error')
+  } finally {
+    savingPriceKey.value = null
+  }
+}
+
 async function loadAll() {
   loading.value = true
   try {
     const [pList, mList] = await Promise.all([listAdminProviders(), listAdminModels()])
     providers.value = pList
     models.value = mList
+    syncAdjustmentDrafts(mList)
   } catch (err) {
     ui.notify(extractErrorMessage(err, '加载供应商与模型失败'), 'error')
   } finally {
@@ -172,11 +279,14 @@ async function handleSyncUpstream() {
     if (res.skipped) {
       ui.notify(`同步已跳过：${res.reason || '上游暂不可用'}`, 'error')
     } else {
-      const changed = (res.offline || 0) + (res.restored || 0)
+      const offline = res.offline || 0
+      const restored = res.restored || 0
+      const priceChanged = res.priceChanged || 0
+      const changed = offline + restored + priceChanged
       ui.notify(
         changed > 0
-          ? `已检测 ${res.checked} 个模型：下架 ${res.offline} 个，恢复 ${res.restored} 个`
-          : `已检测 ${res.checked} 个模型，上游状态无变动`,
+          ? `已检测 ${res.checked} 个模型：下架 ${offline}，恢复 ${restored}，变价 ${priceChanged}`
+          : `已检测 ${res.checked} 个模型，上游状态与价格无变动`,
         changed > 0 ? 'info' : 'success',
       )
       await Promise.all([loadAll(), loadSyncLogs(true)])
@@ -471,20 +581,60 @@ onMounted(loadAll)
           </template>
           <template #cell-price="{ row }">
             <template v-if="row.mediaType === 'video'">
-              <template v-if="primaryVideoPrice(row)">
+              <div v-if="primaryVideoPrice(row)" class="admin-inline-price-row">
                 <span class="admin-badge" :class="primaryVideoPrice(row)!.unit === 'call' ? 'admin-badge--gold' : 'admin-badge--info'">
                   {{ primaryVideoPrice(row)!.unit === 'call' ? '按条' : '按秒' }}
                 </span>
-                <span class="admin-mono" style="margin-left: 4px; white-space: nowrap;">
-                  {{ formatCredits(primaryVideoPrice(row)!.creditPrice) }} 积分
+                <span class="admin-mono admin-cell-sub">
+                  {{ formatCredits(primaryVideoPrice(row)!.creditPrice) }}
                 </span>
-              </template>
+                <div class="admin-inline-adj-wrap">
+                  <UiInput
+                    size="sm"
+                    type="number"
+                    step="0.1"
+                    class="admin-mono"
+                    :model-value="getAdjDraft(row.id, primaryVideoPrice(row)!.ruleKey, primaryVideoPrice(row)!.priceAdjustment)"
+                    :disabled="savingPriceKey === `${row.id}:${primaryVideoPrice(row)!.ruleKey}`"
+                    aria-label="调价积分"
+                    placeholder="调价"
+                    @update:model-value="setAdjDraft(row.id, primaryVideoPrice(row)!.ruleKey, String($event))"
+                    @blur="commitVideoAdjustment(row, primaryVideoPrice(row)!)"
+                    @keyup.enter="($event.target as HTMLInputElement)?.blur()"
+                  />
+                </div>
+                <span class="admin-mono admin-cell-primary" style="white-space: nowrap;">
+                  → {{ formatCredits(computeEffectiveSalePrice(primaryVideoPrice(row)!.creditPrice, getAdjDraft(row.id, primaryVideoPrice(row)!.ruleKey, primaryVideoPrice(row)!.priceAdjustment))) }}
+                </span>
+              </div>
               <span v-else class="admin-cell-sub">未定价</span>
             </template>
             <template v-else-if="row.mediaType === 'image'">
-              <span class="admin-mono">
-                {{ row.imagePrices.map((p) => `${p.tier.toUpperCase()}:${formatCredits(p.creditPrice)}`).join(' · ') || '未定价' }}
-              </span>
+              <div v-if="row.imagePrices.length" class="admin-inline-price-list">
+                <div v-for="ip in row.imagePrices" :key="ip.tier" class="admin-inline-price-row">
+                  <span class="admin-badge admin-badge--muted">{{ ip.tier.toUpperCase() }}</span>
+                  <span class="admin-mono admin-cell-sub">{{ formatCredits(ip.creditPrice) }}</span>
+                  <div class="admin-inline-adj-wrap">
+                    <UiInput
+                      size="sm"
+                      type="number"
+                      step="0.1"
+                      class="admin-mono"
+                      :model-value="getAdjDraft(row.id, ip.tier, ip.priceAdjustment)"
+                      :disabled="savingPriceKey === `${row.id}:${ip.tier}`"
+                      :aria-label="`${ip.tier.toUpperCase()} 调价积分`"
+                      placeholder="调价"
+                      @update:model-value="setAdjDraft(row.id, ip.tier, String($event))"
+                      @blur="commitImageAdjustment(row, ip)"
+                      @keyup.enter="($event.target as HTMLInputElement)?.blur()"
+                    />
+                  </div>
+                  <span class="admin-mono admin-cell-primary" style="white-space: nowrap;">
+                    → {{ formatCredits(computeEffectiveSalePrice(ip.creditPrice, getAdjDraft(row.id, ip.tier, ip.priceAdjustment))) }}
+                  </span>
+                </div>
+              </div>
+              <span v-else class="admin-cell-sub">未定价</span>
             </template>
             <template v-else-if="row.textPrice">
               <span class="admin-mono">
@@ -555,8 +705,17 @@ onMounted(loadAll)
         <div class="admin-cell-sub admin-mono">{{ row.upstreamModelId }}</div>
       </template>
       <template #cell-eventType="{ row }">
-        <span class="admin-badge" :class="row.eventType === 'offline' ? 'admin-badge--danger' : 'admin-badge--success'">
-          {{ row.eventType === 'offline' ? '上游已下架' : '上游已恢复' }}
+        <span
+          class="admin-badge"
+          :class="
+            row.eventType === 'offline'
+              ? 'admin-badge--danger'
+              : row.eventType === 'price_changed'
+                ? 'admin-badge--gold'
+                : 'admin-badge--success'
+          "
+        >
+          {{ row.eventType === 'offline' ? '上游已下架' : row.eventType === 'price_changed' ? '价格变动' : '上游已恢复' }}
         </span>
       </template>
       <template #cell-summary="{ row }">

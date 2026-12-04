@@ -43,7 +43,28 @@ export const TIER_OPTIONS = [
   { value: '4k', label: '4k' },
 ]
 
-export type ImagePriceFormRow = AdminImagePrice & { uid: number }
+export type ImagePriceFormRow = AdminImagePrice & { priceAdjustment: string; uid: number }
+
+export function formatEditableDecimal(raw: string | number | undefined | null, fallback = '0'): string {
+  const text = String(raw ?? '').trim()
+  if (!text) return fallback
+  const num = Number(text)
+  if (!Number.isFinite(num)) return fallback
+  if (Object.is(num, -0) || num === 0) return '0'
+  return Number(num.toFixed(4)).toString()
+}
+
+export function computeEffectiveSalePrice(
+  costRaw: string | number | undefined | null,
+  adjRaw: string | number | undefined | null,
+): number {
+  const cost = Number(costRaw ?? 0)
+  const adj = Number(String(adjRaw ?? '').trim() || '0')
+  const safeCost = Number.isFinite(cost) ? cost : 0
+  const safeAdj = Number.isFinite(adj) ? adj : 0
+  const raw = Math.round((safeCost + safeAdj) * 10000) / 10000
+  return raw > 0 ? raw : 0
+}
 
 export interface AdminModelFormState {
   id: string
@@ -67,6 +88,7 @@ export interface AdminModelFormState {
   maxReferenceAudios: string
   videoUnit: 'call' | 'second'
   videoCreditPrice: string
+  videoPriceAdjustment: string
   textInputPrice: string
   textCachedPrice: string
   textOutputPrice: string
@@ -79,7 +101,12 @@ export interface AdminModelFormState {
 
 let imagePriceUidSeq = 1
 export function createImagePriceRow(row: AdminImagePrice): ImagePriceFormRow {
-  return { ...row, uid: imagePriceUidSeq++ }
+  return {
+    ...row,
+    creditPrice: formatEditableDecimal(row.creditPrice, '0'),
+    priceAdjustment: formatEditableDecimal(row.priceAdjustment, '0'),
+    uid: imagePriceUidSeq++,
+  }
 }
 
 export function createInitialAdminModelFormState(): AdminModelFormState {
@@ -105,6 +132,7 @@ export function createInitialAdminModelFormState(): AdminModelFormState {
     maxReferenceAudios: '3',
     videoUnit: 'call',
     videoCreditPrice: '15',
+    videoPriceAdjustment: '0',
     textInputPrice: '0',
     textCachedPrice: '0',
     textOutputPrice: '0',
@@ -146,6 +174,7 @@ export function hydrateAdminModelForm(
       maxReferenceAudios: '3',
       videoUnit: 'call',
       videoCreditPrice: '15',
+      videoPriceAdjustment: '0',
       textInputPrice: createText ? '2' : '0',
       textCachedPrice: createText ? '0.2' : '0',
       textOutputPrice: createText ? '3' : '0',
@@ -189,7 +218,8 @@ export function hydrateAdminModelForm(
     maxReferenceVideos: String(caps.maxReferenceVideos ?? 3),
     maxReferenceAudios: String(caps.maxReferenceAudios ?? 3),
     videoUnit: vp?.unit ?? 'call',
-    videoCreditPrice: vp?.creditPrice ?? '0',
+    videoCreditPrice: formatEditableDecimal(vp?.creditPrice, '0'),
+    videoPriceAdjustment: formatEditableDecimal(vp?.priceAdjustment, '0'),
     textInputPrice: target.textPrice?.inputPricePerMillion ?? '0',
     textCachedPrice: target.textPrice?.cachedInputPricePerMillion ?? '0',
     textOutputPrice: target.textPrice?.outputPricePerMillion ?? '0',
@@ -257,7 +287,7 @@ export function buildAdminModelPayload(form: AdminModelFormState, target: AdminM
   const priceFields: {
     textPrice?: { inputPricePerMillion: string; cachedInputPricePerMillion: string; outputPricePerMillion: string }
     imagePrices?: AdminImagePrice[]
-    videoPrices?: { ruleKey: string; unit: 'call' | 'second'; creditPrice: string }[]
+    videoPrices?: { ruleKey: string; unit: 'call' | 'second'; creditPrice: string; priceAdjustment: string }[]
   } = {}
 
   if (form.mediaType === 'text') {
@@ -270,10 +300,16 @@ export function buildAdminModelPayload(form: AdminModelFormState, target: AdminM
     priceFields.imagePrices = form.imagePrices.map((row) => ({
       tier: row.tier,
       creditPrice: String(row.creditPrice).trim() || '0',
+      priceAdjustment: String(row.priceAdjustment).trim() || '0',
     }))
   } else {
     priceFields.videoPrices = [
-      { ruleKey: 'default', unit: form.videoUnit, creditPrice: String(form.videoCreditPrice).trim() || '0' },
+      {
+        ruleKey: 'default',
+        unit: form.videoUnit,
+        creditPrice: String(form.videoCreditPrice).trim() || '0',
+        priceAdjustment: String(form.videoPriceAdjustment).trim() || '0',
+      },
     ]
   }
 

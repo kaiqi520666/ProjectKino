@@ -16,6 +16,32 @@
   align-items: center;
 }
 
+.admin-price-row--image {
+  grid-template-columns: minmax(84px, 96px) minmax(96px, 1fr) minmax(96px, 1fr) minmax(76px, auto) auto;
+}
+
+.admin-price-preview {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.admin-inline-price-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.admin-inline-price-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.admin-inline-adj-wrap {
+  width: 76px;
+  flex-shrink: 0;
+}
+
 .admin-price-row--2 {
   grid-template-columns: minmax(100px, 140px) minmax(0, 1fr);
 }

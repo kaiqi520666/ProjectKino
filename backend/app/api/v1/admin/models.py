@@ -141,7 +141,11 @@ async def _serialize_admin_models(
                 if tp
                 else None,
                 image_prices=[
-                    AdminImagePriceInOut(tier=ip.tier, credit_price=ip.credit_price)  # type: ignore[arg-type]
+                    AdminImagePriceInOut(
+                        tier=ip.tier,  # type: ignore[arg-type]
+                        credit_price=ip.credit_price,
+                        price_adjustment=ip.price_adjustment,
+                    )
                     for ip in ips
                 ],
                 video_prices=[
@@ -149,6 +153,7 @@ async def _serialize_admin_models(
                         rule_key=vp.rule_key,
                         unit=vp.unit,  # type: ignore[arg-type]
                         credit_price=vp.credit_price,
+                        price_adjustment=vp.price_adjustment,
                     )
                     for vp in vps
                 ],
@@ -260,6 +265,7 @@ async def admin_create_model(
                     model_id=model.id,
                     tier=item.tier,
                     credit_price=item.credit_price,
+                    price_adjustment=item.price_adjustment,
                 )
             )
     if body.video_prices is not None and model.media_type == "video":
@@ -270,6 +276,7 @@ async def admin_create_model(
                     rule_key=item.rule_key.strip() or "default",
                     unit=item.unit,
                     credit_price=item.credit_price,
+                    price_adjustment=item.price_adjustment,
                 )
             )
 
@@ -361,12 +368,14 @@ async def admin_update_model(
             seen_tiers.add(item.tier)
             if item.tier in existing_ips:
                 existing_ips[item.tier].credit_price = item.credit_price
+                existing_ips[item.tier].price_adjustment = item.price_adjustment
             else:
                 session.add(
                     ImageModelPrice(
                         model_id=model.id,
                         tier=item.tier,
                         credit_price=item.credit_price,
+                        price_adjustment=item.price_adjustment,
                     )
                 )
         for tier, row in existing_ips.items():
@@ -387,6 +396,7 @@ async def admin_update_model(
             if key in existing_vps:
                 existing_vps[key].unit = item.unit
                 existing_vps[key].credit_price = item.credit_price
+                existing_vps[key].price_adjustment = item.price_adjustment
             else:
                 session.add(
                     VideoModelPrice(
@@ -394,6 +404,7 @@ async def admin_update_model(
                         rule_key=key,
                         unit=item.unit,
                         credit_price=item.credit_price,
+                        price_adjustment=item.price_adjustment,
                     )
                 )
         for rule_key, row in existing_vps.items():

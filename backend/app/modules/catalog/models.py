@@ -135,6 +135,9 @@ class ImageModelPrice(TimestampMixin, Base):
     )
     tier: Mapped[str] = mapped_column(String(8), nullable=False)
     credit_price: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False)
+    price_adjustment: Mapped[Decimal] = mapped_column(
+        Numeric(20, 4), nullable=False, default=Decimal("0"), server_default="0"
+    )
 
 
 class VideoModelPrice(TimestampMixin, Base):
@@ -154,14 +157,20 @@ class VideoModelPrice(TimestampMixin, Base):
     rule_key: Mapped[str] = mapped_column(String(64), nullable=False, server_default="default")
     unit: Mapped[str] = mapped_column(String(16), nullable=False, server_default="second")
     credit_price: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False)
+    price_adjustment: Mapped[Decimal] = mapped_column(
+        Numeric(20, 4), nullable=False, default=Decimal("0"), server_default="0"
+    )
 
 
 class AiModelSyncLog(Base):
-    """上游模型可用性变动记录（仅在模型上下架/恢复时写入）。"""
+    """上游模型可用性与成本价变动记录（上下架/恢复/价格变动时写入）。"""
 
     __tablename__ = "ai_model_sync_logs"
     __table_args__ = (
-        CheckConstraint("event_type IN ('offline', 'restored')", name="sync_event_type_allowed"),
+        CheckConstraint(
+            "event_type IN ('offline', 'restored', 'price_changed')",
+            name="sync_event_type_allowed",
+        ),
         Index("ix_ai_model_sync_logs_created_at", "created_at"),
     )
 

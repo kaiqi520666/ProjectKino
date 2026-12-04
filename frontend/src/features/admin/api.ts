@@ -215,12 +215,14 @@ export interface AdminTextPrice {
 export interface AdminImagePrice {
   tier: 'web' | '1k' | '2k' | '4k'
   creditPrice: string
+  priceAdjustment?: string
 }
 
 export interface AdminVideoPrice {
   ruleKey: string
   unit: 'second' | 'call'
   creditPrice: string
+  priceAdjustment?: string
 }
 
 export interface AdminModelItem {
@@ -251,7 +253,7 @@ export interface AdminModelSyncLog {
   providerKey: string
   modelId: string
   upstreamModelId: string
-  eventType: 'offline' | 'restored'
+  eventType: 'offline' | 'restored' | 'price_changed'
   summary: string
   createdAt: string
 }
@@ -269,6 +271,7 @@ export interface AdminModelSyncResult {
   upstreamCount?: number
   offline?: number
   restored?: number
+  priceChanged?: number
 }
 
 export interface AdminOssSettings {

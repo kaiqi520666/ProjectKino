@@ -20,6 +20,17 @@ from app.modules.catalog.schemas import (
 )
 
 _QUANT = Decimal("0.0001")
+_ZERO = Decimal("0.0000")
+
+
+def effective_unit_credit_price(
+    credit_price: Decimal,
+    price_adjustment: Decimal | None = None,
+) -> Decimal:
+    """计算调价后的有效单价积分：max(0, 成本单价 + 调价积分)。"""
+    adj = price_adjustment if price_adjustment is not None else _ZERO
+    sale = (credit_price + adj).quantize(_QUANT, rounding=ROUND_HALF_UP)
+    return sale if sale > _ZERO else _ZERO
 
 
 async def list_enabled_catalog(
@@ -94,9 +105,12 @@ async def list_enabled_catalog(
                 image_prices=[
                     ImageModelPriceOut(
                         tier=item.tier,
-                        credit_price=(item.credit_price * usage_multiplier).quantize(
-                            _QUANT, rounding=ROUND_HALF_UP
-                        ),
+                        credit_price=(
+                            effective_unit_credit_price(
+                                item.credit_price, getattr(item, "price_adjustment", None)
+                            )
+                            * usage_multiplier
+                        ).quantize(_QUANT, rounding=ROUND_HALF_UP),
                     )
                     for item in ip
                 ],
@@ -104,9 +118,12 @@ async def list_enabled_catalog(
                     VideoModelPriceOut(
                         rule_key=item.rule_key,
                         unit=item.unit,
-                        credit_price=(item.credit_price * usage_multiplier).quantize(
-                            _QUANT, rounding=ROUND_HALF_UP
-                        ),
+                        credit_price=(
+                            effective_unit_credit_price(
+                                item.credit_price, getattr(item, "price_adjustment", None)
+                            )
+                            * usage_multiplier
+                        ).quantize(_QUANT, rounding=ROUND_HALF_UP),
                     )
                     for item in vp
                 ],
@@ -144,11 +161,17 @@ async def quote_image_price(
     )
     if row is None:
         raise AppError(400, "image_price_missing", f"模型 {model_id} 暂未配置 {tier} 档位价格")
-    total = (row.credit_price * usage_multiplier).quantize(_QUANT, rounding=ROUND_HALF_UP)
+    raw_adj = getattr(row, "price_adjustment", None)
+    adj = raw_adj if raw_adj is not None else _ZERO
+    sale_unit = effective_unit_credit_price(row.credit_price, adj)
+    total = (sale_unit * usage_multiplier).quantize(_QUANT, rounding=ROUND_HALF_UP)
     return total, {
         "modelId": model_id,
         "tier": tier,
-        "basePrice": str(row.credit_price),
+        "basePrice": str(sale_unit),
+        "costPrice": str(row.credit_price),
+        "priceAdjustment": str(adj),
+        "salePrice": str(sale_unit),
         "usageMultiplier": str(usage_multiplier),
     }
 
@@ -184,13 +207,19 @@ def compute_video_price(
     usage_multiplier: Decimal = Decimal("1.0000"),
 ) -> tuple[Decimal, dict]:
     units = Decimal(duration_seconds) if row.unit == "second" else Decimal("1")
-    total = (row.credit_price * units * usage_multiplier).quantize(_QUANT, rounding=ROUND_HALF_UP)
+    raw_adj = getattr(row, "price_adjustment", None)
+    adj = raw_adj if raw_adj is not None else _ZERO
+    sale_unit = effective_unit_credit_price(row.credit_price, adj)
+    total = (sale_unit * units * usage_multiplier).quantize(_QUANT, rounding=ROUND_HALF_UP)
     return total, {
         "modelId": row.model_id,
         "ruleKey": row.rule_key,
         "unit": row.unit,
         "durationSeconds": duration_seconds,
-        "basePrice": str(row.credit_price),
+        "basePrice": str(sale_unit),
+        "costPrice": str(row.credit_price),
+        "priceAdjustment": str(adj),
+        "salePrice": str(sale_unit),
         "usageMultiplier": str(usage_multiplier),
     }
 

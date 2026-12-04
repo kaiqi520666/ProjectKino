@@ -11,7 +11,7 @@ import {
   type AdminModelItem,
   type AdminProvider,
 } from '@/features/admin/api'
-import { extractErrorMessage } from '@/lib/format'
+import { extractErrorMessage, formatCredits } from '@/lib/format'
 import { useUiStore } from '@/stores/ui'
 import {
   ALL_IMAGE_RATIOS,
@@ -19,6 +19,7 @@ import {
   ALL_RESOLUTIONS,
   ALL_TIERS,
   buildAdminModelPayload,
+  computeEffectiveSalePrice,
   createImagePriceRow,
   createInitialAdminModelFormState,
   DEFAULT_OPTIONS,
@@ -64,6 +65,9 @@ const currentCategoryPresets = computed(() => {
   if (form.mediaType === 'text') return TEXT_CATEGORY_PRESETS
   return VIDEO_CATEGORY_PRESETS
 })
+const videoEffectiveSalePrice = computed(() =>
+  computeEffectiveSalePrice(form.videoCreditPrice, form.videoPriceAdjustment),
+)
 
 watch(
   () => [open.value, props.target, props.defaultMediaType] as const,
@@ -98,7 +102,7 @@ function addImagePriceRow() {
     ui.notify('所有分辨率档位均已添加', 'info')
     return
   }
-  form.imagePrices.push(createImagePriceRow({ tier: next, creditPrice: '0' }))
+  form.imagePrices.push(createImagePriceRow({ tier: next, creditPrice: '0', priceAdjustment: '0' }))
 }
 
 function removeImagePriceRow(index: number) {
@@ -207,7 +211,7 @@ async function submit() {
       </div>
 
       <template v-if="form.mediaType === 'video'">
-        <div class="admin-settings-grid">
+        <div class="admin-form-grid-3">
           <div class="ui-field">
             <label class="ui-label">计费方式</label>
             <div class="admin-chip-group">
@@ -218,11 +222,22 @@ async function submit() {
           <UiInput
             v-model="form.videoCreditPrice"
             class="admin-mono"
-            :label="`售价（积分 / ${form.videoUnit === 'call' ? '条' : '秒'}）`"
+            :label="`成本积分 / ${form.videoUnit === 'call' ? '条' : '秒'}`"
             type="number"
             step="0.1"
             min="0"
           />
+          <UiInput
+            v-model="form.videoPriceAdjustment"
+            class="admin-mono"
+            :label="`调价积分 / ${form.videoUnit === 'call' ? '条' : '秒'}`"
+            type="number"
+            step="0.1"
+            placeholder="正数加、负数减"
+          />
+        </div>
+        <div class="admin-price-preview admin-mono">
+          最终售价：<strong>{{ formatCredits(videoEffectiveSalePrice) }}</strong> 积分 / {{ form.videoUnit === 'call' ? '条' : '秒' }}
         </div>
 
         <div class="ui-field">
@@ -348,13 +363,13 @@ async function submit() {
         </div>
 
         <div class="admin-card-head" style="margin: 4px 0 0;">
-          <span class="ui-label">图片档位单价 · 积分 / 张</span>
+          <span class="ui-label">图片档位定价 · 积分 / 张（成本 / 调价积分 / 售价）</span>
           <UiButton variant="secondary" size="sm" @click="addImagePriceRow">
             <template #leading><Plus :size="13" /></template>
             新增档位
           </UiButton>
         </div>
-        <div v-for="(row, idx) in form.imagePrices" :key="row.uid" class="admin-price-row">
+        <div v-for="(row, idx) in form.imagePrices" :key="row.uid" class="admin-price-row admin-price-row--image">
           <UiSelect v-model="row.tier" :options="TIER_OPTIONS" />
           <UiInput
             v-model="row.creditPrice"
@@ -362,10 +377,20 @@ async function submit() {
             type="number"
             step="0.01"
             min="0"
-            placeholder="积分/张"
-            aria-label="档位单价（积分/张）"
+            placeholder="成本积分"
+            aria-label="档位成本（积分/张）"
           />
-          <span class="admin-cell-sub">积分 / 张</span>
+          <UiInput
+            v-model="row.priceAdjustment"
+            class="admin-mono"
+            type="number"
+            step="0.1"
+            placeholder="调价积分"
+            aria-label="档位调价积分"
+          />
+          <span class="admin-mono admin-cell-primary" style="white-space: nowrap;">
+            售 {{ formatCredits(computeEffectiveSalePrice(row.creditPrice, row.priceAdjustment)) }}
+          </span>
           <button type="button" class="ui-icon-button" aria-label="删除档位" @click="removeImagePriceRow(idx)">
             <Trash2 :size="15" />
           </button>

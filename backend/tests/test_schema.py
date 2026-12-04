@@ -51,7 +51,7 @@ def test_alembic_has_single_head():
     script = ScriptDirectory.from_config(cfg)
     heads = script.get_heads()
     assert len(heads) == 1
-    assert heads[0] == "0017_project_examples"
+    assert heads[0] == "0018_model_price_adjustment"
 
 
 def test_studio_media_history_and_variant_columns_registered():
