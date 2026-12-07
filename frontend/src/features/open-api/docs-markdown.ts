@@ -265,7 +265,7 @@ export function buildApiDocsMarkdown(
     '- `model`（string，可选）：视频模型 ID，不传使用默认视频模型',
     '- `prompt`（string，必填）：视频提示词；多模态参考素材可在提示词中按数组顺序用 `@[图片1]`、`@[视频1]`、`@[音频1]` 引用',
     '- `ratio`（string，可选）：画面比例，如 `"16:9"`, `"9:16"`, `"1:1"`（兼容 `size` 如 `"1280x720"`）',
-    '- `resolution`（string，可选）：分辨率，如 `"480p"`, `"720p"`, `"1080p"`（须符合所选模型支持列表）',
+    '- `resolution`（string，可选）：分辨率，如 `"480p"`, `"720p"`, `"1080p"`, `"4k"`（须符合所选模型支持列表）',
     '- `duration` / `seconds`（int，可选）：时长秒数，须在模型 `minDuration` ~ `maxDuration` 范围内',
     '- `reference_images` / `reference_videos` / `reference_audios`（string[]，可选）：参考图、参考视频、参考音频的公网 HTTP(S) URL 数组（也兼容 `media: [{"type": "reference_image"|"reference_video"|"reference_audio", "url": "..."}]`）',
     '',

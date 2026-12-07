@@ -99,7 +99,7 @@ export const VIDEO_PARAM_ROWS: readonly ApiParamRow[] = [
     type: 'string',
     required: false,
     description: '输出分辨率，需符合所选模型支持列表',
-    codes: ['480p', '720p', '1080p'],
+    codes: ['480p', '720p', '1080p', '4k'],
   },
   {
     field: 'duration',

@@ -4,12 +4,13 @@ import { ChevronDown, RotateCcw, SlidersHorizontal } from 'lucide-vue-next'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
 import type { ModelCatalogItemOut } from '../api-types'
 
-type VideoResolution = '480p' | '720p' | '1080p'
+type VideoResolution = '480p' | '720p' | '1080p' | '4k'
 
 const RESOLUTION_SPEC: Record<VideoResolution, string> = {
   '480p': '流畅试稿',
   '720p': '标准高清',
   '1080p': '全高清',
+  '4k': '超清 4K',
 }
 
 const props = withDefaults(
@@ -48,7 +49,7 @@ const resolutionOptions = computed<VideoResolution[]>(() => {
   const valid = Array.isArray(raw)
     ? raw
       .map((item) => String(item).trim().toLowerCase())
-      .filter((v): v is VideoResolution => v === '480p' || v === '720p' || v === '1080p')
+      .filter((v): v is VideoResolution => v === '480p' || v === '720p' || v === '1080p' || v === '4k')
     : []
   return valid.length ? valid : ['720p']
 })

@@ -39,7 +39,7 @@ const emit = defineEmits<{
   submit: [payload: {
     clipIds: string[]
     modelId: string
-    resolution: '480p' | '720p' | '1080p'
+    resolution: '480p' | '720p' | '1080p' | '4k'
     ratio?: string
     durationSeconds?: number
   }]
@@ -47,7 +47,7 @@ const emit = defineEmits<{
 
 const selectedIds = ref<string[]>([])
 const selectedModelId = ref('')
-const selectedResolution = ref<'480p' | '720p' | '1080p'>('720p')
+const selectedResolution = ref<'480p' | '720p' | '1080p' | '4k'>('720p')
 const selectedRatio = ref(props.projectRatio || '16:9')
 const durationMode = ref<'keep' | 'override'>('keep')
 const overrideDuration = ref(10)

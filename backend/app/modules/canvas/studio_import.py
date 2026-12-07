@@ -321,7 +321,7 @@ def _resolve_video_resolution(clip: ImportClipSpec) -> str:
     for item in reversed(clip.video_history):
         if isinstance(item, dict):
             res = str(item.get("resolution") or "").strip().lower()
-            if res in ("480p", "720p", "1080p"):
+            if res in ("480p", "720p", "1080p", "4k"):
                 return res
     return "720p"
 

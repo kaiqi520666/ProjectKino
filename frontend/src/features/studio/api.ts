@@ -294,7 +294,7 @@ export function startGenerateClipVideo(
   clipId: string,
   body: {
     modelId: string
-    resolution: '480p' | '720p' | '1080p'
+    resolution: '480p' | '720p' | '1080p' | '4k'
     ratio?: string
     durationSeconds?: number
   },
@@ -349,7 +349,7 @@ export function startBatchGenerateClipVideos(
   body: {
     clipIds: string[]
     modelId: string
-    resolution: '480p' | '720p' | '1080p'
+    resolution: '480p' | '720p' | '1080p' | '4k'
     ratio?: string
     durationSeconds?: number
   },

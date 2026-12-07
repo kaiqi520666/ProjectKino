@@ -26,7 +26,7 @@ import { useStudioStore } from '../studio-store'
 export interface VideoBatchMeta {
   episodeNumber: number
   modelId: string
-  resolution: '480p' | '720p' | '1080p'
+  resolution: '480p' | '720p' | '1080p' | '4k'
   ratio?: string
   durationSeconds?: number
 }
@@ -55,7 +55,7 @@ export function useEpisodeVideoBatch(options: UseEpisodeVideoBatchOptions) {
   const batchSubmitting = ref(false)
   const submittingClipId = ref<string | null>(null)
   const selectedVideoModelId = ref('')
-  const selectedResolution = ref<'480p' | '720p' | '1080p'>('720p')
+  const selectedResolution = ref<'480p' | '720p' | '1080p' | '4k'>('720p')
   const selectedRatio = ref(options.project.value.creation.settings.ratio || '16:9')
   const selectedDuration = ref(10)
   const dismissedClipJobIds = ref<Set<string>>(new Set())
@@ -300,7 +300,7 @@ export function useEpisodeVideoBatch(options: UseEpisodeVideoBatchOptions) {
   async function submitBatchClipVideos(payload: {
     clipIds: string[]
     modelId: string
-    resolution: '480p' | '720p' | '1080p'
+    resolution: '480p' | '720p' | '1080p' | '4k'
     ratio?: string
     durationSeconds?: number
   }) {

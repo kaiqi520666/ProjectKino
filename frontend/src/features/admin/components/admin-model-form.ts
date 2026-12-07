@@ -1,6 +1,6 @@
 import type { AdminImagePrice, AdminModelItem } from '@/features/admin/api'
 
-export const ALL_RESOLUTIONS = ['480p', '720p', '1080p'] as const
+export const ALL_RESOLUTIONS = ['480p', '720p', '1080p', '4k'] as const
 export const ALL_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'] as const
 export const ALL_IMAGE_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4', '3:2', '2:3', '5:4', '4:5', '21:9', '9:21', 'auto'] as const
 export const ALL_TIERS = ['web', '1k', '2k', '4k'] as const

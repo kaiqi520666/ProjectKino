@@ -320,7 +320,7 @@ class BatchAssetImageAcceptedOut(CamelModel):
 
 class GenerateClipVideoRequest(CamelModel):
     model_id: str = Field(default="cc-sd2-fast-720", min_length=1, max_length=48)
-    resolution: Literal["480p", "720p", "1080p"] = "720p"
+    resolution: Literal["480p", "720p", "1080p", "4k"] = "720p"
     ratio: str | None = Field(default=None, max_length=16)
     duration_seconds: int | None = Field(default=None, ge=1, le=60)
 
@@ -328,7 +328,7 @@ class GenerateClipVideoRequest(CamelModel):
 class BatchGenerateClipVideosRequest(CamelModel):
     clip_ids: list[UUID] = Field(min_length=1, max_length=30)
     model_id: str = Field(default="cc-sd2-fast-720", min_length=1, max_length=48)
-    resolution: Literal["480p", "720p", "1080p"] = "720p"
+    resolution: Literal["480p", "720p", "1080p", "4k"] = "720p"
     ratio: str | None = Field(default=None, max_length=16)
     duration_seconds: int | None = Field(default=None, ge=1, le=60)
 

@@ -25,7 +25,7 @@ import { useCanvasPopup } from '../useCanvasPopup'
 import CanvasPromptInput from './CanvasPromptInput.vue'
 import CanvasNodeReferences from './CanvasNodeReferences.vue'
 
-type VideoResolution = '480p' | '720p' | '1080p'
+type VideoResolution = '480p' | '720p' | '1080p' | '4k'
 
 const props = defineProps<{ kind: CanvasNodeKind; references: CanvasNode[]; settings?: CanvasGenerationSettings; generating?: boolean }>()
 const emit = defineEmits<{
@@ -88,7 +88,7 @@ function getModelResolutions(model: ModelCatalogItemOut | null): VideoResolution
   if (Array.isArray(raw)) {
     const cleaned = raw
       .map(item => String(item).trim().toLowerCase())
-      .filter((v): v is VideoResolution => v === '480p' || v === '720p' || v === '1080p')
+      .filter((v): v is VideoResolution => v === '480p' || v === '720p' || v === '1080p' || v === '4k')
     if (cleaned.length) return cleaned
   }
   return ['720p']

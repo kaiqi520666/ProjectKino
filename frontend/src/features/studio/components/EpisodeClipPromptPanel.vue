@@ -42,7 +42,7 @@ defineProps<{
 }>()
 
 const selectedVideoModelId = defineModel<string>('videoModelId', { required: true })
-const selectedResolution = defineModel<'480p' | '720p' | '1080p'>('resolution', { required: true })
+const selectedResolution = defineModel<'480p' | '720p' | '1080p' | '4k'>('resolution', { required: true })
 const selectedRatio = defineModel<string>('ratio', { required: true })
 const selectedDuration = defineModel<number>('duration', { required: true })
 
