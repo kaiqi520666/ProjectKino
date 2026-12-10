@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { apiErrorMessage } from '@/lib/api-error'
-import { downloadMediaUrl } from '@/lib/media-download'
+import { buildDownloadFilename, downloadMediaUrl } from '@/lib/media-download'
 import { getMediaLibraryCollector, isCollectableMediaUrl } from '@/lib/media-library-collector'
 import { ossImageUrl, ossVideoSnapshotUrl } from '@/lib/oss-media'
 import { useAuthStore } from '@/stores/auth'
@@ -13,6 +13,7 @@ const props = withDefaults(
   defineProps<{
     src: string
     title: string
+    downloadName?: string
     poster?: string
     autoplay?: boolean
     collectable?: boolean
@@ -20,6 +21,7 @@ const props = withDefaults(
     librarySourceId?: string | null
   }>(),
   {
+    downloadName: undefined,
     poster: undefined,
     autoplay: false,
     collectable: true,
@@ -46,9 +48,16 @@ const isSavedInLibrary = computed(() =>
   Boolean(canCollect.value && getMediaLibraryCollector()?.isSaved('video', props.src)),
 )
 
-const downloadFilename = computed(() => {
+const libraryMediaName = computed(() => {
   const cleaned = props.title.trim().replace(/[\\/:*?"<>|]+/g, '_') || 'video'
   return /\.(mp4|mov|webm|m4v|mkv)$/i.test(cleaned) ? cleaned : `${cleaned}.mp4`
+})
+
+const resolvedDownloadName = computed(() => {
+  const rawName = (props.downloadName || props.title).trim()
+  return /_\d{4}-\d{6}$/u.test(rawName)
+    ? rawName
+    : buildDownloadFilename([rawName], { fallback: 'video' })
 })
 
 watch(
@@ -65,7 +74,7 @@ async function downloadVideo() {
   if (!props.src || downloading.value) return
   downloading.value = true
   try {
-    await downloadMediaUrl(props.src, downloadFilename.value)
+    await downloadMediaUrl(props.src, resolvedDownloadName.value)
   } finally {
     downloading.value = false
   }
@@ -82,7 +91,7 @@ async function toggleLibrary() {
       title,
       mediaUrl: props.src,
       mediaKey: null,
-      mediaName: downloadFilename.value,
+      mediaName: libraryMediaName.value,
       sourceType: props.librarySourceType,
       sourceId: props.librarySourceId ?? null,
     })

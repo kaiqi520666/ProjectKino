@@ -13,6 +13,7 @@ export interface EpisodeAssetGroup {
 }
 
 defineProps<{
+  projectName?: string
   hasAssets: boolean
   groups: EpisodeAssetGroup[]
 }>()
@@ -27,7 +28,12 @@ defineProps<{
         <h3><component :is="group.icon" :size="15" aria-hidden="true" />{{ group.label }}<span>{{ group.assets.length }}</span></h3>
         <ul v-if="group.assets.length" class="episode-asset-grid">
           <li v-for="asset in group.assets" :key="asset.id">
-            <ImagePreview v-if="asset.imageUrl" :src="asset.imageUrl" :title="asset.name">
+            <ImagePreview
+              v-if="asset.imageUrl"
+              :src="asset.imageUrl"
+              :title="asset.name"
+              :download-name="projectName ? `${projectName}_${asset.name}` : asset.name"
+            >
               <template #trigger>
                 <button type="button" class="episode-asset-thumb" :aria-label="'预览资产 ' + asset.name">
                   <img

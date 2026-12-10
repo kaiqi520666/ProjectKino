@@ -15,11 +15,13 @@ import CanvasMarkdown from './CanvasMarkdown.vue'
 import CanvasTextEditor from './CanvasTextEditor.vue'
 import CanvasMediaToolbar from './CanvasMediaToolbar.vue'
 import CanvasAudioEditor from './CanvasAudioEditor.vue'
+import { buildCanvasDownloadBaseName } from '@/lib/media-download'
 import { fallbackImgToOriginal, ossImageUrl } from '@/lib/oss-media'
 
 const props = defineProps<{
   kind: CanvasNodeKind
   data: CanvasNodeData
+  canvasName?: string
   selected: boolean
   panelsVisible: boolean
   generationState?: CanvasNodeGenerationState
@@ -33,7 +35,7 @@ const emit = defineEmits<{
   replace: [file: File]
   generate: [settings: CanvasGenerationSettings]
   cover: [media: CanvasMedia]
-  preview: [kind: 'image' | 'video', media: CanvasMedia]
+  preview: [kind: 'image' | 'video', media: CanvasMedia, meta: { title: string; downloadName: string }]
   collect: [title: string]
   browse: []
   remove: []
@@ -55,6 +57,17 @@ const audioEdit = ref<'trim' | 'clip' | 'speed'>()
 const textDraft = ref('')
 let originalText: string | undefined
 const title = computed(() => props.data.title || canvasNodeLabels[props.kind])
+const downloadBaseName = computed(() =>
+  buildCanvasDownloadBaseName({
+    canvasName: props.canvasName,
+    nodeTitle: props.data.title,
+    prompt: props.data.prompt,
+    mediaName: props.data.media?.name,
+    isGenerated: Boolean(props.data.media?.jobId || props.data.media?.modelId),
+    kindLabel: canvasNodeLabels[props.kind],
+    extraGenericTitles: Object.values(canvasNodeLabels),
+  }),
+)
 const canGenerate = computed(() => props.kind === 'text' || isGenerationNode(props.kind))
 const mediaKind = computed(() => outputKind(props.kind))
 const isGenerating = computed(() => Boolean(props.generationState))
@@ -180,7 +193,12 @@ function generate(effectiveSettings: CanvasGenerationSettings) {
 }
 
 function preview(media: CanvasMedia) {
-  if (mediaKind.value === 'video' || mediaKind.value === 'image') emit('preview', mediaKind.value, media)
+  if (mediaKind.value === 'video' || mediaKind.value === 'image') {
+    emit('preview', mediaKind.value, media, {
+      title: title.value,
+      downloadName: downloadBaseName.value,
+    })
+  }
 }
 </script>
 
@@ -192,6 +210,7 @@ function preview(media: CanvasMedia) {
         :media="data.media"
         :history="data.history"
         :text="data.text"
+        :download-name="downloadBaseName"
         @replace="fileInput?.click()"
         @cover="data.media && emit('cover', data.media)"
         @preview="data.media && preview(data.media)"

@@ -158,6 +158,7 @@ const nextTooltip = computed(() => {
         <VideoPreview
           :src="episode.composedVideoUrl"
           :title="`${projectName} · 第${episode.number}集成片`"
+          :download-name="`${projectName}_第${String(episode.number).padStart(2, '0')}集_成片`"
           :collectable="persisted"
           :library-source-id="projectId"
           autoplay

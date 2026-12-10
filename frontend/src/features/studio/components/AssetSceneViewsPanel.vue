@@ -31,6 +31,7 @@ const SCENE_VIEW_TIER_OPTIONS = [
 
 const props = defineProps<{
   projectId: string
+  projectName?: string
   asset: StudioAsset
   draft: StudioAssetDraft
   imageModels: ModelCatalogItemOut[]
@@ -101,17 +102,33 @@ const sceneViewEstimatedAmount = computed(() => {
 
 const sceneViewCount = computed(() => countAssetSceneViews(props.asset))
 
-const sceneViewPreviewItems = computed(() => {
-  const items: Array<{ src: string; title: string }> = []
+const sceneDownloadPrefix = computed(() => {
   const baseName = props.draft.name.trim() || props.asset.name || '场景'
+  return props.projectName?.trim() ? `${props.projectName.trim()}_${baseName}` : baseName
+})
+
+const sceneViewPreviewItems = computed(() => {
+  const items: Array<{ src: string; title: string; downloadName: string }> = []
+  const baseName = props.draft.name.trim() || props.asset.name || '场景'
+  const prefix = sceneDownloadPrefix.value
   if (props.draft.imageUrl) {
-    items.push({ src: props.draft.imageUrl, title: `${baseName} · ${SCENE_VIEW_LABELS.front}` })
+    items.push({
+      src: props.draft.imageUrl,
+      title: `${baseName} · ${SCENE_VIEW_LABELS.front}`,
+      downloadName: `${prefix}_${SCENE_VIEW_LABELS.front}`,
+    })
   }
   const views = props.asset.sceneViews?.views
   if (views) {
     for (const key of SCENE_VIEW_KEYS) {
       const url = views[key]?.url
-      if (url) items.push({ src: url, title: `${baseName} · ${SCENE_VIEW_LABELS[key]}` })
+      if (url) {
+        items.push({
+          src: url,
+          title: `${baseName} · ${SCENE_VIEW_LABELS[key]}`,
+          downloadName: `${prefix}_${SCENE_VIEW_LABELS[key]}`,
+        })
+      }
     }
   }
   return items
@@ -267,6 +284,7 @@ async function deleteSceneView(viewKey: SceneViewKey) {
         v-if="asset.sceneViews.sheetImageUrl"
         :src="asset.sceneViews.sheetImageUrl"
         :title="`${draft.name.trim() || asset.name} · 2×2 原图`"
+        :download-name="`${sceneDownloadPrefix}_2x2原图`"
       >
         <template #trigger>
           <button type="button" class="asset-scene-sheet-link">查看本次生成原图</button>
@@ -281,6 +299,7 @@ async function deleteSceneView(viewKey: SceneViewKey) {
             v-if="draft.imageUrl"
             :src="draft.imageUrl"
             :title="`${draft.name.trim() || asset.name} · ${SCENE_VIEW_LABELS.front}`"
+            :download-name="`${sceneDownloadPrefix}_${SCENE_VIEW_LABELS.front}`"
             :items="sceneViewPreviewItems"
           >
             <template #trigger>
@@ -312,6 +331,7 @@ async function deleteSceneView(viewKey: SceneViewKey) {
             v-if="asset.sceneViews?.views?.[viewKey]?.url"
             :src="asset.sceneViews.views[viewKey]!.url"
             :title="`${draft.name.trim() || asset.name} · ${SCENE_VIEW_LABELS[viewKey]}`"
+            :download-name="`${sceneDownloadPrefix}_${SCENE_VIEW_LABELS[viewKey]}`"
             :items="sceneViewPreviewItems"
           >
             <template #trigger>

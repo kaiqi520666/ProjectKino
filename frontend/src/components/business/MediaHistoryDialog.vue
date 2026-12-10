@@ -4,7 +4,7 @@ import { Download, Film, Play, Trash2 } from 'lucide-vue-next'
 import ImagePreview from '@/components/ui/ImagePreview.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiDialog from '@/components/ui/UiDialog.vue'
-import { downloadMediaUrl } from '@/lib/media-download'
+import { buildDownloadFilename, downloadMediaUrl } from '@/lib/media-download'
 import { fallbackImgToOriginal, ossImageUrl, ossVideoSnapshotUrl } from '@/lib/oss-media'
 
 export interface MediaHistoryItem {
@@ -26,6 +26,7 @@ const props = withDefaults(
   defineProps<{
     kind: 'image' | 'video'
     title: string
+    downloadPrefix?: string
     items: readonly MediaHistoryItem[]
     currentUrl?: string
     selecting?: boolean
@@ -34,6 +35,7 @@ const props = withDefaults(
     modelNames?: Readonly<Record<string, string>>
   }>(),
   {
+    downloadPrefix: undefined,
     currentUrl: undefined,
     selecting: false,
     deletingId: null,
@@ -71,6 +73,7 @@ const previewImages = computed(() =>
   reversedItems.value.map((item) => ({
     src: item.url,
     title: displayLabel(item),
+    downloadName: downloadName(item),
   })),
 )
 
@@ -156,10 +159,21 @@ function confirmSelect() {
   emit('select', selected.value)
 }
 
+function versionOf(item: MediaHistoryItem): number {
+  const index = props.items.findIndex((entry) => entry.id === item.id)
+  return index >= 0 ? index + 1 : 1
+}
+
 function downloadName(item: MediaHistoryItem): string {
-  if (item.name?.trim()) return item.name.trim()
-  const ext = props.kind === 'image' ? 'png' : 'mp4'
-  return `${props.title}-${item.id.slice(0, 8)}.${ext}`
+  const fallbackBase = props.title
+    .replace(/\s*[·•-]\s*历史(?:图片|视频)\s*$/u, '')
+    .replace(/^历史(?:图片|视频)$/u, '')
+    .trim()
+  const base = props.downloadPrefix?.trim() || fallbackBase || (props.kind === 'image' ? 'image' : 'video')
+  return buildDownloadFilename([base, `v${versionOf(item)}`], {
+    fallback: props.kind === 'image' ? 'image' : 'video',
+    timestamp: item.createdAt || new Date(),
+  })
 }
 
 async function handleDownload(item: MediaHistoryItem) {
@@ -242,6 +256,7 @@ async function handleDownload(item: MediaHistoryItem) {
           v-if="kind === 'image'"
           :src="selected.url"
           :title="displayLabel(selected)"
+          :download-name="downloadName(selected)"
           :items="previewImages"
         >
           <template #trigger>

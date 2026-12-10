@@ -353,6 +353,7 @@ watch(number, () => {
     <div v-if="episode" class="episode-layout" :class="{ 'episode-layout--solo': !storyboard }">
       <EpisodeAssetsSidebar
         v-if="storyboard"
+        :project-name="projectName"
         :has-assets="Boolean(storyboard?.assets.length)"
         :groups="assetGroups"
       />
@@ -514,6 +515,7 @@ watch(number, () => {
       :src="workbench.previewClip.value.src"
       :poster="workbench.previewClip.value.poster"
       :title="workbench.previewClip.value.title || `片段 ${workbench.previewClip.value.id}`"
+      :download-name="workbench.previewClip.value.downloadName"
       :collectable="project.persisted"
       :library-source-id="workbench.previewClip.value.sourceId ?? null"
       autoplay
@@ -523,6 +525,7 @@ watch(number, () => {
       v-model:open="clipHistoryOpen"
       kind="video"
       :title="clip ? `片段 ${clip.id} · 历史视频` : '历史视频'"
+      :download-prefix="clip ? `${projectName}_第${String(number).padStart(2, '0')}集_片段${String(clip.id).padStart(2, '0')}` : projectName"
       :items="clip?.videoHistory ?? []"
       :current-url="clip?.videoUrl"
       :selecting="clipHistorySelecting"

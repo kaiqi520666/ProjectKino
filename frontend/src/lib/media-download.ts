@@ -1,13 +1,33 @@
 import { http, unwrap } from './http'
 import {
+  buildCanvasDownloadBaseName,
+  buildDownloadFilename,
+  formatDownloadTimestamp,
   needsOssSignedDownload,
   resolveMediaDownload,
+  sanitizeDownloadSegment,
+  stripMediaExtension,
+  type BuildDownloadFilenameOptions,
+  type CanvasDownloadBaseNameInput,
   type OssDownloadUrlOut,
   type ResolvedMediaDownload,
 } from './media-download-core'
 
-export { needsOssSignedDownload, resolveMediaDownload }
-export type { OssDownloadUrlOut, ResolvedMediaDownload }
+export {
+  buildCanvasDownloadBaseName,
+  buildDownloadFilename,
+  formatDownloadTimestamp,
+  needsOssSignedDownload,
+  resolveMediaDownload,
+  sanitizeDownloadSegment,
+  stripMediaExtension,
+}
+export type {
+  BuildDownloadFilenameOptions,
+  CanvasDownloadBaseNameInput,
+  OssDownloadUrlOut,
+  ResolvedMediaDownload,
+}
 
 export function requestOssDownloadUrl(body: {
   url: string

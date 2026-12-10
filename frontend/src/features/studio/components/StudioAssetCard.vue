@@ -32,8 +32,9 @@ const props = defineProps<{
   root: StudioAsset
   items: StudioAsset[]
   active: StudioAsset
+  projectName?: string
   groupIcon: Component
-  groupImages: Array<{ src: string; title: string }>
+  groupImages: Array<{ src: string; title: string; downloadName?: string }>
   persisted: boolean
   readOnly?: boolean
   extractBusy: boolean
@@ -46,18 +47,31 @@ const props = defineProps<{
   hasVariantAlert: (asset: StudioAsset) => boolean
 }>()
 
-const sceneViewGallery = computed<Array<{ src: string; title: string }>>(() => {
+const activeDownloadName = computed(() =>
+  props.projectName ? `${props.projectName}_${assetDisplayName(props.active)}` : assetDisplayName(props.active),
+)
+
+const sceneViewGallery = computed<Array<{ src: string; title: string; downloadName: string }>>(() => {
   if (props.active.kind !== 'scene') return []
-  const items: Array<{ src: string; title: string }> = []
+  const items: Array<{ src: string; title: string; downloadName: string }> = []
+  const prefix = props.projectName ? `${props.projectName}_${props.active.name}` : props.active.name
   if (props.active.imageUrl) {
-    items.push({ src: props.active.imageUrl, title: `${props.active.name} · ${SCENE_VIEW_LABELS.front}` })
+    items.push({
+      src: props.active.imageUrl,
+      title: `${props.active.name} · ${SCENE_VIEW_LABELS.front}`,
+      downloadName: `${prefix}_${SCENE_VIEW_LABELS.front}`,
+    })
   }
   const views = props.active.sceneViews?.views
   if (views) {
     for (const key of SCENE_VIEW_KEYS) {
       const url = views[key]?.url?.trim()
       if (url && /^https?:\/\//i.test(url)) {
-        items.push({ src: url, title: `${props.active.name} · ${SCENE_VIEW_LABELS[key]}` })
+        items.push({
+          src: url,
+          title: `${props.active.name} · ${SCENE_VIEW_LABELS[key]}`,
+          downloadName: `${prefix}_${SCENE_VIEW_LABELS[key]}`,
+        })
       }
     }
   }
@@ -101,6 +115,7 @@ defineEmits<{
           v-if="active.imageUrl"
           :src="active.imageUrl"
           :title="assetDisplayName(active)"
+          :download-name="activeDownloadName"
           :items="groupImages"
           :collectable="persisted"
           :library-source-id="active.backendId ?? null"
@@ -246,6 +261,7 @@ defineEmits<{
           v-if="readOnly && sceneViewGallery.length > 1"
           :src="sceneViewGallery[0]!.src"
           :title="sceneViewGallery[0]!.title"
+          :download-name="sceneViewGallery[0]!.downloadName"
           :items="sceneViewGallery"
         >
           <template #trigger>

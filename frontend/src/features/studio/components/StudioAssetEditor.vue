@@ -27,6 +27,7 @@ const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'imag
 const props = withDefaults(
   defineProps<{
     projectId?: string
+    projectName?: string
     imageModels?: ModelCatalogItemOut[]
     projectAssets?: StudioAsset[]
     defaultModelId?: string
@@ -37,6 +38,7 @@ const props = withDefaults(
   }>(),
   {
     projectId: '',
+    projectName: '',
     imageModels: () => [],
     projectAssets: () => [],
     defaultModelId: undefined,
@@ -539,6 +541,7 @@ defineExpose({ create, createVariant, edit, close, syncAsset })
       </div>
 
       <AssetEditorImagePane
+        :project-name="projectName"
         :asset="asset"
         :draft="draft"
         :persisted="persisted"
@@ -555,6 +558,7 @@ defineExpose({ create, createVariant, edit, close, syncAsset })
       <AssetSceneViewsPanel
         v-if="asset && kind === 'scene' && persisted"
         :project-id="projectId"
+        :project-name="projectName"
         :asset="asset"
         :draft="draft"
         :image-models="modelCatalogList"

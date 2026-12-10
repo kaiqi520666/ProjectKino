@@ -156,6 +156,8 @@ const imageModelNames = computed<Record<string, string>>(() => {
   return map
 })
 
+const projectName = computed(() => props.project.creation.settings.name)
+
 const groups = computed(() =>
   assetKindOptions.map((item) => {
     const assets = props.project.assets?.filter(({ kind }) => kind === item.value) ?? []
@@ -164,7 +166,13 @@ const groups = computed(() =>
       active: resolveGroupAsset(assetGroup),
     }))
     const images = assets.flatMap((asset) =>
-      asset.imageUrl ? [{ src: asset.imageUrl, title: assetDisplayName(asset) }] : [],
+      asset.imageUrl
+        ? [{
+            src: asset.imageUrl,
+            title: assetDisplayName(asset),
+            downloadName: `${projectName.value}_${assetDisplayName(asset)}`,
+          }]
+        : [],
     )
     return { ...item, icon: assetKindIcons[item.value], count: cards.length, assets, cards, images }
   }),
@@ -289,6 +297,7 @@ function handleEditorGenerateSceneViews(
                 :root="card.root"
                 :items="card.items"
                 :active="card.active"
+                :project-name="projectName"
                 :group-icon="group.icon"
                 :group-images="group.images"
                 :persisted="Boolean(project.persisted)"
@@ -337,6 +346,7 @@ function handleEditorGenerateSceneViews(
     <StudioAssetEditor
       ref="editor"
       :project-id="project.id"
+      :project-name="projectName"
       :image-models="imageModels"
       :project-assets="project.assets ?? []"
       :default-model-id="project.creation.settings.imageModelId"
@@ -356,6 +366,7 @@ function handleEditorGenerateSceneViews(
       v-model:open="crud.historyOpen.value"
       kind="image"
       :title="crud.historyAsset.value ? `${assetDisplayName(crud.historyAsset.value)} · 历史图片` : '历史图片'"
+      :download-prefix="crud.historyAsset.value ? `${projectName}_${assetDisplayName(crud.historyAsset.value)}` : projectName"
       :items="crud.historyAsset.value?.imageHistory ?? []"
       :current-url="crud.historyAsset.value?.imageUrl"
       :selecting="crud.historySelecting.value"

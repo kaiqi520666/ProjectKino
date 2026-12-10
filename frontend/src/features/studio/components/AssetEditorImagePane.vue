@@ -4,13 +4,14 @@ import { Download, FolderOpen, History, ImageIcon, RefreshCw, Trash2, Upload } f
 import ImagePreview from '@/components/ui/ImagePreview.vue'
 import UiAlert from '@/components/ui/UiAlert.vue'
 import UiButton from '@/components/ui/UiButton.vue'
-import { downloadMediaUrl } from '@/lib/media-download'
+import { buildDownloadFilename, downloadMediaUrl } from '@/lib/media-download'
 import { fallbackImgToOriginal, ossImageUrl } from '@/lib/oss-media'
 import type { StudioAsset, StudioAssetDraft } from '../studio-assets'
 
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/bmp']
 
 const props = defineProps<{
+  projectName?: string
   asset?: StudioAsset
   draft: StudioAssetDraft
   persisted: boolean
@@ -57,11 +58,9 @@ const lastJobAlert = computed<{ tone: 'error' | 'warning'; title: string; messag
   return null
 })
 
-const downloadName = computed(() => {
-  const imageUrl = props.draft.imageUrl ?? ''
-  const extension = imageUrl.match(/^data:image\/(\w+);/u)?.[1] ?? imageUrl.match(/\.(\w+)$/u)?.[1]
+const downloadBaseName = computed(() => {
   const name = props.draft.name.trim() || props.asset?.name || '资产图片'
-  return extension ? `${name}.${extension === 'jpeg' ? 'jpg' : extension}` : name
+  return props.projectName?.trim() ? `${props.projectName.trim()}_${name}` : name
 })
 
 async function handleDownloadImage() {
@@ -69,7 +68,10 @@ async function handleDownloadImage() {
   if (!imageUrl || downloadingImage.value) return
   downloadingImage.value = true
   try {
-    await downloadMediaUrl(imageUrl, downloadName.value)
+    const fileName = buildDownloadFilename([props.projectName, props.draft.name.trim() || props.asset?.name || '资产图片'], {
+      fallback: '资产图片',
+    })
+    await downloadMediaUrl(imageUrl, fileName)
   } finally {
     downloadingImage.value = false
   }
@@ -92,6 +94,7 @@ function handleFileChange(event: Event) {
         v-if="draft.imageUrl"
         :src="draft.imageUrl"
         :title="draft.name.trim() || '资产图片'"
+        :download-name="downloadBaseName"
         :collectable="persisted"
         :library-source-id="asset?.backendId ?? null"
       >

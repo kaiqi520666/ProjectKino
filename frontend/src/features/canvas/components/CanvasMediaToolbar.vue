@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { Copy, Download, Expand, FolderPlus, Gauge, History, ImageUp, ListMusic, RefreshCw, Scissors } from 'lucide-vue-next'
 import MediaHistoryDialog from '@/components/business/MediaHistoryDialog.vue'
 import type { MediaHistoryItem } from '@/components/business/MediaHistoryDialog.vue'
-import { downloadMediaUrl } from '@/lib/media-download'
+import { buildDownloadFilename, downloadMediaUrl } from '@/lib/media-download'
 import { useModelCatalogStore } from '@/stores/modelCatalog'
 import { useUiStore } from '@/stores/ui'
 import type { CanvasAsset, CanvasMedia } from '../canvas-model'
@@ -13,6 +13,7 @@ const props = defineProps<{
   media?: CanvasMedia
   history?: CanvasMedia[]
   text?: string
+  downloadName?: string
 }>()
 const emit = defineEmits<{ replace: []; cover: []; preview: []; collect: []; restore: [media: CanvasMedia]; audioEdit: [mode: 'trim' | 'clip' | 'speed']; textEdit: [] }>()
 const ui = useUiStore()
@@ -68,7 +69,10 @@ function downloadText(text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }))
   const link = document.createElement('a')
   link.href = url
-  link.download = '画布文本.md'
+  link.download = buildDownloadFilename([props.downloadName || '画布文本'], {
+    fallback: '画布文本',
+    extension: 'md',
+  })
   link.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
@@ -77,7 +81,10 @@ async function handleDownloadMedia() {
   if (!props.media?.url || downloading.value) return
   downloading.value = true
   try {
-    await downloadMediaUrl(props.media.url, props.media.name)
+    const fileName = buildDownloadFilename([props.downloadName || props.media.name], {
+      fallback: props.kind,
+    })
+    await downloadMediaUrl(props.media.url, fileName)
   } finally {
     downloading.value = false
   }
@@ -106,6 +113,7 @@ async function handleDownloadMedia() {
     v-model:open="historyOpen"
     :kind="historyKind"
     :title="historyKind === 'image' ? '图片历史结果' : '视频历史结果'"
+    :download-prefix="downloadName"
     :items="historyItems"
     :current-url="media?.url"
     :model-names="modelNames"

@@ -2,14 +2,14 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { ChevronLeft, ChevronRight, ImageOff, Maximize, Minus, Plus } from 'lucide-vue-next'
 import { apiErrorMessage } from '@/lib/api-error'
-import { downloadMediaUrl } from '@/lib/media-download'
+import { buildDownloadFilename, downloadMediaUrl } from '@/lib/media-download'
 import { getMediaLibraryCollector, isCollectableMediaUrl } from '@/lib/media-library-collector'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import MediaPreviewDialog from './MediaPreviewDialog.vue'
 import UiIconButton from './UiIconButton.vue'
 
-type PreviewImage = { src: string; title: string }
+type PreviewImage = { src: string; title: string; downloadName?: string }
 const props = withDefaults(
   defineProps<
     PreviewImage & {
@@ -20,6 +20,7 @@ const props = withDefaults(
     }
   >(),
   {
+    downloadName: undefined,
     items: undefined,
     collectable: true,
     librarySourceType: 'studio',
@@ -42,7 +43,7 @@ const drag = ref<{ id: number; x: number; y: number; left: number; top: number; 
 let suppressCloseClick = false
 
 const items = computed(() => props.items?.some(item => item.src === props.src && item.title === props.title)
-  ? props.items : [{ src: props.src, title: props.title }])
+  ? props.items : [{ src: props.src, title: props.title, downloadName: props.downloadName }])
 const current = computed(() => items.value[index.value] ?? items.value[0]!)
 const canCollect = computed(() =>
   Boolean(props.collectable && auth.isAuthenticated && getMediaLibraryCollector() && isCollectableMediaUrl(current.value.src)),
@@ -167,7 +168,11 @@ async function downloadImage() {
   if (!current.value.src || downloading.value) return
   downloading.value = true
   try {
-    await downloadMediaUrl(current.value.src, current.value.title)
+    const rawName = (current.value.downloadName || current.value.title).trim()
+    const fileName = /_\d{4}-\d{6}$/u.test(rawName)
+      ? rawName
+      : buildDownloadFilename([rawName], { fallback: 'image' })
+    await downloadMediaUrl(current.value.src, fileName)
   } finally {
     downloading.value = false
   }

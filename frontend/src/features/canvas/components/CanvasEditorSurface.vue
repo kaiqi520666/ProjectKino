@@ -61,7 +61,7 @@ const minZoom = 0.2
 const maxZoom = 8
 const zoom = ref(initialViewport?.zoom ?? 1)
 const previewOpen = ref(false)
-const previewMedia = ref<{ kind: 'image' | 'video'; media: CanvasMedia }>()
+const previewMedia = ref<{ kind: 'image' | 'video'; media: CanvasMedia; title: string; downloadName: string }>()
 const grid = ref(true)
 const minimap = ref(false)
 const snap = ref(false)
@@ -267,8 +267,12 @@ async function retrySave() {
   }
 }
 
-function showPreview(kind: 'image' | 'video', media: CanvasMedia) {
-  previewMedia.value = { kind, media }
+function showPreview(
+  kind: 'image' | 'video',
+  media: CanvasMedia,
+  meta: { title: string; downloadName: string },
+) {
+  previewMedia.value = { kind, media, title: meta.title, downloadName: meta.downloadName }
   previewOpen.value = true
 }
 
@@ -329,6 +333,7 @@ const CanvasGraphNode: FunctionalComponent<NodeProps<CanvasNode>> = ({ id, type,
   return h(CanvasWorkNode, {
     kind: type ?? 'text',
     data: reactive(data),
+    canvasName: props.canvas.name,
     selected,
     panelsVisible: selected && selectedIds.value.size === 1 && !draggedNode.value && !selecting.value && !connecting.value,
     generationState: store.generatingNodes[id],
@@ -541,7 +546,21 @@ onBeforeUnmount(() => {
       @select="useLibraryItem"
     />
 
-    <ImagePreview v-if="previewMedia?.kind === 'image'" v-model:open="previewOpen" :src="previewMedia.media.url" :title="previewMedia.media.name" library-source-type="canvas" />
-    <VideoPreview v-else-if="previewMedia" v-model:open="previewOpen" :src="previewMedia.media.url" :title="previewMedia.media.name" library-source-type="canvas" />
+    <ImagePreview
+      v-if="previewMedia?.kind === 'image'"
+      v-model:open="previewOpen"
+      :src="previewMedia.media.url"
+      :title="previewMedia.title"
+      :download-name="previewMedia.downloadName"
+      library-source-type="canvas"
+    />
+    <VideoPreview
+      v-else-if="previewMedia"
+      v-model:open="previewOpen"
+      :src="previewMedia.media.url"
+      :title="previewMedia.title"
+      :download-name="previewMedia.downloadName"
+      library-source-type="canvas"
+    />
   </main>
 </template>

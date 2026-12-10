@@ -40,7 +40,14 @@ export function useEpisodeWorkbenchUi(options: UseEpisodeWorkbenchUiOptions) {
   const checkedSet = computed(() => new Set(checkedClipIds.value))
   const canvasImportOpen = ref(false)
   const canvasImportClip = ref<{ backendId: string; index: number } | null>(null)
-  const previewClip = ref<{ id: number; src: string; poster?: string; title?: string; sourceId?: string | null } | null>(null)
+  const previewClip = ref<{
+    id: number
+    src: string
+    poster?: string
+    title?: string
+    downloadName?: string
+    sourceId?: string | null
+  } | null>(null)
   const previewOpen = computed({
     get: () => previewClip.value !== null,
     set: (value: boolean) => {
@@ -134,18 +141,26 @@ export function useEpisodeWorkbenchUi(options: UseEpisodeWorkbenchUiOptions) {
   function openClipPreview(item: { id: number; backendId?: string; videoUrl?: string; previewUrl?: string }) {
     if (!item.videoUrl) return
     options.selectedId.value = item.id
+    const ep = String(options.episodeNumber.value).padStart(2, '0')
+    const seg = String(item.id).padStart(2, '0')
     previewClip.value = {
       id: item.id,
       src: item.videoUrl,
       poster: item.previewUrl,
       title: `${options.projectName.value} · 第${options.episodeNumber.value}集 片段${item.id}`,
+      downloadName: `${options.projectName.value}_第${ep}集_片段${seg}`,
       sourceId: item.backendId ?? null,
     }
   }
 
   function openRefVideoPreview(url: string, previewTitle: string) {
     options.stopRefAudio()
-    previewClip.value = { id: 0, src: url, title: previewTitle }
+    previewClip.value = {
+      id: 0,
+      src: url,
+      title: previewTitle,
+      downloadName: `${options.projectName.value}_${previewTitle}`,
+    }
   }
 
   function toggleSelectMode() {
