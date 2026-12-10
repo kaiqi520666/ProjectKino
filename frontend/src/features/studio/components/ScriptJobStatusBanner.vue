@@ -150,14 +150,14 @@ defineEmits<{
   justify-content: space-between;
   gap: 10px 14px;
   padding: 10px 14px;
-  border: 1px solid rgb(239 68 68 / 34%);
+  border: 1px solid var(--error-border);
   border-radius: 8px;
-  background: rgb(239 68 68 / 9%);
+  background: var(--error-tint);
 }
 .script-live-error-body { display: flex; align-items: flex-start; gap: 10px; min-width: 0; flex: 1 1 260px; }
-.script-live-error-icon { flex-shrink: 0; margin-top: 2px; color: #f87171; }
+.script-live-error-icon { flex-shrink: 0; margin-top: 2px; color: var(--color-error); }
 .script-live-error-text { display: grid; gap: 2px; min-width: 0; }
-.script-live-error-text strong { color: #fecaca; font-size: 13px; font-weight: 600; }
+.script-live-error-text strong { color: var(--color-error); font-size: 13px; font-weight: 600; }
 .script-live-error-text span { color: var(--color-text); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .script-live-error-actions { display: flex; flex-shrink: 0; align-items: center; gap: 8px; }
 .script-live-dismiss { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--color-muted); transition: background .15s, color .15s; }

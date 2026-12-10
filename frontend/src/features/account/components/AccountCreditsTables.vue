@@ -418,7 +418,7 @@ function categoryIcon(category: CreditBillCategory) {
 }
 
 .credits-amount-cell strong.is-neg {
-  color: #fca5a5;
+  color: var(--color-error);
 }
 
 .credits-amount-cell strong.is-frozen {

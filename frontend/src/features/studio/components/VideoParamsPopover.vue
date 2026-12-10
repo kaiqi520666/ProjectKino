@@ -350,7 +350,7 @@ function resetRatio() {
 .vp-label {
   font-size: 12px;
   font-weight: 500;
-  color: #d4d6de;
+  color: var(--color-text-secondary);
 }
 
 .vp-hint {
@@ -482,7 +482,7 @@ function resetRatio() {
   display: flex;
   justify-content: space-between;
   font-size: 11px;
-  color: #767884;
+  color: var(--color-text-dim);
   font-variant-numeric: tabular-nums;
 }
 </style>

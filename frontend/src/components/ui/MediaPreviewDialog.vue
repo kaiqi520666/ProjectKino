@@ -125,6 +125,17 @@ function handleBackdropClick(event: MouseEvent) {
 <style scoped>
 .media-preview-overlay { position: fixed; inset: 0; z-index: var(--z-preview); background: var(--backdrop-preview); }
 .media-preview-dialog {
+  --color-elevated: #191a1f;
+  --color-text: #eeeeef;
+  --color-muted: #999ba5;
+  --color-gold-soft: #ffd98a;
+  --border-control: rgb(255 255 255 / 14%);
+  --surface-hover: rgb(255 255 255 / 8%);
+  --gold-tint: rgb(240 184 75 / 12%);
+  --gold-border: rgb(240 184 75 / 44%);
+  --gold-border-subtle: rgb(240 184 75 / 28%);
+  --gold-border-strong: rgb(240 184 75 / 58%);
+  color-scheme: dark;
   position: fixed;
   inset: 0;
   z-index: calc(var(--z-preview) + 1);

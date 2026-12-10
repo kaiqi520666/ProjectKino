@@ -89,7 +89,7 @@
   left: 11px;
   top: 50%;
   transform: translateY(-50%);
-  color: #747683;
+  color: var(--color-text-dim);
   pointer-events: none;
 }
 
@@ -99,14 +99,14 @@
   padding: 0 12px 0 33px;
   border-radius: var(--radius-control-sm);
   border: 1px solid var(--border-control);
-  background: var(--surface-subtle);
+  background: var(--input-bg);
   color: var(--color-text);
   font-size: 13px;
   transition: border-color 0.14s, box-shadow 0.14s;
 }
 
 .vmp-search-input::placeholder {
-  color: #6f727d;
+  color: var(--color-text-dim);
 }
 
 .vmp-search-input:focus {
@@ -123,7 +123,7 @@
   flex-wrap: wrap;
   padding: 12px 24px;
   border-bottom: 1px solid var(--border-subtle);
-  background: #0f1014;
+  background: var(--color-surface-deep);
 }
 
 .vmp-tabs {
@@ -142,7 +142,7 @@
   border-radius: 9px;
   border: 1px solid var(--border-subtle);
   background: var(--surface-ghost);
-  color: #a4a6b2;
+  color: var(--color-muted);
   font-size: 13px;
   font-weight: 500;
   transition: background 0.14s, border-color 0.14s, color 0.14s;
@@ -199,9 +199,9 @@
 }
 
 .vmp-billing-btn.is-active {
-  background: #28261f;
+  background: var(--color-surface-raised);
   color: var(--color-gold-soft);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 28%);
+  box-shadow: var(--shadow-sm);
 }
 
 .vmp-body {
@@ -242,13 +242,13 @@
   border-color: var(--gold-border);
   background: linear-gradient(180deg, var(--gold-tint-subtle), var(--surface-ghost));
   transform: translateY(-1px);
-  box-shadow: 0 10px 26px rgb(0 0 0 / 28%);
+  box-shadow: var(--shadow-sm);
 }
 
 .vmp-card.is-selected {
   border-color: var(--gold-border-strong);
   background: linear-gradient(180deg, var(--gold-tint), var(--gold-tint-subtle));
-  box-shadow: 0 0 0 1px rgb(240 184 75 / 24%), 0 12px 30px rgb(0 0 0 / 32%);
+  box-shadow: 0 0 0 1px var(--gold-border-subtle), var(--shadow-sm);
 }
 
 .vmp-card.is-disabled {
@@ -369,7 +369,7 @@
 
 .vmp-est-cost {
   font-size: 11px;
-  color: #a9abb6;
+  color: var(--color-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -377,7 +377,7 @@
   margin: 0;
   font-size: 13px;
   line-height: 1.55;
-  color: #afb1bc;
+  color: var(--color-text-secondary);
 }
 
 .vmp-card-specs {
@@ -396,7 +396,7 @@
   border-radius: 6px;
   border: 1px solid var(--border-subtle);
   background: var(--surface-subtle);
-  color: #9b9da8;
+  color: var(--color-muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }

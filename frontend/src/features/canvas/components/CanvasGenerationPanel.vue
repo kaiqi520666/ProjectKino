@@ -460,7 +460,7 @@ function applyPrompt() {
 
 <style scoped>
 .canvas-expanded-references { flex-shrink: 0; max-height: 22dvh; overflow-y: auto; }
-.canvas-generation-panel { width: 100%; padding: 12px 14px 10px; border: 1px solid var(--border-control); border-radius: 8px; background: var(--color-surface); box-shadow: 0 8px 22px rgb(0 0 0 / 28%); cursor: default; }
+.canvas-generation-panel { width: 100%; padding: 12px 14px 10px; border: 1px solid var(--border-control); border-radius: 8px; background: var(--color-surface); box-shadow: var(--shadow-md); cursor: default; }
 .canvas-generation-panel:focus-within { border-color: var(--color-gold); }
 .canvas-generation-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; padding-top: 8px; border-top: 1px solid var(--border-subtle); }
 .canvas-generation-controls > :is(.canvas-generation-trigger, .canvas-expand, .canvas-submit) { color: var(--color-muted); font-size: var(--font-size-body); cursor: pointer; }

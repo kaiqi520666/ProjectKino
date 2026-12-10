@@ -337,8 +337,8 @@ function selectModel(m: ModelCatalogItemOut) {
 }
 
 .imp-tag.is-flare {
-  background: rgb(56 189 248 / 14%);
-  color: #7dd3fc;
+  background: var(--info-tint);
+  color: var(--color-info);
 }
 
 .imp-tag.is-sunburst {

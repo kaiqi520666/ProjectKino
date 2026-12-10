@@ -15,9 +15,9 @@ export const router = createRouter({
     return { top: 0 }
   },
   routes: [
-    { path: '/', name: 'home', component: () => import('@/views/HomeView.vue') },
-    { path: '/api-docs', name: 'api-docs', component: () => import('@/features/open-api/views/ApiDocsView.vue'), meta: { title: 'API 对接文档' } },
-    { path: '/login', name: 'login', component: () => import('@/views/AuthView.vue') },
+    { path: '/', name: 'home', component: () => import('@/views/HomeView.vue'), meta: { forceDark: true } },
+    { path: '/api-docs', name: 'api-docs', component: () => import('@/features/open-api/views/ApiDocsView.vue'), meta: { title: 'API 对接文档', forceDark: true } },
+    { path: '/login', name: 'login', component: () => import('@/views/AuthView.vue'), meta: { forceDark: true } },
     { path: '/register', redirect: to => ({ path: '/login', query: { ...to.query, mode: 'register' } }) },
     ...workspaceRoutes,
     ...adminRoutes,
@@ -90,7 +90,7 @@ router.beforeEach(async (to, from) => {
   return true
 })
 
-const DEFAULT_DOCUMENT_TITLE = '帧剧 FrameDrama · AI 漫剧创作'
+const DEFAULT_DOCUMENT_TITLE = '有嘉短剧 · AI 漫剧创作'
 
 router.afterEach((to) => {
   if (typeof document === 'undefined') return
@@ -100,5 +100,5 @@ router.afterEach((to) => {
     return
   }
   const isAdmin = to.matched.some((record) => Boolean(record.meta.requiresAdmin))
-  document.title = isAdmin ? `后台 · ${title} | 帧剧 FrameDrama` : `${title} | 帧剧 FrameDrama`
+  document.title = isAdmin ? `后台 · ${title} | 有嘉短剧` : `${title} | 有嘉短剧`
 })

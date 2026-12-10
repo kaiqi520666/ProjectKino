@@ -1,7 +1,7 @@
 .workspace-shell { --radius-control: 8px; --radius-panel: 8px; display: flex; min-height: 100dvh; background: var(--color-surface-deep); }
 .workspace-desktop-sidebar { position: sticky; top: 0; z-index: calc(var(--z-header) + 5); width: 96px; height: 100dvh; flex-shrink: 0; }
 .workspace-sidebar { display: flex; flex-direction: column; align-items: stretch; width: 96px; height: 100%; padding: 24px 12px 20px; border-right: 1px solid var(--border-subtle); background: var(--color-surface); }
-.workspace-brand { display: flex; flex-direction: column; align-items: center; gap: 7px; color: #f2e8d5; font-size: 17px; font-weight: 600; }
+.workspace-brand { display: flex; flex-direction: column; align-items: center; gap: 7px; color: var(--color-text); font-size: 17px; font-weight: 600; }
 .workspace-brand img { display: block; width: 42px; height: 42px; }
 .workspace-nav { display: flex; flex-direction: column; gap: 12px; margin-top: 42px; }
 .workspace-nav-item { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; min-height: 72px; padding: 10px 6px; border: 1px solid transparent; border-radius: 8px; color: var(--color-muted); font-size: 13px; transition: background .15s, color .15s; }
@@ -10,7 +10,7 @@
 .workspace-admin-flyout-wrap { position: relative; }
 .workspace-admin-link.is-open { background: var(--surface-hover); color: var(--color-text); }
 .workspace-admin-link.is-active.is-open { background: var(--gold-tint); color: var(--color-gold-soft); }
-.workspace-admin-badge { position: absolute; top: 8px; right: 8px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 99px; background: rgb(239 146 146 / 22%); border: 1px solid rgb(239 146 146 / 55%); color: var(--color-error); font-size: 10px; font-weight: 600; line-height: 15px; text-align: center; font-variant-numeric: tabular-nums; }
+.workspace-admin-badge { position: absolute; top: 8px; right: 8px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 99px; background: var(--error-tint); border: 1px solid var(--error-border); color: var(--color-error); font-size: 10px; font-weight: 600; line-height: 15px; text-align: center; font-variant-numeric: tabular-nums; }
 .workspace-admin-flyout { position: absolute; left: calc(100% + 10px); top: 0; z-index: var(--z-flyout); min-width: 184px; padding: 6px; border: 1px solid var(--border-control); border-radius: 10px; background: var(--color-surface-raised); box-shadow: var(--shadow-md); opacity: 0; visibility: hidden; pointer-events: none; transform: translateX(-4px); transition: opacity .14s ease, transform .14s ease, visibility .14s ease; display: flex; flex-direction: column; gap: 3px; }
 .workspace-admin-flyout::before { content: ""; position: absolute; top: 0; bottom: 0; left: -14px; width: 14px; }
 .workspace-admin-flyout.is-open { opacity: 1; visibility: visible; pointer-events: auto; transform: translateX(0); }
@@ -18,10 +18,10 @@
 .workspace-admin-flyout-item:hover { background: var(--surface-hover); color: var(--color-text); }
 .workspace-admin-flyout-item.is-active { background: var(--gold-tint); border-color: var(--gold-border-subtle); color: var(--color-gold-soft); }
 .workspace-admin-flyout-badge { margin-left: auto; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-variant-numeric: tabular-nums; background: var(--border-subtle); color: var(--color-muted); }
-.workspace-admin-flyout-badge.is-danger { background: rgb(239 146 146 / 18%); border: 1px solid var(--error-border); color: var(--color-error); font-weight: 600; }
+.workspace-admin-flyout-badge.is-danger { background: var(--error-tint); border: 1px solid var(--error-border); color: var(--color-error); font-weight: 600; }
 .workspace-account-link { margin-top: auto; }
 .workspace-body { flex: 1; min-width: 0; }
-.workspace-header { position: sticky; top: 0; z-index: var(--z-header); display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 64px; padding: 10px 28px; border-bottom: 1px solid var(--border-subtle); background: rgb(14 14 17 / 96%); backdrop-filter: blur(14px); }
+.workspace-header { position: sticky; top: 0; z-index: var(--z-header); display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 64px; padding: 10px 28px; border-bottom: 1px solid var(--border-subtle); background: color-mix(in srgb, var(--color-surface) 92%, transparent); backdrop-filter: blur(14px); }
 .workspace-header-leading, .workspace-header-actions { display: flex; align-items: center; min-width: 0; }
 .workspace-header-leading { gap: 4px; }
 .workspace-header-actions { gap: 8px; flex-shrink: 0; }

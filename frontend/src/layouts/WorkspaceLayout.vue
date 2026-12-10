@@ -108,7 +108,7 @@ async function handleLogout() {
       </main>
     </div>
 
-    <UiDialog v-model:open="mobileOpen" title="帧剧工作台" description="短剧 · 画布 · 素材">
+    <UiDialog v-model:open="mobileOpen" title="有嘉工作台" description="短剧 · 画布 · 素材">
       <div class="workspace-mobile-navigation">
         <WorkspaceSidebar
           :admin-review-count="adminReviewCount"

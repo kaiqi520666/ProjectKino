@@ -189,9 +189,9 @@ export function buildApiDocsMarkdown(
   const defaultVideoModel = videoModels.find((m) => m.isDefault)?.id ?? videoModels[0]?.id ?? 'cc-sd2-fast-720'
 
   const lines: string[] = [
-    '# FrameDrama 开放 API 对接文档',
+    '# 有嘉 YOUJIA 开放 API 对接文档',
     '',
-    '本文档覆盖 FrameDrama 图片模型与视频模型的对外异步 API（OpenAI 兼容协议）。',
+    '本文档覆盖有嘉 YOUJIA 图片模型与视频模型的对外异步 API（OpenAI 兼容协议）。',
     '',
     '## 1. 基础信息与约束',
     '',

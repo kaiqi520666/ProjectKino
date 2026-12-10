@@ -312,17 +312,17 @@ function preview(media: CanvasMedia) {
 .canvas-node-close { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 4px; color: var(--color-muted); opacity: 0; pointer-events: none; cursor: pointer; }
 .canvas-node:is(:hover, :focus-within) .canvas-node-close { opacity: 1; pointer-events: auto; }
 .canvas-node-close:is(:hover, :focus-visible), .canvas-edit-text:is(:hover, :focus-visible) { background: var(--gold-tint); color: var(--color-gold-soft); }
-.canvas-node-card { position: relative; padding: 8px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--color-surface); }
+.canvas-node-card { position: relative; padding: 8px; border: 1px solid var(--border-control); border-radius: 8px; background: var(--color-surface); box-shadow: var(--shadow-sm); }
 .canvas-node.is-selected .canvas-node-card { border-color: var(--color-gold); box-shadow: 0 0 0 1px var(--gold-tint); }
 .canvas-node-copy { display: grid; min-height: 156px; place-items: center; }
 .canvas-node-copy.has-text { display: flex; flex-direction: column; gap: 6px; }
 .canvas-node-markdown { max-height: 240px; padding: 4px; overflow: auto; cursor: text; user-select: text; }
 .canvas-edit-text { display: inline-flex; align-items: center; gap: 6px; padding: 5px 7px; border-radius: 5px; color: var(--color-muted); cursor: pointer; font-size: var(--font-size-caption); }
 .has-text .canvas-edit-text { align-self: flex-end; margin-top: auto; }
-.canvas-node-image { display: block; width: 100%; height: 240px; border-radius: 5px; background: var(--color-canvas); object-fit: contain; transition: height .18s ease; }
+.canvas-node-image { display: block; width: 100%; height: 240px; border-radius: 5px; background: var(--media-stage-bg); object-fit: contain; transition: height .18s ease; }
 .canvas-node-video { height: 240px; transition: height .18s ease; }
 .canvas-node-empty { display: grid; place-items: center; width: 100%; height: 126px; color: var(--color-muted); border-radius: 5px; }
-.canvas-node-empty.is-generation { align-content: center; gap: 8px; background: var(--color-canvas); transition: height .18s ease; }
+.canvas-node-empty.is-generation { align-content: center; gap: 8px; background: var(--color-surface-deep); transition: height .18s ease; }
 .canvas-empty-ratio { padding: 2px 8px; border: 1px solid var(--border-subtle); border-radius: 999px; font-size: var(--font-size-caption); font-variant-numeric: tabular-nums; color: var(--color-muted); }
 .canvas-upload { align-content: center; gap: 10px; }
 .canvas-upload-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
@@ -339,12 +339,12 @@ function preview(media: CanvasMedia) {
 .canvas-node-panels { top: calc(100% + 12px); width: min(660px, calc(100vw - 28px)); }
 .canvas-text-draft-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-top: auto; }
 .canvas-text-status { display: inline-flex; align-items: center; gap: 5px; color: var(--color-gold-soft); font-size: var(--font-size-caption); }
-.canvas-node-progress { position: absolute; inset: 8px; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 12px; border-radius: 5px; background: rgb(11 11 14 / 76%); backdrop-filter: blur(2px); color: var(--color-gold-soft); font-size: var(--font-size-caption); text-align: center; }
-.canvas-node-error { display: flex; align-items: center; gap: 6px; margin-top: 8px; padding: 6px 8px; border: 1px solid rgb(239 68 68 / 32%); border-radius: 5px; background: rgb(239 68 68 / 10%); color: #fca5a5; font-size: var(--font-size-caption); }
+.canvas-node-progress { position: absolute; inset: 8px; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 12px; border-radius: 5px; background: color-mix(in srgb, var(--color-surface) 88%, transparent); backdrop-filter: blur(3px); color: var(--color-gold-soft); font-size: var(--font-size-caption); text-align: center; }
+.canvas-node-error { display: flex; align-items: center; gap: 6px; margin-top: 8px; padding: 6px 8px; border: 1px solid var(--error-border); border-radius: 5px; background: var(--error-tint); color: var(--color-error); font-size: var(--font-size-caption); }
 .canvas-node-error > svg { flex: none; }
 .canvas-node-error > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .canvas-node-error > button { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; color: inherit; cursor: pointer; }
-.canvas-node-error > button:hover { background: rgb(239 68 68 / 20%); }
+.canvas-node-error > button:hover { background: var(--error-tint); }
 .canvas-result-preview { overflow: auto; }
 @media (hover: none) {
   .canvas-node.is-selected .canvas-node-close { opacity: 1; pointer-events: auto; }

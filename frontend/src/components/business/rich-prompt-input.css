@@ -111,12 +111,12 @@
 
 .rich-prompt-input .chat-scroll::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background: rgb(255 255 255 / 16%);
+  background: var(--border-control);
   box-shadow: none;
 }
 
 .rich-prompt-input .chat-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgb(255 255 255 / 28%);
+  background: var(--border-strong);
 }
 
 .rich-prompt-input .chat-placeholder-wrap {
@@ -157,27 +157,27 @@
 }
 
 .rich-prompt-ref.is-video {
-  border-color: rgb(124 196 255 / 32%);
-  background: rgb(56 139 253 / 14%);
-  color: #93d5ff;
+  border-color: var(--info-border);
+  background: var(--info-tint);
+  color: var(--color-info);
 }
 
 .rich-prompt-ref.is-audio {
-  border-color: rgb(110 231 183 / 32%);
-  background: rgb(16 185 129 / 14%);
-  color: #7ee8be;
+  border-color: var(--success-border);
+  background: var(--success-tint);
+  color: var(--color-success);
 }
 
 .rich-prompt-ref.is-text {
   border-color: var(--border-strong);
   background: var(--surface-hover);
-  color: #dcdce4;
+  color: var(--color-text-secondary);
 }
 
 .rich-prompt-ref.is-broken {
-  border-color: rgb(239 68 68 / 40%);
-  background: rgb(239 68 68 / 12%);
-  color: #fca5a5;
+  border-color: var(--error-border);
+  background: var(--error-tint);
+  color: var(--color-error);
 }
 
 .rich-mention-layer {
@@ -193,10 +193,10 @@
 
 .rich-mention-layer .chat-mention-dialog-wrap {
   pointer-events: auto;
-  background: var(--color-elevated);
+  background: var(--popover-bg);
   color: var(--color-text);
   border-color: var(--border-control);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 45%);
+  box-shadow: var(--shadow-md);
 }
 
 .rich-mention-layer .chat-mention-dialog-item-avatar {

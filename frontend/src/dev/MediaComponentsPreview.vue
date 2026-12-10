@@ -37,7 +37,7 @@ const steps = computed<ProcessStep[]>(() => [
 ].map(step => ({
   ...step,
   imageSrc: showStepImages.value ? brandImage : undefined,
-  imageAlt: '帧剧品牌素材',
+  imageAlt: '有嘉品牌素材',
 })))
 
 function previewImage(src: string, title: string, transparent = false) {
@@ -69,8 +69,8 @@ defineExpose({ reset })
           <UiSelect v-model="sourceMode" label="图片来源" :options="[{value:'normal',label:'品牌标识'},{value:'transparent',label:'透明标识'},{value:'empty',label:'空图片'},{value:'error',label:'加载失败'}]" />
         </div>
         <figure class="preview-figure">
-          <UiImage :src="source" alt="帧剧品牌标识" :aspect-ratio="ratio" :fit="fit" :checkerboard="sourceMode === 'transparent'" loading="eager" @retry="retries++" />
-          <figcaption><span>帧剧品牌标识</span><span>{{ ratio }}</span></figcaption>
+          <UiImage :src="source" alt="有嘉品牌标识" :aspect-ratio="ratio" :fit="fit" :checkerboard="sourceMode === 'transparent'" loading="eager" @retry="retries++" />
+          <figcaption><span>有嘉品牌标识</span><span>{{ ratio }}</span></figcaption>
         </figure>
         <p v-if="retries" class="preview-retry-count">已重试 {{ retries }} 次</p>
       </div>
@@ -86,7 +86,7 @@ defineExpose({ reset })
     </div>
     <div class="preview-ratio-list" aria-label="五种图片比例">
       <figure v-for="preset in ratios" :key="preset" class="preview-figure">
-        <UiImage :src="brandCutout" alt="透明帧剧标识" :aspect-ratio="preset" fit="contain" checkerboard />
+        <UiImage :src="brandCutout" alt="透明有嘉标识" :aspect-ratio="preset" fit="contain" checkerboard />
         <figcaption>{{ preset }}</figcaption>
       </figure>
     </div>
@@ -95,13 +95,13 @@ defineExpose({ reset })
   <section id="showcase" class="preview-section">
     <div class="preview-section-heading"><h2>内容展示</h2><code>ImageCard · FeatureItem</code></div>
     <div class="preview-image-cards">
-      <ImageCard :src="brandImage" alt="黑底金色帧剧标识" title="品牌视觉" description="黑金色的帧剧品牌标识。" category="品牌素材" fit="contain" action-label="查看图片" @action="previewImage(brandImage, '品牌视觉')" />
-      <ImageCard :src="brandCutout" alt="透明背景帧剧标识" title="透明标识" description="保留透明区域，适配不同背景。" category="透明素材" fit="contain" checkerboard action-label="查看图片" @action="previewImage(brandCutout, '透明标识', true)" />
-      <ImageCard :src="brandImage" alt="方形帧剧标识" title="方形素材" description="卡片也可只展示图片与说明。" aspect-ratio="1:1" fit="contain" />
+      <ImageCard :src="brandImage" alt="黑底金色有嘉标识" title="品牌视觉" description="黑金色的有嘉品牌标识。" category="品牌素材" fit="contain" action-label="查看图片" @action="previewImage(brandImage, '品牌视觉')" />
+      <ImageCard :src="brandCutout" alt="透明背景有嘉标识" title="透明标识" description="保留透明区域，适配不同背景。" category="透明素材" fit="contain" checkerboard action-label="查看图片" @action="previewImage(brandCutout, '透明标识', true)" />
+      <ImageCard :src="brandImage" alt="方形有嘉标识" title="方形素材" description="卡片也可只展示图片与说明。" aspect-ratio="1:1" fit="contain" />
     </div>
     <div class="preview-feature-items">
       <FeatureItem title="故事创作" description="集中整理故事梗概、人物与场景。"><template #icon><Clapperboard :size="24" :stroke-width="1.5" /></template></FeatureItem>
-      <FeatureItem title="品牌素材" description="图像与文案组合展示，保持统一视觉。" :image-src="brandCutout" image-alt="帧剧品牌标识" />
+      <FeatureItem title="品牌素材" description="图像与文案组合展示，保持统一视觉。" :image-src="brandCutout" image-alt="有嘉品牌标识" />
       <FeatureItem title="资产管理" description="整理并复用角色、场景与封面素材。" layout="vertical"><template #icon><FolderHeart :size="24" :stroke-width="1.5" /></template></FeatureItem>
     </div>
   </section>
@@ -115,7 +115,7 @@ defineExpose({ reset })
     <ProcessSteps :steps="steps" :orientation="orientation" />
   </section>
 
-  <UiDialog v-model:open="dialogOpen" :title="selectedImage.title" description="帧剧品牌素材">
+  <UiDialog v-model:open="dialogOpen" :title="selectedImage.title" description="有嘉品牌素材">
     <UiImage :src="selectedImage.src" :alt="selectedImage.title" aspect-ratio="1:1" fit="contain" :checkerboard="selectedImage.transparent" loading="eager" />
   </UiDialog>
 </template>

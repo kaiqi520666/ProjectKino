@@ -134,6 +134,6 @@ withDefaults(
 .ui-badge--purple {
   border-color: var(--purple-border);
   background: var(--purple-tint);
-  color: #c4b5fd;
+  color: var(--color-accent-purple);
 }
 </style>

@@ -294,7 +294,7 @@ function resetRatio() {
 .ip-label {
   font-size: 12px;
   font-weight: 500;
-  color: #d4d6de;
+  color: var(--color-text-secondary);
 }
 
 .ip-hint {

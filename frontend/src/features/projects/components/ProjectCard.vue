@@ -160,14 +160,14 @@ const compactTime = computed(() => {
   background: linear-gradient(180deg, var(--surface-ghost) 0%, var(--color-surface) 100%);
   color: inherit;
   text-decoration: none;
-  box-shadow: 0 4px 16px rgb(0 0 0 / 24%);
+  box-shadow: var(--shadow-sm);
   transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease, box-shadow 0.22s ease;
 }
 
 .kino-card:hover {
   transform: translateY(-3px);
   border-color: var(--gold-border);
-  box-shadow: 0 12px 28px rgb(0 0 0 / 42%), 0 0 0 1px rgb(240 184 75 / 12%);
+  box-shadow: var(--shadow-md), 0 0 0 1px var(--gold-border-subtle);
 }
 
 .kino-card-cover {
@@ -225,9 +225,9 @@ const compactTime = computed(() => {
 }
 
 .kino-glass-chip.is-gold {
-  border-color: var(--gold-border);
+  border-color: rgb(240 184 75 / 45%);
   background: rgb(24 20 12 / 78%);
-  color: var(--color-gold-soft);
+  color: #ffd98a;
   font-weight: 500;
 }
 
@@ -248,10 +248,10 @@ const compactTime = computed(() => {
   gap: 5px;
   padding: 2px 8px;
   border-radius: 6px;
-  border: 1px solid var(--border-control);
+  border: 1px solid rgb(255 255 255 / 16%);
   background: rgb(9 10 14 / 76%);
   backdrop-filter: blur(8px);
-  color: var(--color-muted);
+  color: #d4d6de;
   font-size: 11px;
   font-weight: 500;
   white-space: nowrap;

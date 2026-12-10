@@ -78,9 +78,9 @@ onUnmounted(clearCloseTimer)
 
 <template>
   <aside class="workspace-sidebar" aria-label="工作台侧栏">
-    <RouterLink to="/workspace" class="workspace-brand" aria-label="帧剧，返回创作首页" @click="$emit('navigate')">
+    <RouterLink to="/workspace" class="workspace-brand" aria-label="有嘉，返回创作首页" @click="$emit('navigate')">
       <img src="/brand/framedrama-logo.svg" width="42" height="42" alt="" />
-      <span>帧剧</span>
+      <span>有嘉</span>
     </RouterLink>
     <nav class="workspace-nav" aria-label="工作台导航">
       <RouterLink

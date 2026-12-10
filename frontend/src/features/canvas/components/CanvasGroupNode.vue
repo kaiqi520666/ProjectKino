@@ -134,6 +134,11 @@ watch(
   transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
+:global(:root[data-theme="light"]) .canvas-group-node {
+  background: color-mix(in srgb, var(--group-dot) 8%, #ffffff);
+  border-color: color-mix(in srgb, var(--group-dot) 45%, transparent);
+}
+
 .canvas-group-node:hover {
   border-color: color-mix(in srgb, var(--group-dot) 48%, transparent);
 }
@@ -160,7 +165,7 @@ watch(
   padding: 3px 9px 3px 7px;
   border: 1px solid var(--border-subtle);
   border-radius: 7px;
-  background: rgb(16 17 22 / 82%);
+  background: color-mix(in srgb, var(--color-surface) 88%, transparent);
   backdrop-filter: blur(6px);
   cursor: grab;
   transition: border-color 0.15s ease, background-color 0.15s ease;
@@ -229,7 +234,7 @@ watch(
   border-radius: 999px;
   border: 1.5px solid var(--group-dot);
   background: var(--color-surface-raised);
-  box-shadow: 0 0 0 2px rgb(12 13 16 / 85%);
+  box-shadow: 0 0 0 2px var(--color-canvas);
   transition: transform 0.12s ease, background-color 0.12s ease;
 }
 

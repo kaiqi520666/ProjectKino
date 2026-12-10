@@ -209,13 +209,13 @@
 .admin-review-banner strong {
   display: block;
   font-size: 14px;
-  color: #f7baba;
+  color: var(--color-error);
 }
 
 .admin-review-banner p {
   margin: 2px 0 0;
   font-size: 12px;
-  color: #d6b6b6;
+  color: var(--color-text-secondary);
 }
 
 .admin-toolbar {

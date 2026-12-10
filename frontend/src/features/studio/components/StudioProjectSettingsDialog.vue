@@ -462,7 +462,7 @@ async function submit() {
 
 .proj-settings-switch-control :deep(label) {
   flex: 1;
-  color: #c9cad3;
+  color: var(--color-text-secondary);
   font-size: 13px;
   font-weight: 500;
 }

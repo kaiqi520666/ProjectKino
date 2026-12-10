@@ -90,9 +90,9 @@ function reset() {
 <template>
   <div class="preview-shell">
     <aside class="preview-sidebar">
-      <a class="preview-brand" href="/__dev/components" aria-label="FrameDrama 组件预览">
+      <a class="preview-brand" href="/__dev/components" aria-label="YOUJIA 组件预览">
         <img class="preview-brand-icon" src="/brand/framedrama-logo.svg" alt="" width="40" height="40" />
-        <span>帧剧<span class="preview-brand-sub">FRAMEDRAMA</span></span>
+        <span>有嘉<span class="preview-brand-sub">YOUJIA</span></span>
       </a>
       <div class="preview-library-label">组件库 <span>v0.1</span></div>
       <nav aria-label="组件分类" class="preview-nav">
@@ -112,7 +112,7 @@ function reset() {
 
       <main class="preview-main">
         <div class="preview-page-heading">
-          <div><div class="preview-eyebrow">FRAMEDRAMA / COMPONENTS</div><h1>基础与业务组件</h1></div>
+          <div><div class="preview-eyebrow">YOUJIA / COMPONENTS</div><h1>基础与业务组件</h1></div>
           <span class="preview-version"><span />开发预览</span>
         </div>
         <div class="preview-palette" aria-label="主题颜色">
@@ -225,7 +225,7 @@ function reset() {
         </section>
         <MediaComponentsPreview ref="mediaPreview" />
         <WorkspaceComponentsPreview ref="workspacePreview" />
-        <footer class="preview-footer"><span>FRAMEDRAMA</span><span>组件预览 / 不连接业务服务</span><Sparkles :size="14" /></footer>
+        <footer class="preview-footer"><span>YOUJIA</span><span>组件预览 / 不连接业务服务</span><Sparkles :size="14" /></footer>
       </main>
     </div>
   </div>

@@ -41,7 +41,7 @@ watch(
   () => canvas.value?.name,
   (name) => {
     if (typeof document === 'undefined') return
-    document.title = name ? `${name} · 画布编辑 | 帧剧 FrameDrama` : '画布编辑 | 帧剧 FrameDrama'
+    document.title = name ? `${name} · 画布编辑 | 有嘉短剧` : '画布编辑 | 有嘉短剧'
   },
   { immediate: true },
 )

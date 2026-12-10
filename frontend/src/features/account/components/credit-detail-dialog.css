@@ -48,9 +48,9 @@
 }
 
 .credit-detail-badge.is-charged {
-  border-color: rgb(248 113 113 / 32%);
-  background: rgb(248 113 113 / 10%);
-  color: #fca5a5;
+  border-color: var(--error-border);
+  background: var(--error-tint);
+  color: var(--color-error);
 }
 
 .credit-detail-badge.is-frozen {
@@ -60,14 +60,14 @@
 }
 
 .credit-detail-badge.is-refunded {
-  border-color: rgb(148 163 184 / 35%);
-  background: rgb(148 163 184 / 10%);
-  color: #cbd5e1;
+  border-color: var(--border-strong);
+  background: var(--surface-soft);
+  color: var(--color-text-secondary);
 }
 
 .credit-detail-badge.is-credited {
-  border-color: rgb(74 222 128 / 35%);
-  background: rgb(74 222 128 / 10%);
+  border-color: var(--success-border);
+  background: var(--success-tint);
   color: var(--color-success);
 }
 
@@ -87,7 +87,7 @@
 }
 
 .credit-detail-amount.is-charged {
-  color: #fca5a5;
+  color: var(--color-error);
 }
 
 .credit-detail-amount.is-frozen {

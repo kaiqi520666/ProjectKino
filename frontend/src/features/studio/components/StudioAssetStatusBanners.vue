@@ -215,14 +215,14 @@ defineEmits<{
   gap: 10px 14px;
   margin-bottom: 12px;
   padding: 10px 14px;
-  border: 1px solid rgb(239 68 68 / 34%);
+  border: 1px solid var(--error-border);
   border-radius: 8px;
-  background: rgb(239 68 68 / 9%);
+  background: var(--error-tint);
 }
 .assets-extract-error-body { display: flex; align-items: flex-start; gap: 10px; min-width: 0; flex: 1 1 260px; }
-.assets-extract-error-icon { flex-shrink: 0; margin-top: 2px; color: #f87171; }
+.assets-extract-error-icon { flex-shrink: 0; margin-top: 2px; color: var(--color-error); }
 .assets-extract-error-text { display: grid; gap: 2px; min-width: 0; }
-.assets-extract-error-text strong { color: #fecaca; font-size: 13px; font-weight: 600; }
+.assets-extract-error-text strong { color: var(--color-error); font-size: 13px; font-weight: 600; }
 .assets-extract-error-text span { color: var(--color-text); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .assets-extract-error-actions { display: flex; flex-shrink: 0; align-items: center; gap: 8px; }
 .studio-select-bar {

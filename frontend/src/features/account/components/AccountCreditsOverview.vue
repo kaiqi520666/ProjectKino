@@ -368,7 +368,7 @@ defineEmits<{
 }
 
 .credits-kpi strong.is-spend {
-  color: #fca5a5;
+  color: var(--color-error);
 }
 
 .credits-kpi strong.is-income {

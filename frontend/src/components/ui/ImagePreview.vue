@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { ChevronLeft, ChevronRight, ImageOff, Maximize, Minus, Plus, Scan } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, ImageOff, Maximize, Minus, Plus } from 'lucide-vue-next'
 import { apiErrorMessage } from '@/lib/api-error'
 import { downloadMediaUrl } from '@/lib/media-download'
 import { getMediaLibraryCollector, isCollectableMediaUrl } from '@/lib/media-library-collector'
@@ -243,7 +243,7 @@ async function toggleLibrary() {
         <UiIconButton label="放大图片" :disabled="!ready || scale >= 4" @click="setScale(scale * 1.25)"><Plus :size="18" aria-hidden="true" /></UiIconButton>
         <span class="image-preview-divider" aria-hidden="true" />
         <UiIconButton label="适应窗口" :disabled="!ready" :active="ready && manualScale === undefined" @click="setScale()"><Maximize :size="18" aria-hidden="true" /></UiIconButton>
-        <UiIconButton label="原始尺寸" :disabled="!ready" :active="ready && manualScale === 1" @click="setScale(1)"><Scan :size="18" aria-hidden="true" /></UiIconButton>
+        <UiIconButton label="原始尺寸（1:1）" :disabled="!ready" :active="ready && manualScale === 1" @click="setScale(1)"><span class="image-preview-actual" aria-hidden="true">1:1</span></UiIconButton>
       </div>
     </template>
   </MediaPreviewDialog>
@@ -268,6 +268,7 @@ async function toggleLibrary() {
   font-size: var(--font-size-caption); text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums;
 }
 .image-preview-divider { width: 1px; height: 18px; background: var(--border-control); }
+.image-preview-actual { font-size: 11px; font-weight: 600; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .image-preview-nav {
   position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 44px;
   background: rgb(14 15 18 / 85%); border-color: var(--border-control); color: var(--color-text);

@@ -227,7 +227,7 @@ async function addBeat(sceneIndex: number, kind: 'action' | 'line') {
   overscroll-behavior: contain;
   padding-right: 6px;
   scrollbar-width: thin;
-  scrollbar-color: rgb(255 255 255 / 16%) transparent;
+  scrollbar-color: var(--border-control) transparent;
 }
 
 .scene-block {
@@ -453,7 +453,7 @@ async function addBeat(sceneIndex: number, kind: 'action' | 'line') {
 }
 
 .beat-icon-btn--danger:hover:not(:disabled) {
-  background: rgb(239 68 68 / 12%);
+  background: var(--error-tint);
   color: var(--color-error);
 }
 

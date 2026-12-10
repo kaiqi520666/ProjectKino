@@ -2,6 +2,7 @@
 import { Bell, ChevronRight, House, Menu, Tags } from 'lucide-vue-next'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiIconButton from '@/components/ui/UiIconButton.vue'
+import ThemeSwitcher from '@/components/common/ThemeSwitcher.vue'
 import CreditBalance from './CreditBalance.vue'
 import CustomerServicePopover from './CustomerServicePopover.vue'
 import UserMenu from './UserMenu.vue'
@@ -47,6 +48,7 @@ defineEmits<{
         <span class="workspace-header-action-label">模型价格</span>
       </UiButton>
       <CustomerServicePopover />
+      <ThemeSwitcher />
       <UiIconButton
         class="workspace-announcements"
         :label="unreadAnnouncements > 0 ? `系统公告（${unreadAnnouncements} 条未读）` : '系统公告'"

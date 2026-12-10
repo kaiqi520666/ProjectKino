@@ -8,11 +8,19 @@ import { extractErrorMessage } from './lib/format'
 import { setUnauthorizedHandler } from './lib/http'
 import { isJobWatchAbortedError } from './lib/jobs'
 import { registerMediaLibraryCollector } from './lib/media-library-collector'
+import { useThemeStore } from './stores/theme'
 import { useUiStore } from './stores/ui'
 import './styles/index.css'
 
 const pinia = createPinia()
 const app = createApp(App).use(pinia).use(router)
+
+const themeStore = useThemeStore(pinia)
+themeStore.init()
+router.afterEach((to) => {
+  const forceDark = to.matched.some((record) => Boolean(record.meta.forceDark))
+  themeStore.setRouteForceDark(forceDark)
+})
 
 registerMediaLibraryCollector({
   ensureLoaded: () => useUserAssetsStore(pinia).ensureLoaded(),

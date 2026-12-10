@@ -95,7 +95,7 @@ watch(method, () => {
   passwordVisible.value = false
   feedback.value = ''
   resetTurnstile()
-  document.title = method.value === 'register' ? '注册 | 帧剧 FrameDrama' : '登录 | 帧剧 FrameDrama'
+  document.title = method.value === 'register' ? '注册 | 有嘉短剧' : '登录 | 有嘉短剧'
 }, { immediate: true })
 onMounted(() => {
   if (auth.isAuthenticated) {
@@ -147,7 +147,7 @@ async function submit() {
   try {
     if (method.value === 'register') {
       await auth.register(cleanEmail, password.value, nickname.value.trim(), captchaToken)
-      ui.notify('注册成功，欢迎来到帧剧', 'success')
+      ui.notify('注册成功，欢迎来到有嘉', 'success')
     } else {
       await auth.login(cleanEmail, password.value, captchaToken)
       ui.notify('登录成功', 'success')
@@ -170,9 +170,9 @@ async function submit() {
       <img :src="backgrounds.desktop" alt="" width="1920" height="1080" fetchpriority="high" />
     </picture>
     <header class="auth-header">
-      <RouterLink to="/" class="auth-brand" aria-label="帧剧，返回首页">
+      <RouterLink to="/" class="auth-brand" aria-label="有嘉短剧，返回首页">
         <img src="/brand/framedrama-logo.svg" width="44" height="44" alt="" />
-        <span>帧剧<small>FRAMEDRAMA STUDIO</small></span>
+        <span>有嘉<span class="auth-brand-sub">短剧</span><small>YOUJIA STUDIO</small></span>
       </RouterLink>
       <div class="auth-header-actions">
         <RouterLink to="/" class="auth-home-link" aria-label="返回首页"><span>返回首页</span><ChevronRight :size="15" aria-hidden="true" /></RouterLink>
@@ -268,8 +268,8 @@ async function submit() {
       </section>
     </main>
 
-    <UiDialog v-model:open="policyOpen" :title="policy === 'user' ? '用户服务协议' : '隐私政策'" description="帧剧账户服务">
-      <p class="auth-policy-pending">使用帧剧服务即表示你同意合理合法使用 AI 创作能力，并妥善保管个人账户凭证。</p>
+    <UiDialog v-model:open="policyOpen" :title="policy === 'user' ? '用户服务协议' : '隐私政策'" description="有嘉账户服务">
+      <p class="auth-policy-pending">使用有嘉服务即表示你同意合理合法使用 AI 创作能力，并妥善保管个人账户凭证。</p>
     </UiDialog>
   </div>
 </template>

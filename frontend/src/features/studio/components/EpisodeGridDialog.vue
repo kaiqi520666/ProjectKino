@@ -223,7 +223,7 @@ const gridPreviewItems = computed(() =>
 .episode-cta-cost { display: inline-flex; align-items: baseline; gap: 4px; padding: 0 12px; background: var(--color-surface-raised); color: var(--color-gold-soft); user-select: none; }
 .episode-cta-cost-icon { align-self: center; color: var(--color-gold); flex-shrink: 0; }
 .episode-cta-cost-num { align-self: center; font-size: 16px; font-weight: 700; color: var(--color-gold-bright); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1; }
-.episode-cta-cost-unit { align-self: center; font-size: 11px; font-weight: 500; color: rgb(248 204 102 / 82%); line-height: 1; }
+.episode-cta-cost-unit { align-self: center; font-size: 11px; font-weight: 500; color: var(--color-gold-soft); line-height: 1; }
 .episode-generate-btn.ui-button { min-height: 0; height: 100%; padding: 0 14px; border: 0; border-radius: 0; }
 .episode-cta-split.is-solo .episode-generate-btn.ui-button { border-radius: var(--radius-control-sm); }
 </style>

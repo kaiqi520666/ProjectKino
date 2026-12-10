@@ -513,7 +513,7 @@ watch(open, (isOpen) => {
 </template>
 
 <style scoped>
-.script-creation-panel { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 20px; min-width: 0; min-height: 184px; padding: 24px 28px; border: 1px solid var(--gold-border-subtle); border-radius: 8px; background: linear-gradient(135deg, #161519 0%, #131317 100%); transition: border-color .2s ease; }
+.script-creation-panel { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 20px; min-width: 0; min-height: 184px; padding: 24px 28px; border: 1px solid var(--gold-border-subtle); border-radius: 8px; background: linear-gradient(135deg, var(--color-surface-raised) 0%, var(--color-surface) 100%); transition: border-color .2s ease; }
 .script-creation-panel:hover { border-color: var(--gold-border); }
 .script-entry-bg { position: absolute; top: 0; right: 0; z-index: -1; height: 100%; width: auto; max-width: none; pointer-events: none; user-select: none; opacity: .94; -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgb(0 0 0 / 78%) 34%, var(--color-black) 54%); mask-image: linear-gradient(90deg, transparent 0%, rgb(0 0 0 / 78%) 34%, var(--color-black) 54%); transition: transform .35s ease, opacity .25s ease; }
 .script-creation-panel:hover .script-entry-bg { transform: scale(1.03) translateX(-2px); opacity: 1; }
@@ -558,7 +558,7 @@ watch(open, (isOpen) => {
 .drama-switch-icon { display: grid; place-items: center; width: 24px; height: 24px; flex-shrink: 0; border-radius: 6px; background: var(--surface-hover); color: var(--color-muted); transition: background-color .15s, color .15s; }
 .drama-switch-row.is-active .drama-switch-icon { background: var(--gold-tint); color: var(--color-gold-soft); }
 .drama-switch-control { flex: 1; min-width: 0; min-height: 0; }
-.drama-switch-control :deep(label) { flex: 1; color: #c9cad3; font-size: 13px; font-weight: 500; }
+.drama-switch-control :deep(label) { flex: 1; color: var(--color-text-secondary); font-size: 13px; font-weight: 500; }
 .drama-switch-row.is-active .drama-switch-control :deep(label) { color: var(--color-text); }
 .drama-form input.is-invalid { border-color: var(--color-error); }
 .drama-ep-duration-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; gap: 8px; }

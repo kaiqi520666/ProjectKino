@@ -4,6 +4,7 @@ import { onBeforeRouteLeave } from 'vue-router'
 import { ArrowLeft, Check, CloudAlert, Loader2 } from 'lucide-vue-next'
 import { Background, ConnectionLineType, MiniMap, SelectionMode, setupVueFlow, SimpleBezierEdge, VueFlow, type Connection, type Edge, type NodeProps, type Viewport } from '@xyflow/vue'
 import '@xyflow/vue/dist/style.css'
+import ThemeSwitcher from '@/components/common/ThemeSwitcher.vue'
 import ImagePreview from '@/components/ui/ImagePreview.vue'
 import VideoPreview from '@/components/ui/VideoPreview.vue'
 import AssetLibraryDialog from '@/features/assets/AssetLibraryDialog.vue'
@@ -12,6 +13,7 @@ import { apiErrorMessage } from '@/lib/api-error'
 import { createClientId } from '@/lib/http'
 import { useAuthStore } from '@/stores/auth'
 import { useModelCatalogStore } from '@/stores/modelCatalog'
+import { useThemeStore } from '@/stores/theme'
 import { useUiStore } from '@/stores/ui'
 import { GROUP_MIN_HEIGHT, GROUP_MIN_WIDTH } from '../canvas-group'
 import {
@@ -41,6 +43,7 @@ const props = defineProps<{ canvas: CanvasDocument }>()
 const store = useCanvasStore()
 const auth = useAuthStore()
 const ui = useUiStore()
+const theme = useThemeStore()
 const modelCatalog = useModelCatalogStore()
 const flow = setupVueFlow<CanvasNode>()
 const stage = ref<HTMLElement>()
@@ -397,6 +400,8 @@ onBeforeUnmount(() => {
         <Check v-else :size="12" aria-hidden="true" />
         <span>{{ currentSaveStatus === 'saving' ? '保存中' : '已保存' }}</span>
       </span>
+      <span class="canvas-editor-bar-divider" aria-hidden="true" />
+      <ThemeSwitcher />
     </header>
 
     <div
@@ -434,7 +439,7 @@ onBeforeUnmount(() => {
         :zoom-on-double-click="false"
         :edges-reconnectable="false"
         :delete-key-code="DELETE_KEY_CODES"
-        color-mode="dark"
+        :color-mode="theme.resolvedTheme"
         :class="{ 'canvas-hide-edges': !wires, 'has-edge-focus': hasFocusedEdgeNode, 'is-pan-mode': panActive }"
         @update:nodes="setNodes"
         @update:edges="setEdges"
@@ -453,8 +458,8 @@ onBeforeUnmount(() => {
         @connect-start="connecting = true"
         @connect-end="contextMenuCtrl.connectionEnded($event.event, $event.connectionState)"
       >
-        <Background v-if="grid" variant="dots" :gap="24" :size="1" pattern-color="#37373d" />
-        <MiniMap v-if="minimap" pannable zoomable :style="{ bottom: 'var(--canvas-minimap-bottom, 54px)', width: '152px', height: '100px' }" node-color="#b48b47" mask-color="#0e0f12bb" />
+        <Background v-if="grid" variant="dots" :gap="24" :size="1" :pattern-color="theme.isLight ? '#cbd2dc' : '#37373d'" />
+        <MiniMap v-if="minimap" pannable zoomable :style="{ bottom: 'var(--canvas-minimap-bottom, 54px)', width: '152px', height: '100px' }" :node-color="theme.isLight ? '#c98816' : '#b48b47'" :mask-color="theme.isLight ? '#e2e8f0aa' : '#0e0f12bb'" />
         <template #node-group="{ id, data, selected }">
           <CanvasGroupNode
             :id="id"

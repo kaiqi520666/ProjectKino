@@ -3,8 +3,9 @@
 .site-header-inner { display: flex; align-items: center; justify-content: space-between; gap: 24px; height: 100%; }
 .site-brand { display: inline-flex; align-items: center; gap: 9px; flex-shrink: 0; }
 .site-brand img { display: block; }
-.site-brand > span { font-size: 22px; font-weight: 600; line-height: 1.25; }
-.site-brand small { display: block; margin-top: 3px; color: #a8a8ad; font-size: 12px; font-weight: 400; }
+.site-brand > span { font-size: 20px; font-weight: 600; line-height: 1.25; }
+.site-brand-sub { margin-left: 4px; color: #e5ddd1; font-size: 12px; font-weight: 500; letter-spacing: 0.04em; }
+.site-brand small { display: block; margin-top: 2px; color: #a8a8ad; font-size: 11px; font-weight: 400; letter-spacing: 0.14em; }
 .site-desktop-nav { display: flex; align-items: center; gap: 36px; }
 .site-desktop-nav a { display: inline-flex; align-items: center; gap: 6px; color: var(--color-text-secondary); font-size: 14px; transition: color .15s; }
 .site-desktop-nav a:hover, .site-footer a:hover { color: var(--color-gold-soft); }
@@ -35,8 +36,9 @@
   .site-header-actions > .ui-button--primary { padding-inline: 12px; }
   .site-brand { gap: 6px; }
   .site-brand img { width: 32px; height: 32px; }
-  .site-brand > span { font-size: 20px; }
-  .site-brand small { font-size: 12px; }
+  .site-brand > span { font-size: 18px; }
+  .site-brand-sub { font-size: 11px; }
+  .site-brand small { font-size: 10px; }
   .site-footer { padding-top: 34px; }
   .site-footer-main { flex-wrap: wrap; gap: 24px; }
   .site-footer-main > div { width: 100%; }

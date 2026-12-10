@@ -484,9 +484,9 @@ function openDetail(job: AdminJobItem) {
 }
 
 .admin-job-type-icon--storyboard {
-  border-color: rgb(110 200 190 / 28%);
-  background: rgb(110 200 190 / 11%);
-  color: #6ec8be;
+  border-color: var(--success-border);
+  background: var(--success-tint);
+  color: var(--color-success);
 }
 
 .admin-job-type-icon--video {

@@ -304,7 +304,7 @@ const emit = defineEmits<{
   align-self: center;
   font-size: 11px;
   font-weight: 500;
-  color: rgb(248 204 102 / 82%);
+  color: var(--color-gold-soft);
   line-height: 1;
 }
 

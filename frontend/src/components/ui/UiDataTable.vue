@@ -389,7 +389,7 @@ function moveStep(index: number, delta: -1 | 1) {
   justify-content: center;
   width: 20px;
   height: 24px;
-  color: #6b6d78;
+  color: var(--color-text-dim);
   cursor: grab;
 }
 

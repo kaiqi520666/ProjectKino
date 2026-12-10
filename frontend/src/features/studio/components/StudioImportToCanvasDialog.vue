@@ -290,7 +290,7 @@ async function submitImport() {
 .studio-import-alert.is-info {
   border-color: var(--success-border);
   background: var(--success-tint);
-  color: #bde6cf;
+  color: var(--color-success);
 }
 
 .studio-import-alert.is-warn {

@@ -368,13 +368,13 @@ async function deleteCanvas() {
 .canvas-card-cover { position: relative; display: grid; place-items: center; overflow: hidden; aspect-ratio: 16 / 8; background: var(--color-elevated); color: var(--color-muted); }
 .canvas-card-cover::after { position: absolute; inset: 0; background: linear-gradient(180deg, transparent 42%, rgb(5 6 8 / 45%)); content: ''; pointer-events: none; }
 .canvas-card-cover img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; }
-.canvas-card-badge { position: absolute; right: 10px; bottom: 8px; z-index: 1; padding: 2px 7px; border: 1px solid rgb(255 217 138 / 28%); border-radius: 5px; background: rgb(9 10 13 / 76%); color: var(--color-gold-soft); font-size: 11px; }
+.canvas-card-badge { position: absolute; right: 10px; bottom: 8px; z-index: 1; padding: 2px 7px; border: 1px solid rgb(255 217 138 / 28%); border-radius: 5px; background: rgb(9 10 13 / 76%); color: #ffd98a; font-size: 11px; }
 .canvas-card-body { padding: 14px; }
 .canvas-card-body h3 { margin: 0; overflow: hidden; color: var(--color-text); font-size: var(--font-size-body); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .canvas-card-body p { display: -webkit-box; overflow: hidden; min-height: 44px; margin: 6px 0 14px; color: var(--color-muted); font-size: var(--font-size-caption); line-height: 1.6; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .canvas-card-meta { display: flex; flex-wrap: wrap; gap: 8px 14px; padding-top: 10px; border-top: 1px solid var(--border-subtle); color: var(--color-muted); font-size: 11px; }
 .canvas-card-meta span { display: inline-flex; align-items: center; gap: 5px; }
-.canvas-source-tag { padding: 1px 7px; border-radius: 5px; border: 1px solid rgb(108 158 255 / 26%); background: rgb(108 158 255 / 8%); color: #9fc0ff; font-size: 11px; }
+.canvas-source-tag { padding: 1px 7px; border-radius: 5px; border: 1px solid var(--info-border); background: var(--info-tint); color: var(--color-info); font-size: 11px; }
 .canvas-create-form { display: grid; gap: 14px; }
 .canvas-cover-field { display: flex; flex-direction: column; gap: 8px; }
 .canvas-cover-preview { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 8; overflow: hidden; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--color-canvas); }

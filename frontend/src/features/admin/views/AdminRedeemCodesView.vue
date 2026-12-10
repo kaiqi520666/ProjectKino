@@ -513,7 +513,7 @@ onMounted(() => {
   transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 .redeem-code-copy:hover { background: var(--surface-soft); border-color: var(--border-subtle); }
-.redeem-code-copy .is-copied { color: #4ade80; }
+.redeem-code-copy .is-copied { color: var(--color-success); }
 .redeem-row-actions { display: inline-flex; align-items: center; gap: 6px; }
 .redeem-dialog-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 </style>

@@ -22,9 +22,9 @@ watch(() => route.fullPath, () => { menuOpen.value = false })
 <template>
   <header class="site-header">
     <div class="site-header-inner">
-      <RouterLink to="/" class="site-brand" aria-label="帧剧首页">
+      <RouterLink to="/" class="site-brand" aria-label="有嘉短剧首页">
         <img src="/brand/framedrama-logo.svg" alt="" width="36" height="36" />
-        <span>帧剧<small>FRAMEDRAMA</small></span>
+        <span>有嘉<span class="site-brand-sub">短剧</span><small>YOUJIA</small></span>
       </RouterLink>
       <nav class="site-desktop-nav" aria-label="主导航">
         <RouterLink v-for="item in items" :key="item.to" :to="item.to">
@@ -44,7 +44,7 @@ watch(() => route.fullPath, () => { menuOpen.value = false })
           <UiButton variant="primary" size="sm" @click="$emit('account', 'register')">开始创作<template #trailing><ArrowUpRight :size="15" aria-hidden="true" /></template></UiButton>
         </template>
         <div class="site-mobile-menu">
-          <UiDialog v-model:open="menuOpen" title="探索帧剧" description="让每一份想象，都有自己的画面。">
+          <UiDialog v-model:open="menuOpen" title="探索有嘉" description="让每一份想象，都有自己的画面。">
             <template #trigger><UiIconButton label="打开导航"><Menu :size="20" /></UiIconButton></template>
             <nav class="site-mobile-nav" aria-label="手机导航">
               <RouterLink v-for="item in items" :key="item.to" :to="item.to" @click="menuOpen = false">

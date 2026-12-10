@@ -3,11 +3,29 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#090a0d" />
+    <script>
+      ;(function () {
+        try {
+          var p = (location.pathname || '/').replace(/\/+$/, '') || '/'
+          var forceDark = p === '/' || p === '/login' || p === '/register' || p === '/api-docs' || p.indexOf('/api-docs/') === 0
+          var pref = localStorage.getItem('framedrama.theme')
+          if (pref !== 'light' && pref !== 'dark' && pref !== 'system') pref = 'system'
+          var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+          var theme = forceDark ? 'dark' : (pref === 'light' ? 'light' : (pref === 'dark' ? 'dark' : (sysDark ? 'dark' : 'light')))
+          document.documentElement.dataset.theme = theme
+          document.documentElement.style.colorScheme = theme
+          var cs = document.querySelector('meta[name="color-scheme"]')
+          if (cs) cs.content = theme
+          var tc = document.querySelector('meta[name="theme-color"]')
+          if (tc) tc.content = theme === 'light' ? '#f3f4f6' : '#090a0d'
+        } catch (e) {}
+      })()
+    </script>
     <link rel="icon" type="image/svg+xml" href="/brand/framedrama-logo.svg" />
-    <meta name="description" content="帧剧 FrameDrama，让每一份想象都有自己的画面。从故事构思到角色、场景与分镜，探索 AI 漫剧创作的更多可能。" />
-    <title>帧剧 FrameDrama · AI 漫剧创作</title>
+    <meta name="description" content="有嘉短剧 YOUJIA，让每一份想象都有自己的画面。从故事构思到角色、场景与分镜，探索 AI 漫剧创作的更多可能。" />
+    <title>有嘉短剧 · AI 漫剧创作</title>
   </head>
   <body>
     <div id="app"></div>

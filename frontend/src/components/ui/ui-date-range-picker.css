@@ -155,7 +155,7 @@
 }
 
 .ui-date-day.is-outside {
-  color: #5d606c;
+  color: var(--color-text-dim);
 }
 
 .ui-date-day.is-today:not(.is-edge) {
@@ -181,7 +181,7 @@
 
 .ui-date-day.is-edge {
   background: var(--color-gold);
-  color: #121214;
+  color: var(--color-ink);
   font-weight: 600;
 }
 

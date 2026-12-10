@@ -94,7 +94,7 @@ function moveWork(direction: number) {
         </picture>
         <div class="home-container home-hero-content">
           <p class="home-eyebrow"><Sparkles :size="16" aria-hidden="true" />AI 漫剧创作</p>
-          <h1 id="home-title">帧剧<span>FRAMEDRAMA</span></h1>
+          <h1 id="home-title">有嘉<span class="home-title-sub">短剧</span><span class="home-title-en">YOUJIA</span></h1>
           <p class="home-hero-tagline">把想象，拍成故事。</p>
           <p class="home-hero-description">从一段灵感，到一个鲜活的世界。<br />让人物、场景与分镜，承载你的每一次表达。</p>
           <div class="home-hero-actions">

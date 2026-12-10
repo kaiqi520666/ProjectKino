@@ -393,10 +393,10 @@ defineExpose({ scrollToEnd, focusSelectedOrAdd })
   height: 20px;
   border-radius: 50%;
   background: rgb(9 10 13 / 82%);
-  color: var(--color-error);
+  color: #f87171;
 }
 .episode-clip-failed.is-review {
-  color: var(--color-gold-soft);
+  color: #ffd98a;
 }
 .episode-clip-loading-mask {
   position: absolute;
@@ -408,7 +408,7 @@ defineExpose({ scrollToEnd, focusSelectedOrAdd })
   justify-content: center;
   gap: 3px;
   background: rgb(9 10 13 / 74%);
-  color: var(--color-gold-soft);
+  color: #ffd98a;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
@@ -441,10 +441,10 @@ defineExpose({ scrollToEnd, focusSelectedOrAdd })
   width: 32px;
   height: 32px;
   padding-left: 2px;
-  border: 1px solid var(--gold-border-strong);
+  border: 1px solid rgb(240 184 75 / 55%);
   border-radius: 50%;
   background: rgb(9 10 13 / 78%);
-  color: var(--color-gold-soft);
+  color: #ffd98a;
   cursor: pointer;
   transition: transform .15s, background-color .15s, border-color .15s, color .15s;
 }
