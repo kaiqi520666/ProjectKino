@@ -132,6 +132,27 @@ CANGYUAN_IMAGE_SPECS: list[CangyuanImageSpec] = [
         protocol="gemini_quality",
         poll_by_submit_endpoint=True,
     ),
+    CangyuanImageSpec(
+        model_id="gemini-nano-banana-3",
+        upstream_model_id="gemini-nano-banana-3",
+        category="Gemini 图像",
+        display_name="Nano Banana 3",
+        description="Google Gemini 3 代图像旗舰，支持 1K/2K/4K 高清创作与最多 14 张参考图",
+        series=None,
+        prices={
+            "1k": Decimal("0.7500"),
+            "2k": Decimal("0.7500"),
+            "4k": Decimal("1.0000"),
+        },
+        sort=41,
+        is_default=False,
+        tiers=("1k", "2k", "4k"),
+        ratios=tuple(GEMINI_IMAGE_RATIOS),
+        max_reference_images=14,
+        supports_mask=False,
+        protocol="gemini_quality",
+        poll_by_submit_endpoint=True,
+    ),
 ]
 
 
