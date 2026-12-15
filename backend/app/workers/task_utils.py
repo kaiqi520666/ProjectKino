@@ -1,10 +1,32 @@
 import asyncio
+import math
 from decimal import Decimal
 from typing import Any
 
 from pydantic_ai.exceptions import AgentRunError
 
 from app.core.errors import AppError
+
+
+def resolve_provider_duration_seconds(
+    configuration: dict[str, Any] | None,
+    key: str,
+    *,
+    default_seconds: float,
+    min_seconds: float,
+    max_seconds: float,
+) -> float:
+    """将供应商毫秒配置解析为带安全上下限的秒数，缺失或非法值回退默认值。"""
+    raw = (configuration or {}).get(key)
+    seconds = default_seconds
+    if raw is not None and not isinstance(raw, bool):
+        try:
+            ms = float(raw)
+        except (TypeError, ValueError):
+            ms = float("nan")
+        if math.isfinite(ms) and ms > 0:
+            seconds = ms / 1000.0
+    return max(min_seconds, min(seconds, max_seconds))
 
 _IMAGE_SEMAPHORES: dict[tuple[int, int], asyncio.Semaphore] = {}
 

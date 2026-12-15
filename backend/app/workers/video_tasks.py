@@ -51,6 +51,7 @@ from app.workers.task_utils import (
     _get_api_video_download_semaphore,
     _get_video_download_semaphore,
     _get_video_semaphore,
+    resolve_provider_duration_seconds,
 )
 
 logger = structlog.get_logger(__name__)
@@ -66,9 +67,9 @@ async def run_clip_video_job_core(
     storage_loader: Callable[[AsyncSession], Awaitable[OssStorage]] = load_storage,
     file_downloader: Callable[[str, Path], Awaitable[int]] = download_to_file,
     duration_prober: Callable[..., Awaitable[float]] = probe_video_duration,
-    poll_interval_seconds: float = 20.0,
+    poll_interval_seconds: float | None = None,
     enforce_min_interval: bool = True,
-    max_wait_seconds: float = 1200.0,
+    max_wait_seconds: float | None = None,
     concurrency_semaphore: asyncio.Semaphore | None = None,
     download_semaphore: asyncio.Semaphore | None = None,
     transfer_attempts: int = 4,
@@ -113,9 +114,9 @@ async def _execute_clip_video_under_slot(
     storage_loader: Callable[[AsyncSession], Awaitable[OssStorage]] = load_storage,
     file_downloader: Callable[[str, Path], Awaitable[int]] = download_to_file,
     duration_prober: Callable[..., Awaitable[float]] = probe_video_duration,
-    poll_interval_seconds: float = 20.0,
+    poll_interval_seconds: float | None = None,
     enforce_min_interval: bool = True,
-    max_wait_seconds: float = 1200.0,
+    max_wait_seconds: float | None = None,
     download_semaphore: asyncio.Semaphore | None = None,
     transfer_attempts: int = 4,
     transfer_retry_delay_seconds: float = 2.0,
@@ -131,11 +132,6 @@ async def _execute_clip_video_under_slot(
     client_adapter = adapter or CcVideoAdapter(http_client=http_client)
     if file_downloader is download_to_file and http_client is not None:
         file_downloader = partial(download_to_file, http_client=http_client)
-    effective_interval = (
-        max(poll_interval_seconds, float(client_adapter.minimum_poll_interval))
-        if enforce_min_interval
-        else max(0.0, poll_interval_seconds)
-    )
     payload_in = dict(job.input_payload or {})
     is_canvas = job.job_type == "canvas_video"
     is_api = job.job_type == "api_video"
@@ -211,9 +207,41 @@ async def _execute_clip_video_under_slot(
             provider_api_key = provider.api_key
             provider_auth_type = provider.auth_type
             provider_auth_header = provider.auth_header
-            timeout_ms = int(provider.configuration.get("timeoutMs", 30000))
-            timeout_seconds = max(5.0, min(timeout_ms / 1000.0, 120.0))
+            timeout_seconds = resolve_provider_duration_seconds(
+                provider.configuration,
+                "timeoutMs",
+                default_seconds=30.0,
+                min_seconds=5.0,
+                max_seconds=120.0,
+            )
             submit_timeout_seconds = max(timeout_seconds, 120.0)
+            raw_poll_interval = (
+                resolve_provider_duration_seconds(
+                    provider.configuration,
+                    "pollIntervalMs",
+                    default_seconds=20.0,
+                    min_seconds=1.0,
+                    max_seconds=120.0,
+                )
+                if poll_interval_seconds is None
+                else poll_interval_seconds
+            )
+            effective_interval = (
+                max(raw_poll_interval, float(client_adapter.minimum_poll_interval))
+                if enforce_min_interval
+                else max(0.0, raw_poll_interval)
+            )
+            effective_max_wait = (
+                resolve_provider_duration_seconds(
+                    provider.configuration,
+                    "maxPollMs",
+                    default_seconds=1200.0,
+                    min_seconds=60.0,
+                    max_seconds=7200.0,
+                )
+                if max_wait_seconds is None
+                else max(0.0, max_wait_seconds)
+            )
             req_payload = client_adapter.build_payload(
                 upstream_model_id=model.upstream_model_id,
                 prompt=prompt,
@@ -283,7 +311,7 @@ async def _execute_clip_video_under_slot(
                 raise MediaProviderError(
                     "submissionUnknown", "缺少供应商任务编号，转人工核对", uncertain=True
                 )
-            if elapsed >= max_wait_seconds:
+            if elapsed >= effective_max_wait:
                 raise MediaProviderError(
                     "poll_timeout", "视频生成轮询超时，待人工核对供应商结果", uncertain=True
                 )

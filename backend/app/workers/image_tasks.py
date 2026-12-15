@@ -71,6 +71,7 @@ from app.workers.llm_limiter import (
 from app.workers.task_utils import (
     _get_image_semaphore,
     _merge_usage_summary,
+    resolve_provider_duration_seconds,
 )
 
 logger = structlog.get_logger(__name__)
@@ -109,8 +110,8 @@ async def run_asset_image_job_core(
     adapter: CangyuanImageAdapter | None = None,
     storage_loader: Callable[[AsyncSession], Awaitable[OssStorage]] = load_storage,
     downloader: Callable[[str], Awaitable[bytes]] = download_public_media,
-    poll_interval_seconds: float = 5.0,
-    max_wait_seconds: float = 600.0,
+    poll_interval_seconds: float | None = None,
+    max_wait_seconds: float | None = None,
     concurrency_semaphore: asyncio.Semaphore | None = None,
     grid_planner_model_override: tuple[Any, str] | None = None,
     http_client: httpx.AsyncClient | None = None,
@@ -147,8 +148,8 @@ async def _execute_asset_image_under_slot(
     adapter: CangyuanImageAdapter | None = None,
     storage_loader: Callable[[AsyncSession], Awaitable[OssStorage]] = load_storage,
     downloader: Callable[[str], Awaitable[bytes]] = download_public_media,
-    poll_interval_seconds: float = 5.0,
-    max_wait_seconds: float = 600.0,
+    poll_interval_seconds: float | None = None,
+    max_wait_seconds: float | None = None,
     grid_planner_model_override: tuple[Any, str] | None = None,
     http_client: httpx.AsyncClient | None = None,
 ) -> None:
@@ -423,8 +424,35 @@ async def _execute_asset_image_under_slot(
             provider_api_key = provider.api_key
             provider_auth_type = provider.auth_type
             provider_auth_header = provider.auth_header
-            timeout_ms = int(provider.configuration.get("timeoutMs", 30000))
-            timeout_seconds = max(5.0, min(timeout_ms / 1000.0, 120.0))
+            timeout_seconds = resolve_provider_duration_seconds(
+                provider.configuration,
+                "timeoutMs",
+                default_seconds=30.0,
+                min_seconds=5.0,
+                max_seconds=120.0,
+            )
+            effective_poll_interval = (
+                resolve_provider_duration_seconds(
+                    provider.configuration,
+                    "pollIntervalMs",
+                    default_seconds=5.0,
+                    min_seconds=1.0,
+                    max_seconds=60.0,
+                )
+                if poll_interval_seconds is None
+                else max(0.0, poll_interval_seconds)
+            )
+            effective_max_wait = (
+                resolve_provider_duration_seconds(
+                    provider.configuration,
+                    "maxPollMs",
+                    default_seconds=600.0,
+                    min_seconds=30.0,
+                    max_seconds=3600.0,
+                )
+                if max_wait_seconds is None
+                else max(0.0, max_wait_seconds)
+            )
             image_protocol = str(model.configuration.get("protocol") or "gpt_image")
             poll_by_submit_endpoint = bool(model.configuration.get("pollBySubmitEndpoint"))
             req_payload, submit_endpoint = client_adapter.build_payload(
@@ -497,7 +525,7 @@ async def _execute_asset_image_under_slot(
                 raise MediaProviderError(
                     "submissionUnknown", "缺少供应商任务编号，转人工核对", uncertain=True
                 )
-            if elapsed >= max_wait_seconds:
+            if elapsed >= effective_max_wait:
                 raise MediaProviderError(
                     "poll_timeout", "图片生成轮询超时，待人工核对供应商结果", uncertain=True
                 )
@@ -505,9 +533,9 @@ async def _execute_asset_image_under_slot(
             poll_count += 1
             pct = min(75, 25 + poll_count * 6)
             await set_progress(2, "图片生成中，正在等待结果返回...", pct)
-            if poll_interval_seconds > 0:
-                await asyncio.sleep(poll_interval_seconds)
-            elapsed += max(poll_interval_seconds, 0.01)
+            if effective_poll_interval > 0:
+                await asyncio.sleep(effective_poll_interval)
+            elapsed += max(effective_poll_interval, 0.01)
 
             try:
                 result = await client_adapter.query(

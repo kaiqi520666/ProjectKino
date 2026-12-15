@@ -29,7 +29,7 @@ const VALID_JOB_STATUSES = new Set<string>([
   'review',
 ])
 export const TERMINAL_JOB_STATUSES = new Set<JobStatus>(['succeeded', 'failed', 'review'])
-export const DEFAULT_MAX_POLL_DURATION_MS = 30 * 60 * 1000
+export const DEFAULT_MAX_POLL_DURATION_MS = 65 * 60 * 1000
 export const DEFAULT_SSE_FIRST_BYTE_TIMEOUT_MS = 15_000
 export const DEFAULT_SSE_IDLE_TIMEOUT_MS = 60_000
 

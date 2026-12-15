@@ -254,3 +254,217 @@ async def test_clip_video_worker_recovers_from_truncated_proxy_stream():
     assert db.clips[clip_id].video_url == f"https://cdn.example.com/framedrama/1/videos/{job_id}.mp4"
     assert db.reservations[res_id].status == "settled"
     assert db.users[1].frozen == Decimal("0.0000")
+
+
+def test_resolve_provider_duration_seconds_bounds_and_fallbacks():
+    from app.workers.task_utils import resolve_provider_duration_seconds
+
+    assert (
+        resolve_provider_duration_seconds(
+            {"maxPollMs": 3600000},
+            "maxPollMs",
+            default_seconds=1200.0,
+            min_seconds=60.0,
+            max_seconds=7200.0,
+        )
+        == 3600.0
+    )
+    assert (
+        resolve_provider_duration_seconds(
+            {"maxPollMs": "1800000"},
+            "maxPollMs",
+            default_seconds=1200.0,
+            min_seconds=60.0,
+            max_seconds=7200.0,
+        )
+        == 1800.0
+    )
+    assert (
+        resolve_provider_duration_seconds(
+            {"maxPollMs": 999999999},
+            "maxPollMs",
+            default_seconds=1200.0,
+            min_seconds=60.0,
+            max_seconds=7200.0,
+        )
+        == 7200.0
+    )
+    assert (
+        resolve_provider_duration_seconds(
+            {"maxPollMs": 1000},
+            "maxPollMs",
+            default_seconds=1200.0,
+            min_seconds=60.0,
+            max_seconds=7200.0,
+        )
+        == 60.0
+    )
+    invalid_cases = (
+        None,
+        {},
+        {"maxPollMs": None},
+        {"maxPollMs": True},
+        {"maxPollMs": 0},
+        {"maxPollMs": -500},
+        {"maxPollMs": "bad"},
+    )
+    for invalid in invalid_cases:
+        assert (
+            resolve_provider_duration_seconds(
+                invalid,  # type: ignore[arg-type]
+                "maxPollMs",
+                default_seconds=1200.0,
+                min_seconds=60.0,
+                max_seconds=7200.0,
+            )
+            == 1200.0
+        )
+
+
+async def test_clip_video_worker_respects_provider_max_poll_ms_and_interval(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from app.workers import video_tasks
+
+    db = InMemoryMediaDB()
+    storage = FakeOssStorage()
+    redis = FakePubSubRedis()
+    project_id = uuid4()
+    clip_id = uuid4()
+    job_id = uuid4()
+    res_id = uuid4()
+
+    db.users[1] = User(
+        id=1,
+        email="u@test.local",
+        password_hash="scrypt:a:b",
+        nickname="tester",
+        role="user",
+        status="active",
+        balance=Decimal("60.0000"),
+        frozen=Decimal("37.0000"),
+        usage_multiplier=Decimal("1.0000"),
+    )
+    db.providers[20] = AiProvider(
+        id=20,
+        key="cc",
+        display_name="CC API",
+        base_url="https://api.meaicc.com/v1",
+        api_key="secret-cc",
+        adapter="ccVideoV1",
+        auth_type="bearer",
+        enabled=True,
+        configuration={"timeoutMs": 30000, "pollIntervalMs": 25000, "maxPollMs": 3600000},
+    )
+    db.models["cc-sd2.5-t2-720"] = AiModel(
+        id="cc-sd2.5-t2-720",
+        provider_id=20,
+        media_type="video",
+        display_name="Seedance 2.5 T2 720p",
+        upstream_model_id="cc-sd2.5-t2-720",
+        enabled=True,
+        capabilities={},
+        defaults={},
+        parameter_bindings={},
+        configuration={},
+    )
+    db.clips[clip_id] = StoryboardClip(
+        id=clip_id,
+        project_id=project_id,
+        episode_id=uuid4(),
+        clip_index=1,
+        duration_seconds=15,
+        prompt="清晨客厅推镜",
+        prompt_customized=False,
+        references=[],
+        video_status="generating",
+    )
+    db.jobs[job_id] = Job(
+        id=job_id,
+        user_id=1,
+        project_id=project_id,
+        job_type="clip_video",
+        target_id=str(clip_id),
+        status="queued",
+        step_index=0,
+        step_total=4,
+        step_label="",
+        progress=0,
+        input_payload={
+            "clipId": str(clip_id),
+            "modelId": "cc-sd2.5-t2-720",
+            "resolution": "720p",
+            "ratio": "16:9",
+            "durationSeconds": 15,
+            "prompt": "清晨客厅推镜",
+            "referenceUrls": [],
+        },
+    )
+    db.reservations[res_id] = CreditReservation(
+        id=res_id,
+        user_id=1,
+        business_type="video",
+        business_id=job_id,
+        model_id="cc-sd2.5-t2-720",
+        amount=Decimal("37.0000"),
+        consumed=None,
+        status="frozen",
+        rate_snapshot={"resolution": "720p"},
+    )
+
+    sleep_calls: list[float] = []
+    real_sleep = asyncio.sleep
+
+    async def fake_sleep(delay: float) -> None:
+        sleep_calls.append(delay)
+        await real_sleep(0)
+
+    async def noop_heartbeat(*_args, **_kwargs) -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(video_tasks, "heartbeat_job_lease", noop_heartbeat)
+    monkeypatch.setattr(video_tasks.asyncio, "sleep", fake_sleep)
+
+    poll_attempts = 0
+
+    class SlowSuccessAdapter(CcVideoAdapter):
+        async def submit(self, **kwargs) -> VideoProviderResult:
+            return VideoProviderResult(task_id="vid_slow_ok", status="pending", progress=0)
+
+        async def query(self, **kwargs) -> VideoProviderResult:
+            nonlocal poll_attempts
+            poll_attempts += 1
+            # 60 polls * 25s = 1500s > old hardcoded 1200s limit, still well within 3600s maxPollMs
+            if poll_attempts < 60:
+                return VideoProviderResult(task_id="vid_slow_ok", status="pending", progress=50)
+            return VideoProviderResult(
+                task_id="vid_slow_ok",
+                status="completed",
+                url="https://cdn.example/slow-ok.mp4",
+                progress=100,
+            )
+
+    async def fake_download(_url: str, target: Path) -> int:
+        await asyncio.to_thread(target.write_bytes, b"ok-mp4")
+        return 6
+
+    async def fake_probe(_target: Path, **_kwargs) -> float:
+        return 15.0
+
+    await run_clip_video_job_core(
+        sessions=db.session_factory,
+        redis=redis,
+        settings=Settings(environment="test"),
+        job_id=job_id,
+        adapter=SlowSuccessAdapter(),
+        storage_loader=lambda _s: _async_return(storage),
+        file_downloader=fake_download,
+        duration_prober=fake_probe,
+        transfer_attempts=1,
+        transfer_retry_delay_seconds=0.0,
+    )
+
+    assert poll_attempts == 60
+    assert sleep_calls and all(delay == 25.0 for delay in sleep_calls)
+    assert db.jobs[job_id].status == "succeeded"
+    assert db.reservations[res_id].status == "settled"
