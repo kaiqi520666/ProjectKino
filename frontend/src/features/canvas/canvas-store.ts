@@ -39,6 +39,7 @@ import {
   type CanvasNodeKind,
   type MediaKind,
 } from './canvas-model'
+import type { DirectorExportMeta } from './director/types'
 
 export type CanvasSaveStatus = 'idle' | 'saving' | 'saved' | 'error'
 
@@ -397,6 +398,49 @@ export const useCanvasStore = defineStore('canvases', {
       canvas.updatedAt = new Date().toISOString()
       this.scheduleSave(canvas)
       return node
+    },
+
+    addDirectorExportNode(
+      canvas: CanvasDocument,
+      sourceDirectorNodeId: string,
+      kind: 'image' | 'video',
+      media: CanvasMedia,
+      directorMeta: DirectorExportMeta,
+    ) {
+      const source = canvas.nodes.find((item) => item.id === sourceDirectorNodeId)
+      const baseX = (source?.position?.x ?? 120) + 370
+      let y = source?.position?.y ?? 120
+      const occupied = [...canvas.nodes].sort((a, b) => (a.position?.y ?? 0) - (b.position?.y ?? 0))
+      for (const other of occupied) {
+        const ox = other.position?.x ?? 0
+        const oy = other.position?.y ?? 0
+        if (Math.abs(ox - baseX) < 300 && Math.abs(oy - y) < 250) {
+          y = oy + 260
+        }
+      }
+      const title =
+        kind === 'video'
+          ? `${directorMeta.cameraName} 运镜导出`
+          : media.name.replace(/\.[^.]+$/, '') || `${directorMeta.cameraName} 构图`
+      const created = this.addNode(canvas, kind, baseX, y, {
+        title,
+        media,
+        history: [media],
+        directorMeta,
+      })
+      if (source) {
+        canvas.edges = [
+          ...canvas.edges,
+          {
+            id: `edge-${createClientId()}`,
+            source: source.id,
+            target: created.id,
+            type: 'reference',
+          },
+        ]
+        this.scheduleSave(canvas)
+      }
+      return created
     },
 
     updateNode(canvas: CanvasDocument, id: string, changes: Partial<CanvasNodeData>) {

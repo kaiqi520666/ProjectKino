@@ -2,6 +2,7 @@ import type { Viewport } from '@xyflow/vue'
 import { encodePathSegment, http, idempotencyConfig, unwrap } from '@/lib/http'
 import type { JobOut } from '@/lib/jobs'
 import type { CanvasAsset, CanvasImageTier, PersistedCanvasGraph } from './canvas-model'
+import type { DirectorSceneState } from './director/types'
 
 export interface CanvasSummaryOut {
   id: string
@@ -186,4 +187,38 @@ export function previewStudioCanvasImportApi(params: {
 
 export function importStudioToCanvasApi(body: StudioCanvasImportRequest) {
   return unwrap<StudioCanvasImportOut>(http.post('/canvases/studio-import', body))
+}
+
+export interface CanvasDirectorStageBody {
+  prompt: string
+  mode: 'edit' | 'replace'
+  modelId?: string | null
+  currentScene?: DirectorSceneState | null
+  referenceImageUrls?: string[]
+}
+
+export interface CanvasDirectorStageOut {
+  scene: DirectorSceneState
+  summary: string
+  modelId: string
+  tokenUsage?: Record<string, unknown> | null
+}
+
+export function generateDirectorStageApi(
+  canvasId: string,
+  nodeId: string,
+  body: CanvasDirectorStageBody,
+  options?: { idempotencyKey?: string; signal?: AbortSignal },
+) {
+  return unwrap<CanvasDirectorStageOut>(
+    http.post(
+      `/canvases/${encodePathSegment(canvasId)}/nodes/${encodePathSegment(nodeId)}/director-stage`,
+      body,
+      {
+        ...idempotencyConfig(options?.idempotencyKey),
+        signal: options?.signal,
+        timeout: 120_000,
+      },
+    ),
+  )
 }

@@ -1,6 +1,9 @@
-from uuid import UUID
+from uuid import UUID, uuid4
 
+import structlog
 from fastapi import APIRouter, Depends, Header, Query
+from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior
+from pydantic_ai.usage import RunUsage
 from sqlalchemy import asc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +17,8 @@ from app.modules.canvas.models import Canvas
 from app.modules.canvas.schemas import (
     CanvasCreateRequest,
     CanvasDetailOut,
+    CanvasDirectorStageOut,
+    CanvasDirectorStageRequest,
     CanvasGenerateRequest,
     CanvasJobAcceptedOut,
     CanvasListOut,
@@ -55,7 +60,11 @@ from app.modules.catalog.validation import (
     validate_image_model_and_infra,
     validate_video_model_and_infra,
 )
-from app.modules.credits.service import assert_llm_balance_positive, freeze_media_credits
+from app.modules.credits.service import (
+    assert_llm_balance_positive,
+    charge_llm_usage,
+    freeze_media_credits,
+)
 from app.modules.jobs.dispatch import (
     enqueue_asset_image_job,
     enqueue_clip_video_job,
@@ -68,8 +77,12 @@ from app.modules.jobs.service import (
     create_job_with_status,
     find_job_by_idempotency_key,
 )
+from app.modules.llm_engine.director_stage_gen import generate_director_stage
+from app.modules.llm_engine.provider import model_matches_scope, resolve_text_model
 from app.modules.studio.models import Episode, ProjectAsset, StoryboardClip
 from app.modules.studio.service import get_owned_project
+
+logger = structlog.get_logger(__name__)
 
 router = APIRouter(prefix="/canvases", tags=["canvases"])
 assets_router = APIRouter(prefix="/assets", tags=["assets"])
@@ -444,11 +457,15 @@ async def generate_canvas_node_endpoint(
             .where(AiModel.media_type == "text", AiModel.enabled.is_(True), AiProvider.enabled.is_(True))
         )
         if body.model_id:
-            stmt = stmt.where(AiModel.id == body.model_id)
+            text_model = await session.scalar(stmt.where(AiModel.id == body.model_id))
+            chosen_model_id = text_model.id if text_model is not None else body.model_id
         else:
-            stmt = stmt.order_by(AiModel.is_default.desc(), AiModel.sort, AiModel.id)
-        text_model = await session.scalar(stmt)
-        chosen_model_id = text_model.id if text_model is not None else body.model_id
+            candidates = list(
+                await session.scalars(stmt.order_by(AiModel.is_default.desc(), AiModel.sort, AiModel.id))
+            )
+            matched = next((m for m in candidates if model_matches_scope(m, "canvas")), None)
+            text_model = matched or (candidates[0] if candidates else None)
+            chosen_model_id = text_model.id if text_model is not None else None
 
         job, created = await create_job_with_status(
             session,
@@ -466,6 +483,8 @@ async def generate_canvas_node_endpoint(
                 "currentText": body.current_text,
                 "referenceTexts": resolved.reference_texts,
                 "referenceImages": resolved.reference_images,
+                "referenceVideos": resolved.reference_videos,
+                "referenceAudios": resolved.reference_audios,
             },
             step_total=2,
             step_label="画布文本生成任务已排队",
@@ -669,6 +688,80 @@ async def generate_canvas_node_endpoint(
     return ApiResponse(
         data=CanvasJobAcceptedOut(
             canvas_id=canvas.id, node_id=clean_node_id, job=JobOut.model_validate(job)
+        )
+    )
+
+
+@router.post(
+    "/{canvas_id}/nodes/{node_id}/director-stage",
+    response_model=ApiResponse[CanvasDirectorStageOut],
+)
+async def generate_director_stage_endpoint(
+    canvas_id: UUID,
+    node_id: str,
+    body: CanvasDirectorStageRequest,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ApiResponse[CanvasDirectorStageOut]:
+    clean_node_id = node_id.strip()
+    if not clean_node_id or len(clean_node_id) > 64:
+        raise AppError(400, "invalid_node_id", "节点 ID 不合法")
+
+    canvas = await get_user_canvas(session, canvas_id=canvas_id, user_id=user.id)
+    await assert_llm_balance_positive(session, user.id)
+    model, resolved_model_id = await resolve_text_model(
+        session, model_id=body.model_id, scope="canvas"
+    )
+
+    usage = RunUsage()
+    try:
+        generated = await generate_director_stage(
+            model,
+            prompt=body.prompt,
+            mode=body.mode,
+            current_scene=body.current_scene,
+            reference_image_urls=body.reference_image_urls,
+            usage=usage,
+        )
+    except (UnexpectedModelBehavior, ModelHTTPError, TimeoutError) as exc:
+        logger.warning(
+            "director_stage_llm_failed",
+            canvas_id=str(canvas.id),
+            node_id=clean_node_id,
+            model_id=resolved_model_id,
+            error=str(exc)[:300],
+        )
+        raise AppError(
+            502,
+            "director_stage_llm_failed",
+            "AI 搭景暂时失败，请稍后重试或简化描述",
+        ) from exc
+
+    clean_idem = (idempotency_key or "").strip()[:80]
+    ledger_idem_key = (
+        f"director_stage:{user.id}:{clean_idem}"
+        if clean_idem
+        else f"director_stage:{uuid4().hex}"
+    )
+    ledger = await charge_llm_usage(
+        session,
+        user_id=user.id,
+        model_id=resolved_model_id,
+        job_id=None,
+        input_tokens=usage.input_tokens or 0,
+        cache_read_tokens=usage.cache_read_tokens or 0,
+        output_tokens=usage.output_tokens or 0,
+        idempotency_key=ledger_idem_key,
+        reason=f"画布「{canvas.name}」3D 导演台 AI 搭景",
+    )
+    await session.commit()
+    return ApiResponse(
+        data=CanvasDirectorStageOut(
+            scene=generated.scene,
+            summary=generated.summary,
+            model_id=resolved_model_id,
+            token_usage=ledger.token_usage if ledger is not None else None,
         )
     )
 

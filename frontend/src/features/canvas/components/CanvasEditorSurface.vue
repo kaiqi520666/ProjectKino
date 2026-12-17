@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, h, onBeforeUnmount, onMounted, reactive, ref, type FunctionalComponent } from 'vue'
+import { computed, defineAsyncComponent, h, onBeforeUnmount, onMounted, reactive, ref, type FunctionalComponent } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { ArrowLeft, Check, CloudAlert, Loader2 } from 'lucide-vue-next'
 import { Background, ConnectionLineType, MiniMap, SelectionMode, setupVueFlow, SimpleBezierEdge, VueFlow, type Connection, type Edge, type NodeProps, type Viewport } from '@xyflow/vue'
@@ -37,7 +37,14 @@ import CanvasContextMenu from './CanvasContextMenu.vue'
 import CanvasGroupNode from './CanvasGroupNode.vue'
 import CanvasSelectionToolbar from './CanvasSelectionToolbar.vue'
 import CanvasWorkNode from './CanvasWorkNode.vue'
+import CanvasDirectorNode from '../director/CanvasDirectorNode.vue'
+import { captureDirectorNodeCover } from '../director/cover-capture'
+import { buildDirectorNodeMeta, createDefaultDirectorScene, type DirectorExportMeta, type DirectorSceneState } from '../director/types'
 import './canvas-editor-surface.css'
+
+const DirectorWorkspaceDialog = defineAsyncComponent(
+  () => import('../director/DirectorWorkspaceDialog.vue'),
+)
 
 const props = defineProps<{ canvas: CanvasDocument }>()
 const store = useCanvasStore()
@@ -299,9 +306,22 @@ async function handleGenerate(nodeId: string, effectiveSettings: CanvasGeneratio
   const node = props.canvas.nodes.find((item) => item.id === nodeId)
   if (!node) return
   const nodeRefs = references.value.get(nodeId) ?? []
+  if (node.type === 'image-generation' || node.type === 'video-generation' || node.type === 'text') {
+    for (const refNode of nodeRefs) {
+      if (refNode.type === 'director' && !isPersistedMediaUrl(refNode.data.media?.url)) {
+        const covered = await refreshDirectorNodeCover(refNode.id, { silent: true })
+        if (!covered && node.type !== 'text') {
+          const refTitle = refNode.data.title?.trim() || '3D 导演台'
+          ui.notify(`上游「${refTitle}」封面渲染失败，请先打开导演台保存构图`, 'error')
+          return
+        }
+      }
+    }
+  }
+  const latestRefs = references.value.get(nodeId) ?? []
   if (node.type === 'image-generation' || node.type === 'video-generation') {
     const kindLabels: Record<'image' | 'video' | 'audio', string> = { image: '图片', video: '视频', audio: '音频' }
-    for (const refNode of nodeRefs) {
+    for (const refNode of latestRefs) {
       const refKind = outputKind(refNode.type)
       if ((refKind === 'image' || refKind === 'video' || refKind === 'audio') && !isPersistedMediaUrl(refNode.data.media?.url)) {
         const refTitle = refNode.data.title?.trim() || canvasNodeLabels[refNode.type ?? 'image']
@@ -312,17 +332,170 @@ async function handleGenerate(nodeId: string, effectiveSettings: CanvasGeneratio
   }
   store.updateNode(props.canvas, nodeId, { settings: { ...node.data.settings, ...effectiveSettings } })
   try {
-    await store.generateNode(props.canvas, nodeId, nodeRefs, createJobHooks())
+    await store.generateNode(props.canvas, nodeId, latestRefs, createJobHooks())
   } catch (error) {
     ui.notify(apiErrorMessage(error), 'error')
     void auth.refreshBalance()
   }
 }
 
+const activeDirectorNodeId = ref<string | null>(null)
+const directorCoverLoading = ref<Record<string, boolean>>({})
+const directorShotExporting = ref<Record<string, boolean>>({})
+const directorCoverDirty = new Set<string>()
+const activeDirectorNode = computed(() =>
+  activeDirectorNodeId.value
+    ? props.canvas.nodes.find((item) => item.id === activeDirectorNodeId.value && item.type === 'director')
+    : undefined,
+)
+
+function resolveDirectorPanoramaUrl(nodeId: string): string | undefined {
+  const refs = references.value.get(nodeId) ?? []
+  for (const refNode of refs) {
+    if (refNode.type !== 'director' && outputKind(refNode.type) === 'image' && isPersistedMediaUrl(refNode.data.media?.url)) {
+      return refNode.data.media!.url
+    }
+  }
+  return undefined
+}
+
+function handleSaveDirectorScene(nodeId: string, scene: DirectorSceneState) {
+  const existing = props.canvas.nodes.find((item) => item.id === nodeId)
+  const title = existing?.data.title?.trim() || '3D 导演台'
+  const prevPreview = existing?.data.directorScene?.previewUrl
+  const patch: Partial<CanvasNode['data']> = {
+    directorScene: scene,
+    directorMeta: buildDirectorNodeMeta(nodeId, scene, 'shot'),
+  }
+  if (scene.previewUrl && isPersistedMediaUrl(scene.previewUrl)) {
+    patch.media = {
+      url: scene.previewUrl,
+      ...(scene.previewKey ? { key: scene.previewKey } : {}),
+      name: `${title}-构图.png`,
+      createdAt: existing?.data.media?.url === scene.previewUrl ? existing.data.media.createdAt : new Date().toISOString(),
+    }
+  }
+  if (!scene.previewUrl || scene.previewUrl === prevPreview) {
+    directorCoverDirty.add(nodeId)
+  } else {
+    directorCoverDirty.delete(nodeId)
+  }
+  store.updateNode(props.canvas, nodeId, patch)
+}
+
+async function refreshDirectorNodeCover(nodeId: string, options?: { silent?: boolean }): Promise<boolean> {
+  if (directorCoverLoading.value[nodeId]) return false
+  const node = props.canvas.nodes.find((item) => item.id === nodeId && item.type === 'director')
+  if (!node) return false
+  const scene = node.data.directorScene ?? createDefaultDirectorScene()
+  const title = node.data.title?.trim() || '3D 导演台'
+  directorCoverLoading.value = { ...directorCoverLoading.value, [nodeId]: true }
+  try {
+    const cover = await captureDirectorNodeCover({
+      scene,
+      title,
+      upstreamPanoramaUrl: resolveDirectorPanoramaUrl(nodeId),
+    })
+    const latestNode = props.canvas.nodes.find((item) => item.id === nodeId && item.type === 'director')
+    if (!latestNode) return false
+    const latestScene = latestNode.data.directorScene ?? scene
+    const nextScene: DirectorSceneState = {
+      ...latestScene,
+      previewUrl: cover.url,
+      previewKey: cover.key,
+    }
+    directorCoverDirty.delete(nodeId)
+    store.updateNode(props.canvas, nodeId, {
+      directorScene: nextScene,
+      media: cover.media,
+      directorMeta: buildDirectorNodeMeta(nodeId, nextScene, 'shot'),
+    })
+    return true
+  } catch (error) {
+    if (!options?.silent) {
+      ui.notify(apiErrorMessage(error), 'error')
+    }
+    return false
+  } finally {
+    const nextMap = { ...directorCoverLoading.value }
+    delete nextMap[nodeId]
+    directorCoverLoading.value = nextMap
+  }
+}
+
+async function handleQuickDirectorAiScene(payload: {
+  nodeId: string
+  scene: DirectorSceneState
+  summary: string
+}) {
+  handleSaveDirectorScene(payload.nodeId, payload.scene)
+  ui.notify(payload.summary || '已完成 AI 搭景', 'success')
+  await refreshDirectorNodeCover(payload.nodeId, { silent: true })
+}
+
+async function handleQuickExportDirectorShot(nodeId: string) {
+  if (directorShotExporting.value[nodeId]) return
+  const node = props.canvas.nodes.find((item) => item.id === nodeId && item.type === 'director')
+  if (!node) return
+  const scene = node.data.directorScene ?? createDefaultDirectorScene()
+  const title = node.data.title?.trim() || '3D 导演台'
+  directorShotExporting.value = { ...directorShotExporting.value, [nodeId]: true }
+  try {
+    const cover = await captureDirectorNodeCover({
+      scene,
+      title,
+      upstreamPanoramaUrl: resolveDirectorPanoramaUrl(nodeId),
+      shortSide: 720,
+    })
+    const meta = buildDirectorNodeMeta(nodeId, scene, 'shot')
+    const nextScene: DirectorSceneState = {
+      ...scene,
+      previewUrl: cover.url,
+      previewKey: cover.key,
+    }
+    directorCoverDirty.delete(nodeId)
+    store.updateNode(props.canvas, nodeId, {
+      directorScene: nextScene,
+      media: cover.media,
+      directorMeta: meta,
+    })
+    store.addDirectorExportNode(props.canvas, nodeId, 'image', cover.media, meta)
+    ui.notify('已导出构图截图到画布', 'success')
+  } catch (error) {
+    ui.notify(apiErrorMessage(error), 'error')
+  } finally {
+    const nextMap = { ...directorShotExporting.value }
+    delete nextMap[nodeId]
+    directorShotExporting.value = nextMap
+  }
+}
+
+function handleCloseDirectorDialog() {
+  const nodeId = activeDirectorNodeId.value
+  activeDirectorNodeId.value = null
+  if (!nodeId) return
+  const node = props.canvas.nodes.find((item) => item.id === nodeId && item.type === 'director')
+  if (!node) return
+  if (directorCoverDirty.has(nodeId) || !isPersistedMediaUrl(node.data.media?.url)) {
+    void refreshDirectorNodeCover(nodeId, { silent: true })
+  }
+}
+
+function handleExportDirectorMedia(
+  nodeId: string,
+  payload: { kind: 'image' | 'video'; media: CanvasMedia; meta: DirectorExportMeta },
+) {
+  store.addDirectorExportNode(props.canvas, nodeId, payload.kind, payload.media, payload.meta)
+}
+
 useCanvasSurfaceKeyboard({
   interactionMode,
   spacePanning,
-  isBlocked: () => previewOpen.value || libraryOpen.value || Boolean(contextMenuCtrl.menu.value),
+  isBlocked: () =>
+    previewOpen.value
+    || libraryOpen.value
+    || Boolean(contextMenuCtrl.menu.value)
+    || Boolean(activeDirectorNodeId.value),
   isDirty: () => store.isCanvasDirty(props.canvas.id),
   onGroup: groupOps.groupSelection,
   onUngroup: () => groupOps.ungroupSelection(),
@@ -358,7 +531,9 @@ const CanvasGraphNode: FunctionalComponent<NodeProps<CanvasNode>> = ({ id, type,
 }
 CanvasGraphNode.props = ['id', 'type', 'data', 'selected']
 CanvasGraphNode.inheritAttrs = false
-const nodeTypes = Object.fromEntries(canvasWorkNodeKinds.map((kind) => [kind, CanvasGraphNode]))
+const nodeTypes = Object.fromEntries(
+  canvasWorkNodeKinds.filter((kind) => kind !== 'director').map((kind) => [kind, CanvasGraphNode]),
+)
 
 onBeforeRouteLeave(async () => {
   if (!store.isCanvasDirty(props.canvas.id)) return true
@@ -480,6 +655,26 @@ onBeforeUnmount(() => {
             @resize-end="groupOps.handleGroupResizeEnd(id)"
           />
         </template>
+        <template #node-director="{ id, data, selected }">
+          <CanvasDirectorNode
+            :id="id"
+            :canvas-id="canvas.id"
+            :data="reactive(data ?? {})"
+            :selected="selected"
+            :panels-visible="selected && selectedIds.size === 1 && !draggedNode && !selecting && !connecting"
+            :upstream-panorama-url="resolveDirectorPanoramaUrl(id)"
+            :connecting="connecting"
+            :output-connected="connectedOutputs.has(id)"
+            :capturing-cover="Boolean(directorCoverLoading[id])"
+            :exporting-shot="Boolean(directorShotExporting[id])"
+            @open="activeDirectorNodeId = $event"
+            @edit="store.updateNode(props.canvas, id, $event)"
+            @remove="groupOps.deleteItem(props.canvas.nodes.find((item) => item.id === id))"
+            @refresh-cover="void refreshDirectorNodeCover($event)"
+            @export-shot="void handleQuickExportDirectorShot($event)"
+            @apply-ai-scene="void handleQuickDirectorAiScene($event)"
+          />
+        </template>
         <template #edge-reference="edge">
           <g :class="{ 'canvas-edge-active': edgeIsActive(edge) }"><SimpleBezierEdge v-bind="edge" /></g>
         </template>
@@ -561,6 +756,19 @@ onBeforeUnmount(() => {
       :title="previewMedia.title"
       :download-name="previewMedia.downloadName"
       library-source-type="canvas"
+    />
+
+    <DirectorWorkspaceDialog
+      v-if="activeDirectorNode"
+      :key="activeDirectorNode.id"
+      :canvas-id="canvas.id"
+      :node-id="activeDirectorNode.id"
+      :node-title="activeDirectorNode.data.title?.trim() || '3D 导演台'"
+      :scene="activeDirectorNode.data.directorScene"
+      :upstream-panorama-url="resolveDirectorPanoramaUrl(activeDirectorNode.id)"
+      @close="handleCloseDirectorDialog"
+      @save-scene="handleSaveDirectorScene(activeDirectorNode.id, $event)"
+      @export-media="handleExportDirectorMedia(activeDirectorNode.id, $event)"
     />
   </main>
 </template>

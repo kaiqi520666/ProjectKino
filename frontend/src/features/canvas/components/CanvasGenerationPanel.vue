@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ArrowUp, Check, ChevronDown, Coins, Loader2, Maximize2, Sparkles } from 'lucide-vue-next'
+import { ArrowUp, Check, ChevronDown, Clapperboard, Coins, Loader2, Maximize2, Sparkles } from 'lucide-vue-next'
 import {
   SelectContent, SelectItem, SelectItemIndicator, SelectItemText, SelectPortal,
   SelectRoot, SelectTrigger, SelectValue, SelectViewport,
@@ -13,6 +13,7 @@ import VideoModelPicker from '@/features/studio/components/VideoModelPicker.vue'
 import VideoParamsPopover from '@/features/studio/components/VideoParamsPopover.vue'
 import {
   buildModalitySlotLabels,
+  formatPromptToken,
   migrateLegacyCanvasRefs,
   remapPromptOnReferenceReorder,
   remapPromptOnSlotRemove,
@@ -21,6 +22,8 @@ import type { ModelCatalogItemOut } from '@/domain/model-catalog'
 import { useAuthStore } from '@/stores/auth'
 import { useModelCatalogStore } from '@/stores/modelCatalog'
 import { canvasNodeLabels, outputKind, type CanvasGenerationSettings, type CanvasImageTier, type CanvasNode, type CanvasNodeKind } from '../canvas-model'
+import { buildDirectorPromptSnippet } from '../director/presets'
+import { buildDirectorNodeMeta } from '../director/types'
 import { useCanvasPopup } from '../useCanvasPopup'
 import CanvasPromptInput from './CanvasPromptInput.vue'
 import CanvasNodeReferences from './CanvasNodeReferences.vue'
@@ -52,10 +55,58 @@ const hasInput = computed(
     Boolean(prompt.value.trim())
     || props.references.some(node =>
       Boolean(node.data.text?.trim())
-      || (props.kind === 'text' && outputKind(node.type) === 'image' && Boolean(node.data.media?.url)),
+      || (props.kind === 'text' && ['image', 'video', 'audio'].includes(outputKind(node.type)) && Boolean(node.data.media?.url)),
     ),
 )
 const imageReferenceCount = computed(() => props.references.filter(node => outputKind(node.type) === 'image').length)
+const videoReferenceCount = computed(() => props.references.filter(node => outputKind(node.type) === 'video').length)
+
+const directorReferenceInfo = computed(() => {
+  if (props.kind !== 'video-generation' && props.kind !== 'image-generation') return null
+  const slots = buildModalitySlotLabels(toSlotInputs(props.references))
+  for (const node of props.references) {
+    const meta =
+      node.data.directorMeta
+      ?? (node.type === 'director' && node.data.directorScene
+        ? buildDirectorNodeMeta(node.id, node.data.directorScene, 'shot')
+        : undefined)
+    if (!meta) continue
+    const slot = slots.find((item) => item.id === node.id)
+    if (!slot) continue
+    return { meta, slotLabel: slot.slotLabel }
+  }
+  return null
+})
+
+const unsupportedVideoRefWarning = computed(() => {
+  if (props.kind !== 'video-generation' || videoReferenceCount.value === 0 || !selectedModel.value) return ''
+  const caps = selectedModel.value.capabilities ?? {}
+  const maxRefVideos = Number(caps.maxReferenceVideos ?? 0)
+  if (!Number.isFinite(maxRefVideos) || maxRefVideos <= 0) {
+    return `${selectedModel.value.displayName} 不支持参考视频，请切换支持参考视频的模型（如 Seedance 2.0 / 2.5）`
+  }
+  return ''
+})
+
+function insertDirectorPromptHint() {
+  const info = directorReferenceInfo.value
+  if (!info) return
+  const snippet = buildDirectorPromptSnippet(info.meta, formatPromptToken(info.slotLabel), {
+    includeMotion: props.kind === 'video-generation',
+  })
+  const existing = prompt.value.trim()
+  if (existing.includes(snippet)) return
+  prompt.value = existing ? `${existing}\n${snippet}` : snippet
+  if (props.kind === 'video-generation' && info.meta.durationSeconds) {
+    const { min, max } = getModelDurationRange(selectedModel.value)
+    const clamped = Math.min(max, Math.max(min, info.meta.durationSeconds))
+    const allowedRatios = getModelRatios(selectedModel.value)
+    updateSettings({
+      durationSeconds: clamped,
+      ...(allowedRatios.includes(info.meta.aspectRatio) ? { ratio: info.meta.aspectRatio } : {}),
+    })
+  }
+}
 
 const DEFAULT_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4'] as const
 const TIER_ORDER: readonly CanvasImageTier[] = ['web', '1k', '2k', '4k']
@@ -102,7 +153,7 @@ function getModelDurationRange(model: ModelCatalogItemOut | null): { min: number
 }
 
 const models = computed<ModelCatalogItemOut[]>(() => {
-  if (props.kind === 'text') return catalog.textModels
+  if (props.kind === 'text') return catalog.canvasTextModels
   if (props.kind === 'image-generation') return catalog.imageModels
   return catalog.videoModels
 })
@@ -352,6 +403,9 @@ function applyPrompt() {
 <template>
   <section class="canvas-generation-panel nodrag nopan nowheel" aria-label="生成设置" @pointerdown.stop @mousedown.stop @keydown.stop @click.stop @contextmenu.prevent>
     <CanvasNodeReferences v-if="references.length" :nodes="references" @remove="handleInlineRemoveReference" @reorder="handleInlineReorderReferences" />
+    <div v-if="unsupportedVideoRefWarning" class="canvas-director-warning" role="alert">
+      {{ unsupportedVideoRefWarning }}
+    </div>
     <CanvasPromptInput v-if="!expanded" v-model="prompt" :references="references" />
     <div class="canvas-generation-controls">
       <ImageModelPicker
@@ -420,6 +474,16 @@ function applyPrompt() {
         @update:ratio="onRatioChange"
         @update:duration="onDurationChange"
       />
+      <button
+        v-if="directorReferenceInfo"
+        type="button"
+        class="canvas-generation-trigger canvas-director-trigger"
+        title="填入导演台构图与运镜提示"
+        @click="insertDirectorPromptHint"
+      >
+        <Clapperboard :size="14" aria-hidden="true" />
+        <span>导演提示</span>
+      </button>
       <span
         v-if="textPricingInfo"
         class="canvas-credits"
@@ -486,6 +550,9 @@ function applyPrompt() {
 .canvas-credits { display: inline-flex; align-items: center; gap: 4px; color: var(--color-muted); font-size: var(--font-size-caption); white-space: nowrap; }
 .canvas-generation-controls .canvas-submit { border-radius: 50%; background: var(--color-gold); color: var(--color-canvas); }
 .canvas-generation-controls .canvas-submit:disabled { opacity: .42; cursor: default; }
+.canvas-director-warning { margin: 6px 0; padding: 6px 9px; border-radius: 6px; font-size: var(--font-size-caption); color: #fca5a5; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.35); }
+.canvas-director-trigger { border-color: var(--border-control); background: var(--color-elevated); color: var(--color-gold-soft); font-size: var(--font-size-caption); }
+.canvas-director-trigger:hover { border-color: var(--color-gold); }
 @media (max-width: 520px) {
   .canvas-model-select { width: 128px; }
 }

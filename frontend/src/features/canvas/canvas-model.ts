@@ -1,7 +1,22 @@
 import type { Edge, Node, Viewport } from '@xyflow/vue'
 import type { JobOut } from '@/lib/jobs'
+import {
+  createDefaultDirectorScene,
+  sanitizeDirectorMeta,
+  sanitizeDirectorScene,
+  type DirectorExportMeta,
+  type DirectorSceneState,
+} from './director/types.ts'
 
-export const canvasWorkNodeKinds = ['text', 'image', 'video', 'audio', 'image-generation', 'video-generation'] as const
+export const canvasWorkNodeKinds = [
+  'text',
+  'image',
+  'video',
+  'audio',
+  'image-generation',
+  'video-generation',
+  'director',
+] as const
 export type CanvasWorkNodeKind = typeof canvasWorkNodeKinds[number]
 export const canvasNodeKinds = [...canvasWorkNodeKinds, 'group'] as const
 export type CanvasNodeKind = typeof canvasNodeKinds[number]
@@ -28,6 +43,7 @@ export const canvasNodeLabels: Record<CanvasNodeKind, string> = {
   audio: '音频素材',
   'image-generation': '图片生成',
   'video-generation': '视频生成',
+  director: '3D 导演台',
   group: '分组',
 }
 
@@ -72,6 +88,8 @@ export type CanvasNodeData = {
   referenceOrder?: string[]
   color?: CanvasGroupColor
   sourceMeta?: CanvasNodeSourceMeta
+  directorScene?: DirectorSceneState
+  directorMeta?: DirectorExportMeta
   lastJobId?: string
   lastError?: string
 }
@@ -136,6 +154,8 @@ export interface PersistedCanvasNodeData {
   referenceOrder?: string[]
   color?: CanvasGroupColor
   sourceMeta?: CanvasNodeSourceMeta
+  directorScene?: DirectorSceneState
+  directorMeta?: DirectorExportMeta
   lastJobId?: string
   lastError?: string
 }
@@ -221,16 +241,17 @@ export function computeCanvasMediaBox(ratioValue: number): { width: number; heig
 
 export function outputKind(kind?: CanvasNodeKind): CanvasAsset['kind'] {
   if (kind === 'video-generation') return 'video'
-  if (kind === 'image-generation') return 'image'
+  if (kind === 'image-generation' || kind === 'director') return 'image'
   if (kind === 'group') return 'text'
   return kind ?? 'text'
 }
 
 export function canConnectCanvasKinds(source?: CanvasNodeKind, target?: CanvasNodeKind) {
   if (isGroupNode(source) || isGroupNode(target)) return false
+  if (target === 'director') return source !== 'director' && outputKind(source) === 'image'
+  if (target === 'text') return true
   const output = outputKind(source)
   if (output === 'video') return target === 'video-generation'
-  if (target === 'text') return true
   if (target === 'image-generation') return output === 'text' || output === 'image'
   return target === 'video-generation'
 }
@@ -256,6 +277,18 @@ export function createCanvasNode(
       connectable: false,
       zIndex: -1,
       data: { color: 'gold', ...data },
+    }
+  }
+  if (type === 'director') {
+    return {
+      id,
+      type,
+      position: { x, y },
+      data: {
+        title: '3D 导演台',
+        directorScene: createDefaultDirectorScene(),
+        ...data,
+      },
     }
   }
   return { id, type, position: { x, y }, data }
@@ -446,6 +479,12 @@ export function serializeCanvasGraph(nodes: readonly CanvasNode[], edges: readon
     }
     const sourceMeta = sanitizeSourceMeta(raw.sourceMeta)
     if (sourceMeta) data.sourceMeta = sourceMeta
+    if (node.type === 'director') {
+      const directorScene = sanitizeDirectorScene(raw.directorScene)
+      if (directorScene) data.directorScene = directorScene
+    }
+    const directorMeta = sanitizeDirectorMeta(raw.directorMeta)
+    if (directorMeta) data.directorMeta = directorMeta
     if (raw.lastJobId) data.lastJobId = raw.lastJobId.slice(0, 64)
     if (raw.lastError) data.lastError = raw.lastError.slice(0, 1000)
 
@@ -501,14 +540,28 @@ export function hydrateCanvasGraph(graph: PersistedCanvasGraph | null | undefine
 } {
   if (!graph) return { nodes: [], edges: [] }
   const rawNodes: CanvasNode[] = (graph.nodes ?? []).map((item) => {
+    const directorScene = item.type === 'director'
+      ? (sanitizeDirectorScene(item.data?.directorScene) ?? createDefaultDirectorScene())
+      : undefined
+    const hydratedMedia = item.data?.media
+      ? { ...item.data.media }
+      : (directorScene?.previewUrl
+          ? {
+              url: directorScene.previewUrl,
+              ...(directorScene.previewKey ? { key: directorScene.previewKey } : {}),
+              name: `${item.data?.title?.trim() || '3D 导演台'}-构图.jpg`,
+            }
+          : undefined)
     const base = createCanvasNode(item.id, item.type, item.position?.x ?? 0, item.position?.y ?? 0, {
       ...item.data,
-      media: item.data?.media ? { ...item.data.media } : undefined,
+      media: hydratedMedia,
       history: item.data?.history ? item.data.history.map((h) => ({ ...h })) : undefined,
       settings: item.data?.settings ? { ...item.data.settings } : undefined,
       referenceOrder: item.data?.referenceOrder ? [...item.data.referenceOrder] : undefined,
       color: item.type === 'group' && isCanvasGroupColor(item.data?.color) ? item.data.color : undefined,
       sourceMeta: sanitizeSourceMeta(item.data?.sourceMeta),
+      ...(directorScene ? { directorScene } : {}),
+      directorMeta: sanitizeDirectorMeta(item.data?.directorMeta),
     })
     if (item.type === 'group') {
       const width = normalizePositiveDimension(item.width) ?? 380

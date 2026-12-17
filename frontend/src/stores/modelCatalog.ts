@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import type { ModelCatalogItemOut, ModelCatalogOut } from '@/domain/model-catalog'
+import { filterModelsByScope, type ModelCatalogItemOut, type ModelCatalogOut } from '@/domain/model-catalog'
 import { http, unwrap } from '@/lib/http'
 import { isJobWatchAbortedError } from '@/lib/jobs'
 
@@ -13,6 +13,8 @@ export const useModelCatalogStore = defineStore('model-catalog', () => {
   let epoch = 0
 
   const textModels = computed<ModelCatalogItemOut[]>(() => catalog.value?.text ?? [])
+  const canvasTextModels = computed<ModelCatalogItemOut[]>(() => filterModelsByScope(textModels.value, 'canvas'))
+  const studioTextModels = computed<ModelCatalogItemOut[]>(() => filterModelsByScope(textModels.value, 'studio'))
   const imageModels = computed<ModelCatalogItemOut[]>(() => catalog.value?.image ?? [])
   const videoModels = computed<ModelCatalogItemOut[]>(() => catalog.value?.video ?? [])
   const loaded = computed(() => catalog.value !== null)
@@ -79,6 +81,8 @@ export const useModelCatalogStore = defineStore('model-catalog', () => {
   return {
     catalog,
     textModels,
+    canvasTextModels,
+    studioTextModels,
     imageModels,
     videoModels,
     loading,

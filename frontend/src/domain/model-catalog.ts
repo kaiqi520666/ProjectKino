@@ -34,3 +34,21 @@ export interface ModelCatalogOut {
   image: ModelCatalogItemOut[]
   video: ModelCatalogItemOut[]
 }
+
+export type ModelScope = 'canvas' | 'studio'
+
+export function modelMatchesScope(model: Pick<ModelCatalogItemOut, 'capabilities'>, scope: ModelScope): boolean {
+  const rawScopes = model.capabilities?.scopes
+  if (!Array.isArray(rawScopes) || rawScopes.length === 0) return true
+  const normalized = rawScopes.map((item) => String(item).trim().toLowerCase()).filter(Boolean)
+  if (!normalized.length) return true
+  return normalized.includes(scope)
+}
+
+export function filterModelsByScope<T extends Pick<ModelCatalogItemOut, 'capabilities'>>(
+  models: readonly T[],
+  scope: ModelScope,
+): T[] {
+  const matched = models.filter((item) => modelMatchesScope(item, scope))
+  return matched.length ? matched : [...models]
+}

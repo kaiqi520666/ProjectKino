@@ -6,7 +6,17 @@ export const ALL_IMAGE_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4', '3:2', '2:
 export const ALL_TIERS = ['web', '1k', '2k', '4k'] as const
 export const VIDEO_CATEGORY_PRESETS = ['Seedance 2.0', 'Seedance 2.5', 'Seedance 2.5 Flash', 'Wan 3.0'] as const
 export const IMAGE_CATEGORY_PRESETS = ['GPT Image 2', 'GPT Image 2.5', 'GPT Image 2.6', 'Gemini 图像'] as const
-export const TEXT_CATEGORY_PRESETS = ['OpenRouter'] as const
+export const TEXT_CATEGORY_PRESETS = ['OpenRouter', 'Qwen', 'DeepSeek'] as const
+export const TEXT_SCOPE_OPTIONS = [
+  { value: 'all', label: '通用（画布 + 短剧）' },
+  { value: 'canvas', label: '仅画布' },
+  { value: 'studio', label: '仅短剧' },
+] as const
+export const TEXT_REASONING_OPTIONS = [
+  { value: 'none', label: '关闭思考（最快）' },
+  { value: 'low', label: '轻度思考（low）' },
+  { value: 'medium', label: '中度思考（medium）' },
+] as const
 export const IMAGE_PROTOCOL_OPTIONS = [
   { value: 'gpt_image', label: 'GPT Image（tier + quality）' },
   { value: 'gemini_quality', label: 'Gemini 图像（quality = 1k/2k/4k）' },
@@ -92,6 +102,8 @@ export interface AdminModelFormState {
   textInputPrice: string
   textCachedPrice: string
   textOutputPrice: string
+  textScope: 'all' | 'canvas' | 'studio'
+  textReasoningEffort: 'none' | 'low' | 'medium'
   imageProtocol: 'gpt_image' | 'gemini_quality'
   imageSeries: '' | 'flare' | 'sunburst'
   imageQuality: string
@@ -136,6 +148,8 @@ export function createInitialAdminModelFormState(): AdminModelFormState {
     textInputPrice: '0',
     textCachedPrice: '0',
     textOutputPrice: '0',
+    textScope: 'all',
+    textReasoningEffort: 'none',
     imageProtocol: 'gpt_image',
     imageSeries: '',
     imageQuality: 'high',
@@ -175,9 +189,11 @@ export function hydrateAdminModelForm(
       videoUnit: 'call',
       videoCreditPrice: '15',
       videoPriceAdjustment: '0',
-      textInputPrice: createText ? '2' : '0',
-      textCachedPrice: createText ? '0.2' : '0',
-      textOutputPrice: createText ? '3' : '0',
+      textInputPrice: createText ? '0.96' : '0',
+      textCachedPrice: createText ? '0.12' : '0',
+      textOutputPrice: createText ? '3.24' : '0',
+      textScope: 'all',
+      textReasoningEffort: 'none',
       imageProtocol: 'gpt_image',
       imageSeries: createImage ? 'flare' : '',
       imageQuality: 'high',
@@ -196,6 +212,16 @@ export function hydrateAdminModelForm(
   const cfg = target.configuration || {}
   const vp = target.videoPrices.find((p) => p.ruleKey === 'default') ?? target.videoPrices[0] ?? null
   const rawSeries = cfg.series ?? caps.variant
+  const rawScopes = Array.isArray(caps.scopes) ? caps.scopes.map((s) => String(s).trim().toLowerCase()) : []
+  const parsedScope: 'all' | 'canvas' | 'studio' =
+    rawScopes.length === 1 && rawScopes[0] === 'canvas'
+      ? 'canvas'
+      : rawScopes.length === 1 && rawScopes[0] === 'studio'
+        ? 'studio'
+        : 'all'
+  const rawReasoning = String(caps.reasoningEffort ?? 'none').trim().toLowerCase()
+  const parsedReasoning: 'none' | 'low' | 'medium' =
+    rawReasoning === 'low' || rawReasoning === 'medium' ? rawReasoning : 'none'
 
   Object.assign(form, {
     id: target.id,
@@ -223,6 +249,8 @@ export function hydrateAdminModelForm(
     textInputPrice: target.textPrice?.inputPricePerMillion ?? '0',
     textCachedPrice: target.textPrice?.cachedInputPricePerMillion ?? '0',
     textOutputPrice: target.textPrice?.outputPricePerMillion ?? '0',
+    textScope: parsedScope,
+    textReasoningEffort: parsedReasoning,
     imageProtocol: cfg.protocol === 'gemini_quality' ? 'gemini_quality' : 'gpt_image',
     imageSeries: rawSeries === 'flare' || rawSeries === 'sunburst' ? rawSeries : '',
     imageQuality: typeof cfg.quality === 'string' && cfg.quality ? cfg.quality : 'high',
@@ -281,6 +309,16 @@ export function buildAdminModelPayload(form: AdminModelFormState, target: AdminM
       delete configuration.pollBySubmitEndpoint
       if (form.imageSeries) configuration.series = form.imageSeries
       else delete configuration.series
+    }
+  } else if (form.mediaType === 'text') {
+    capabilities = {
+      ...capabilities,
+      reasoningEffort: form.textReasoningEffort,
+    }
+    if (form.textScope === 'all') {
+      delete capabilities.scopes
+    } else {
+      capabilities.scopes = [form.textScope]
     }
   }
 

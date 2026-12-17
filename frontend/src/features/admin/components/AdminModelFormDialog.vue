@@ -31,6 +31,8 @@ import {
   IMAGE_SERIES_OPTIONS,
   MEDIA_TYPE_CREATE_OPTIONS,
   TEXT_CATEGORY_PRESETS,
+  TEXT_REASONING_OPTIONS,
+  TEXT_SCOPE_OPTIONS,
   TIER_OPTIONS,
   VIDEO_CATEGORY_PRESETS,
 } from './admin-model-form'
@@ -290,6 +292,10 @@ async function submit() {
           <UiInput v-model="form.textInputPrice" class="admin-mono" label="普通输入 / M" type="number" step="0.0001" min="0" />
           <UiInput v-model="form.textCachedPrice" class="admin-mono" label="缓存输入 / M" type="number" step="0.0001" min="0" />
           <UiInput v-model="form.textOutputPrice" class="admin-mono" label="输出 / M" type="number" step="0.0001" min="0" />
+        </div>
+        <div class="admin-settings-grid">
+          <UiSelect v-model="form.textScope" label="生效范围" :options="[...TEXT_SCOPE_OPTIONS]" />
+          <UiSelect v-model="form.textReasoningEffort" label="深度思考档位（百炼等模型）" :options="[...TEXT_REASONING_OPTIONS]" />
         </div>
       </template>
 

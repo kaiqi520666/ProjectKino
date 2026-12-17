@@ -80,6 +80,12 @@ export function mergeCanvasOnConflict(params: {
     if (srv.data.lastJobId && !localNode.data.lastJobId) {
       patch.lastJobId = srv.data.lastJobId
     }
+    if (srv.data.directorScene && !localNode.data.directorScene) {
+      patch.directorScene = srv.data.directorScene
+    }
+    if (srv.data.directorMeta && !localNode.data.directorMeta) {
+      patch.directorMeta = srv.data.directorMeta
+    }
     if (Object.keys(patch).length > 0) {
       changedNodeFields.set(localNode.id, patch)
     }

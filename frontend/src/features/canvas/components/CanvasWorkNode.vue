@@ -186,7 +186,7 @@ function generate(effectiveSettings: CanvasGenerationSettings) {
     Boolean(prompt.value.trim())
     || props.references.some(node =>
       Boolean(node.data.text?.trim())
-      || (props.kind === 'text' && outputKind(node.type) === 'image' && Boolean(node.data.media?.url)),
+      || (props.kind === 'text' && ['image', 'video', 'audio'].includes(outputKind(node.type)) && Boolean(node.data.media?.url)),
     )
   if (hasInput) emit('generate', effectiveSettings)
   else ui.notify('请输入提示词或连接包含内容的参考节点', 'error')
@@ -334,8 +334,8 @@ function preview(media: CanvasMedia) {
 .canvas-node-card { position: relative; padding: 8px; border: 1px solid var(--border-control); border-radius: 8px; background: var(--color-surface); box-shadow: var(--shadow-sm); }
 .canvas-node.is-selected .canvas-node-card { border-color: var(--color-gold); box-shadow: 0 0 0 1px var(--gold-tint); }
 .canvas-node-copy { display: grid; min-height: 156px; place-items: center; }
-.canvas-node-copy.has-text { display: flex; flex-direction: column; gap: 6px; }
-.canvas-node-markdown { max-height: 240px; padding: 4px; overflow: auto; cursor: text; user-select: text; }
+.canvas-node-copy.has-text { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; min-width: 0; gap: 6px; }
+.canvas-node-markdown { width: 100%; max-width: 100%; min-width: 0; max-height: 240px; padding: 4px; overflow: auto; cursor: text; user-select: text; }
 .canvas-edit-text { display: inline-flex; align-items: center; gap: 6px; padding: 5px 7px; border-radius: 5px; color: var(--color-muted); cursor: pointer; font-size: var(--font-size-caption); }
 .has-text .canvas-edit-text { align-self: flex-end; margin-top: auto; }
 .canvas-node-image { display: block; width: 100%; height: 240px; border-radius: 5px; background: var(--media-stage-bg); object-fit: contain; transition: height .18s ease; }

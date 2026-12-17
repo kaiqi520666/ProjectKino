@@ -44,7 +44,7 @@ watch(
 </template>
 
 <style scoped>
-.canvas-markdown { overflow-wrap: anywhere; font-size: var(--font-size-body); line-height: 1.6; }
+.canvas-markdown { min-width: 0; max-width: 100%; overflow-wrap: anywhere; font-size: var(--font-size-body); line-height: 1.6; }
 .canvas-markdown :deep(p) { margin: 0 0 8px; }
 .canvas-markdown :deep(:last-child) { margin-bottom: 0; }
 .canvas-markdown :deep(h1), .canvas-markdown :deep(h2), .canvas-markdown :deep(h3) { margin: 0 0 8px; font-size: 15px; font-weight: 650; }
@@ -86,6 +86,7 @@ watch(
 }
 
 .canvas-markdown--formatted :deep(pre) {
+  max-width: 100%;
   padding: 10px 12px;
   overflow-x: auto;
   overflow-wrap: normal;
@@ -100,5 +101,10 @@ watch(
   --markdown-heading-spacing: 12px;
   --markdown-h1-size: 20px;
   --markdown-h2-size: 18px;
+}
+
+.canvas-markdown--node :deep(pre) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 </style>

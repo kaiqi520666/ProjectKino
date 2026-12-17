@@ -152,7 +152,7 @@ async def assist_project_story(
     session: AsyncSession = Depends(get_session),
 ) -> ApiResponse[AssistStoryOut]:
     await assert_llm_balance_positive(session, user.id)
-    model, model_id = await resolve_text_model(session)
+    model, model_id = await resolve_text_model(session, scope="studio")
     style_prompt = (
         await resolve_art_style_prompt(session, body.visual_style)
         if body.visual_style

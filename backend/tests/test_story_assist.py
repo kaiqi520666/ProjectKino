@@ -116,7 +116,8 @@ async def test_assist_project_story_endpoint_checks_balance_and_charges(
     async def fake_assert_balance(_session, user_id: int) -> None:
         calls.append(("balance", {"user_id": user_id}))
 
-    async def fake_resolve_model(_session):
+    async def fake_resolve_model(_session, *, scope=None):
+        assert scope == "studio"
         def responder(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
             body_json = json.dumps(
                 {

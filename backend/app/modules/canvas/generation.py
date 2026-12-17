@@ -1,8 +1,8 @@
 import re
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from pydantic_ai import Agent, ImageUrl, UserContent
+from pydantic_ai import Agent, AudioUrl, ImageUrl, UserContent, VideoUrl
 from pydantic_ai.models import Model
 from pydantic_ai.usage import RunUsage
 
@@ -24,9 +24,12 @@ def find_removed_prompt_refs(prompt: str) -> list[str]:
             seen.append(label)
     return seen
 
+
 _CANVAS_TEXT_INSTRUCTIONS = (
-    "你是 FrameDrama 画布创作助手，擅长视觉画面分析、影视短剧大纲、角色设定、分镜提示词润色与视觉画面描述。"
-    "当输入附带参考图片时，请仔细观察图片中的人物、服饰、场景、光影、构图与风格细节。"
+    "你是 ProjectKino 画布创作助手，擅长图片、视频与音频反推提示词、"
+    "视觉画面分析、影视短剧大纲、角色设定与分镜润色。"
+    "当输入附带参考图片、视频或音频时，请仔细观察并倾听其中的人物外观、服饰、动作、景别、运镜节奏、"
+    "场景光影、台词对白、人声情绪与背景音效细节。"
     "请严格按用户指令与参考上下文直接输出高质量的中文 Markdown 正文，"
     "不要输出无关寒暄或解释说明。"
 )
@@ -40,6 +43,8 @@ class ResolvedCanvasGeneration:
     reference_audio_urls: list[str]
     reference_texts: list[dict[str, str]]
     reference_images: list[dict[str, str]]
+    reference_videos: list[dict[str, str]] = field(default_factory=list)
+    reference_audios: list[dict[str, str]] = field(default_factory=list)
 
 
 def resolve_canvas_generation_inputs(body: CanvasGenerateRequest) -> ResolvedCanvasGeneration:
@@ -108,6 +113,12 @@ def resolve_canvas_generation_inputs(body: CanvasGenerateRequest) -> ResolvedCan
             if ref.kind == "image" and ref.media_url:
                 image_refs.append(ref)
                 image_index_by_node[ref.node_id] = len(image_refs)
+            elif ref.kind == "video" and ref.media_url:
+                video_refs.append(ref)
+                video_index_by_node[ref.node_id] = len(video_refs)
+            elif ref.kind == "audio" and ref.media_url:
+                audio_refs.append(ref)
+                audio_index_by_node[ref.node_id] = len(audio_refs)
             elif ref.kind == "text":
                 text_refs.append(ref)
 
@@ -160,7 +171,13 @@ def resolve_canvas_generation_inputs(body: CanvasGenerateRequest) -> ResolvedCan
 
     if body.kind in ("image", "video") and not resolved:
         raise AppError(400, "prompt_missing", "请输入提示词或连接包含文本内容的参考节点")
-    if not resolved and not reference_texts and not image_refs:
+    if (
+        not resolved
+        and not reference_texts
+        and not image_refs
+        and not video_refs
+        and not audio_refs
+    ):
         raise AppError(400, "prompt_missing", "请输入提示词或连接包含内容的参考节点")
 
     reference_images = [
@@ -172,6 +189,24 @@ def resolve_canvas_generation_inputs(body: CanvasGenerateRequest) -> ResolvedCan
         for idx, ref in enumerate(image_refs, start=1)
         if ref.media_url
     ]
+    reference_videos = [
+        {
+            "index": str(idx),
+            "title": ref.title or f"视频{idx}",
+            "url": ref.media_url,
+        }
+        for idx, ref in enumerate(video_refs, start=1)
+        if ref.media_url
+    ]
+    reference_audios = [
+        {
+            "index": str(idx),
+            "title": ref.title or f"音频{idx}",
+            "url": ref.media_url,
+        }
+        for idx, ref in enumerate(audio_refs, start=1)
+        if ref.media_url
+    ]
 
     return ResolvedCanvasGeneration(
         resolved_prompt=resolved,
@@ -180,7 +215,34 @@ def resolve_canvas_generation_inputs(body: CanvasGenerateRequest) -> ResolvedCan
         reference_audio_urls=[ref.media_url for ref in audio_refs if ref.media_url],
         reference_texts=reference_texts,
         reference_images=reference_images,
+        reference_videos=reference_videos,
+        reference_audios=reference_audios,
     )
+
+
+def _extract_media_entries(
+    items: list[dict[str, str]] | None,
+    fallback_urls: list[str] | None,
+    slot_prefix: str,
+) -> tuple[list[str], list[str]]:
+    urls: list[str] = []
+    labels: list[str] = []
+    if items:
+        for idx, item in enumerate(items, start=1):
+            url = str(item.get("url") or "").strip()
+            if not url:
+                continue
+            urls.append(url)
+            title = str(item.get("title") or f"{slot_prefix}{idx}").strip()
+            labels.append(f"@[{slot_prefix}{idx}]（{title}）")
+    elif fallback_urls:
+        for idx, raw_url in enumerate(fallback_urls, start=1):
+            url = str(raw_url or "").strip()
+            if not url:
+                continue
+            urls.append(url)
+            labels.append(f"@[{slot_prefix}{idx}]")
+    return urls, labels
 
 
 async def generate_canvas_text(
@@ -191,6 +253,8 @@ async def generate_canvas_text(
     reference_texts: list[dict[str, str]] | None = None,
     reference_urls: list[str] | None = None,
     reference_images: list[dict[str, str]] | None = None,
+    reference_videos: list[dict[str, str]] | None = None,
+    reference_audios: list[dict[str, str]] | None = None,
     usage: RunUsage | None = None,
     on_progress: Callable[[int, int, str, int], Awaitable[None]] | None = None,
 ) -> str:
@@ -207,50 +271,70 @@ async def generate_canvas_text(
         if ref_lines:
             sections.append("## 上游参考内容\n\n" + "\n\n".join(ref_lines))
 
-    clean_image_urls: list[str] = []
-    image_labels: list[str] = []
-    if reference_images:
-        for idx, item in enumerate(reference_images, start=1):
-            url = str(item.get("url") or "").strip()
-            if not url:
-                continue
-            clean_image_urls.append(url)
-            title = str(item.get("title") or f"图片{idx}").strip()
-            image_labels.append(f"@[图片{idx}]（{title}）")
-    elif reference_urls:
-        for idx, raw_url in enumerate(reference_urls, start=1):
-            url = str(raw_url or "").strip()
-            if not url:
-                continue
-            clean_image_urls.append(url)
-            image_labels.append(f"@[图片{idx}]")
+    clean_image_urls, image_labels = _extract_media_entries(reference_images, reference_urls, "图片")
+    clean_video_urls, video_labels = _extract_media_entries(reference_videos, None, "视频")
+    clean_audio_urls, audio_labels = _extract_media_entries(reference_audios, None, "音频")
 
     if clean_image_urls:
         sections.append(
             "## 上游参考图片\n\n"
             f"本消息附带了 {len(clean_image_urls)} 张参考图片，按顺序对应：{'、'.join(image_labels)}。"
-            "请结合图片视觉内容直接回答或创作。"
+            "请结合图片视觉内容直接回答或反推。"
+        )
+    if clean_video_urls:
+        sections.append(
+            "## 上游参考视频\n\n"
+            f"本消息附带了 {len(clean_video_urls)} 段参考视频，按顺序对应：{'、'.join(video_labels)}。"
+            "请仔细观察视频的镜头景别、运镜轨迹、人物动作、画面风格与声音节奏。"
+        )
+    if clean_audio_urls:
+        sections.append(
+            "## 上游参考音频\n\n"
+            f"本消息附带了 {len(clean_audio_urls)} 段参考音频，按顺序对应：{'、'.join(audio_labels)}。"
+            "请仔细辨识其中的台词对白、人声情绪、语速节奏、背景音乐与环境音效。"
         )
 
     if current_text and current_text.strip():
         sections.append(f"## 当前节点已有文本\n\n{current_text.strip()}")
 
-    default_instruction = (
-        "请详细分析并描述以上参考图片的画面内容（人物、服饰、动作、场景、光影与氛围）。"
-        if clean_image_urls and not reference_texts
-        else "请基于以上参考内容整理并扩写为清晰的结构化正文。"
-    )
+    if clean_video_urls and not reference_texts:
+        default_instruction = (
+            "请详细反推以上参考视频的完整分镜脚本与生成提示词"
+            "（包含景别、运镜方式、人物动作表情、场景光影、氛围质感及声音/台词要点）。"
+        )
+    elif clean_audio_urls and not reference_texts and not clean_image_urls:
+        default_instruction = (
+            "请详细分析以上参考音频内容（逐句整理台词/人声内容、情绪语气、背景音乐与环境音效风格），"
+            "并提炼可直接用于影视创作的描述。"
+        )
+    elif clean_image_urls and not reference_texts:
+        default_instruction = (
+            "请详细分析并反推以上参考图片的画面描述与生成提示词"
+            "（人物外观、服饰、姿态动作、场景空间、景别构图、光影与视觉风格）。"
+        )
+    else:
+        default_instruction = "请基于以上参考内容整理并扩写为清晰的结构化正文。"
+
     sections.append(f"## 创作指令\n\n{prompt.strip() or default_instruction}")
     user_message = "\n\n".join(sections)
 
-    user_input: str | list[UserContent] = (
-        [user_message, *(ImageUrl(url=url) for url in clean_image_urls)]
-        if clean_image_urls
-        else user_message
-    )
+    media_parts: list[UserContent] = [
+        *(ImageUrl(url=url) for url in clean_image_urls),
+        *(VideoUrl(url=url) for url in clean_video_urls),
+        *(AudioUrl(url=url) for url in clean_audio_urls),
+    ]
+    user_input: str | list[UserContent] = [user_message, *media_parts] if media_parts else user_message
 
     agent = Agent(model, output_type=str, instructions=_CANVAS_TEXT_INSTRUCTIONS)
-    result = await agent.run(user_input, usage=usage)
+    try:
+        result = await agent.run(user_input, usage=usage)
+    except NotImplementedError as exc:
+        raise AppError(
+            400,
+            "multimodal_not_supported",
+            "当前所选文本模型不支持视频或音频解析，请切换至 Qwen 3.8 Omni Flash",
+        ) from exc
+
     text = (result.output or "").strip()
     if not text:
         raise AppError(502, "empty_llm_output", "语言模型未返回有效文本，请重试")

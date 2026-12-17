@@ -1316,8 +1316,11 @@ async def run_llm_job_core(
         if model_override is not None:
             model, model_id = model_override
         else:
+            text_scope = "canvas" if job.job_type == "canvas_text" else "studio"
             async with sessions() as model_db:
-                model, model_id = await resolve_text_model(model_db, model_id=requested_model_id)
+                model, model_id = await resolve_text_model(
+                    model_db, model_id=requested_model_id, scope=text_scope
+                )
 
         # 阶段 A（短连接读 DB）：仅加载 LLM 所需快照，避免调用期间长占 PostgreSQL 连接。
         script_result = None
@@ -1373,6 +1376,16 @@ async def run_llm_job_core(
                     reference_images=(
                         payload.get("referenceImages")
                         if isinstance(payload.get("referenceImages"), list)
+                        else None
+                    ),
+                    reference_videos=(
+                        payload.get("referenceVideos")
+                        if isinstance(payload.get("referenceVideos"), list)
+                        else None
+                    ),
+                    reference_audios=(
+                        payload.get("referenceAudios")
+                        if isinstance(payload.get("referenceAudios"), list)
                         else None
                     ),
                     usage=run_usage,

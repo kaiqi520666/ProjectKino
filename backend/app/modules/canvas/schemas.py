@@ -1,5 +1,6 @@
+import json
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import Field, field_validator
@@ -14,8 +15,11 @@ CanvasNodeKind = Literal[
     "audio",
     "image-generation",
     "video-generation",
+    "director",
     "group",
 ]
+_MAX_DIRECTOR_SCENE_BYTES = 128 * 1024
+_MAX_DIRECTOR_META_BYTES = 4 * 1024
 CanvasGroupColor = Literal["gold", "indigo", "emerald", "violet", "rose"]
 UserAssetKind = Literal["text", "image", "video", "audio"]
 UserAssetSource = Literal["canvas", "studio", "upload"]
@@ -83,8 +87,47 @@ class CanvasNodeDataPayload(CamelModel):
     reference_order: list[str] | None = Field(default=None, max_length=64)
     color: CanvasGroupColor | None = None
     source_meta: CanvasNodeSourceMeta | None = None
+    director_scene: dict[str, Any] | None = None
+    director_meta: dict[str, Any] | None = None
     last_job_id: str | None = Field(default=None, max_length=64)
     last_error: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("director_scene")
+    @classmethod
+    def check_director_scene(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        if value is None:
+            return None
+        encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if len(encoded) > _MAX_DIRECTOR_SCENE_BYTES:
+            raise ValueError("导演台场景数据超出大小限制（最大 128KB）")
+        preview_url = value.get("previewUrl")
+        if isinstance(preview_url, str) and preview_url.strip():
+            _validate_persisted_url(preview_url)
+        env = value.get("environment")
+        if isinstance(env, dict):
+            pano_url = env.get("panoramaUrl")
+            if isinstance(pano_url, str) and pano_url.strip():
+                _validate_persisted_url(pano_url)
+        shots = value.get("shots")
+        if isinstance(shots, list):
+            if len(shots) > 20:
+                raise ValueError("导演台快照数量不能超过 20 条")
+            for shot in shots:
+                if isinstance(shot, dict):
+                    shot_url = shot.get("previewUrl")
+                    if isinstance(shot_url, str) and shot_url.strip():
+                        _validate_persisted_url(shot_url)
+        return value
+
+    @field_validator("director_meta")
+    @classmethod
+    def check_director_meta(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        if value is None:
+            return None
+        encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if len(encoded) > _MAX_DIRECTOR_META_BYTES:
+            raise ValueError("导演台导出元数据超出大小限制")
+        return value
 
 
 class CanvasPositionPayload(CamelModel):
@@ -247,6 +290,52 @@ class CanvasJobAcceptedOut(CamelModel):
     canvas_id: UUID
     node_id: str
     job: JobOut
+
+
+class CanvasDirectorStageRequest(CamelModel):
+    prompt: str = Field(min_length=1, max_length=4000)
+    mode: Literal["edit", "replace"] = "edit"
+    model_id: str | None = Field(default=None, max_length=48)
+    current_scene: dict[str, Any] | None = None
+    reference_image_urls: list[str] = Field(default_factory=list, max_length=3)
+
+    @field_validator("prompt")
+    @classmethod
+    def check_prompt(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("搭景描述不能为空")
+        return cleaned
+
+    @field_validator("current_scene")
+    @classmethod
+    def check_current_scene(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        if value is None:
+            return None
+        encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if len(encoded) > _MAX_DIRECTOR_SCENE_BYTES:
+            raise ValueError("导演台场景数据超出大小限制（最大 128KB）")
+        return value
+
+    @field_validator("reference_image_urls")
+    @classmethod
+    def check_reference_image_urls(cls, values: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        for raw in values:
+            url = _validate_persisted_url(raw)
+            if not url:
+                continue
+            if not url.lower().startswith(("http://", "https://")):
+                raise ValueError("参考图链接仅支持 http(s) 地址")
+            cleaned.append(url)
+        return cleaned
+
+
+class CanvasDirectorStageOut(CamelModel):
+    scene: dict[str, Any]
+    summary: str
+    model_id: str
+    token_usage: dict[str, Any] | None = None
 
 
 class UserAssetCreateRequest(CamelModel):
